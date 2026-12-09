@@ -98,7 +98,7 @@ function clearLocal(state, keepMetadata = false) {
   state.pendingStart = undefined
   state.nativeStart = undefined
   state.commandID = undefined
-  state.observedStep = undefined
+  state.observedStep = state.settledRequest = undefined
   state.inputObservation = undefined
   state.nextSettings = undefined
   state.streamProjection = false
@@ -469,6 +469,18 @@ async function observeStart($, state, e, stamp, revision) {
 async function observeStep($, state, e, request, current, stamp, revision, selected, trace) {
   try {
     if (e.agentId || !state.config || state.terminal) return
+    const engine = trace?.findLast(link => link.plugin === 'engine' && link.tier === 'core' &&
+      link.event === 'turn.step' && ['returned', 'passed'].includes(link.outcome))
+    const actual = engine?.received
+    let settled
+    if (current && current === state.binding && stamp === state.generation && revision === state.turnRevision &&
+        (state.nativeStart?.turnId ?? state.activeTurn) === e.turnId &&
+        actual?.turnId === e.turnId && actual.index === e.index && !actual.agentId &&
+        engine.returned?.usage && typeof actual.model === 'string' && actual.model.length) {
+      // Completion can flush settled evidence before its terminal event.
+      settled = { current, selected, turnId: e.turnId, model: actual.model, effort: requestEffort(actual.effort) }
+      state.settledRequest = settled
+    }
     let matches = false
     if (current) {
       matches = await matchesBinding($, state, current, stamp) && state.activeTurn === e.turnId
@@ -483,31 +495,29 @@ async function observeStep($, state, e, request, current, stamp, revision, selec
       }
     }
     if (!matches || stamp !== state.generation || revision !== state.turnRevision || state.terminal) return
-    const value = request.effort
-    const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(value) ? value :
-      Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined
-    state.observedStep = { effort, model: request.model }
-    const engine = trace?.findLast(link => link.plugin === 'engine' && link.tier === 'core' &&
-      link.event === 'turn.step' && ['returned', 'passed'].includes(link.outcome))
-    const actual = engine?.received
-    if (current && actual?.turnId === e.turnId && actual.index === e.index && !actual.agentId &&
-        engine.returned?.usage && typeof actual.model === 'string' && actual.model.length) {
-      const value = actual.effort
-      const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(value) ? value :
-        Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined
-      state.observedStep = { model: actual.model, effort }
-      enqueue(state, { kind: 'request', turnId: e.turnId,
-        observedCommand: selected && selected === state.nextSettings && e.turnId !== selected.afterTurn ? selected.id : undefined,
-        model: actual.model, ...(effort !== undefined ? { effort } : {}) })
-    }
+    if (settled && state.settledRequest === settled) publishSettledRequest(state, settled)
+    else if (!trace) state.observedStep = { effort: requestEffort(request.effort), model: request.model }
   } catch {
     if (stamp === state.generation && revision === state.turnRevision) state.observedStep = undefined
   }
+}
+function requestEffort(value) {
+  return ['low', 'medium', 'high', 'xhigh', 'max'].includes(value) ? value :
+    Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined
+}
+
+function publishSettledRequest(state, { selected, turnId, model, effort }) {
+  state.settledRequest = undefined
+  state.observedStep = { model, effort }
+  enqueue(state, { kind: 'request', turnId, model, effort,
+    observedCommand: selected === state.nextSettings && turnId !== selected?.afterTurn ? selected?.id : undefined })
 }
 
 async function observeComplete($, state, e, stamp, revision) {
   try {
     if (e.agentId || !state.config || state.terminal) return
+    const settled = state.settledRequest
+    const matches = settled?.turnId === e.turnId && await matchesBinding($, state, settled.current, stamp).catch(() => false)
     const nativeID = await $.session.id()
     if (stamp !== state.generation || revision !== state.turnRevision || state.terminal) return
     if (state.pendingStart?.sessionId === nativeID && state.pendingStart.turnId === e.turnId) {
@@ -515,6 +525,10 @@ async function observeComplete($, state, e, stamp, revision) {
       state.observedStep = undefined
     }
     if (state.binding?.sessionId === nativeID) {
+      if (settled?.turnId === e.turnId && state.settledRequest === settled) {
+        if (matches && state.activeTurn === e.turnId) publishSettledRequest(state, settled)
+        else state.settledRequest = undefined
+      }
       if (state.activeTurn === e.turnId) state.activeTurn = undefined
       enqueue(state, { kind: 'complete', turnId: e.turnId, aborted: e.isAborted === true })
     }
@@ -664,7 +678,7 @@ export function register(on) {
   on('turn.start', async ($, e, next) => {
     try {
       const revision = e.agentId ? state.turnRevision : ++state.turnRevision
-      if (!e.agentId) { state.nativeStart = e; state.streamProjection = false }
+      if (!e.agentId) { state.nativeStart = e; state.settledRequest = undefined; state.streamProjection = false }
       void observeStart($, state, e, state.generation, revision).catch(() => {})
     } catch {}
     return next(e)

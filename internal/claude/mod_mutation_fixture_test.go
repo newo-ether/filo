@@ -164,5 +164,54 @@ for (const surface of ['terminal', 'desktop']) {
   })
   await selected.next()
 }
+for (const mode of ['normal', 'immediate', 'new-setting', 'identity-error', 'foreign-session', 'foreign-roster']) {
+  let command
+  const fast=fixture({response:(action,body,response)=>
+    action==='pull' && command ? {...response,commands:[command]} : response})
+  const requested={id:'f'.repeat(43),operation:'settings',settings:{effort:'low'}}
+  await fast.call('session.start')
+  await settle()
+  command=requested
+  await fast.timers.at(-1).fn()
+  command=undefined
+  const event={turnId:'fast-settings-turn',index:0,model:'native-model',effort:'high'}
+  await fast.call('turn.start',{turnId:event.turnId})
+  await settle()
+  let releaseIdentity
+  const identityGate=new Promise(resolve=>{releaseIdentity=resolve})
+  const readSurfaces=fast.$.session.surfaces
+  fast.$.session.surfaces=async()=>{await identityGate;return readSurfaces()}
+  const result={turnId:event.turnId,index:0,answer:'',toolUses:[],stopReason:'end_turn',usage:{}}
+  const step=async function* (request) {
+    assert.equal(request.effort,'low')
+    step.trace=[{plugin:'engine',tier:'core',event:'turn.step',outcome:'returned',received:request,returned:result}]
+    return result
+  }
+  await fast.hooks.get('turn.step')(fast.$,event,step).next()
+  if (mode==='normal') {releaseIdentity();await settle()}
+  if (mode==='new-setting') {
+    fast.$.session.surfaces=readSurfaces
+    command={id:'g'.repeat(43),operation:'settings',settings:{effort:'max'}}
+    await fast.timers.at(-1).fn()
+    command=undefined
+  }
+  if (mode==='identity-error') fast.$.session.surfaces=async()=>{throw new Error('temporarily unavailable')}
+  if (mode==='foreign-session') fast.setID(sessionB)
+  if (mode==='foreign-roster') fast.setSurfaces(['terminal','desktop'])
+  await fast.call('turn.complete',{turnId:event.turnId})
+  releaseIdentity()
+  await settle()
+  fast.$.session.surfaces=readSurfaces
+  await fast.timers.at(-1).fn()
+  const events=fast.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
+    .filter(e=>e.turnId===event.turnId && (e.kind==='request'||e.kind==='complete'))
+  if (mode.startsWith('foreign-')) assert(!events.some(e=>e.kind==='request'),mode)
+  else if (mode==='identity-error') assert.deepEqual(events.map(e=>e.kind),['complete'],mode)
+  else {
+    assert.deepEqual(events.map(e=>e.kind),['request','complete'],mode)
+    assert.equal(events[0].effort,'low',mode)
+    assert.equal(events[0].observedCommand,mode==='new-setting' ? undefined : requested.id,mode)
+  }
+}
 console.log('official Mod input and next-request settings fixtures passed')
 `
