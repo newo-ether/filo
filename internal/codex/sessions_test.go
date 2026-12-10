@@ -187,10 +187,29 @@ func TestNativeTaskSessionSharedAttachToleratesMissingRollout(t *testing.T) {
 	if err := shared.Attach(id); err != nil {
 		t.Fatalf("shared attach: %v", err)
 	}
-	if host.count("thread/resume") != 1 {
-		t.Fatalf("the shared attaches = %d", host.count("thread/resume"))
+	if host.count("thread/resume") != 1 || !shared.NeedsSubscription(id) {
+		t.Fatalf("the shared attaches = %d needsSubscription=%v", host.count("thread/resume"), shared.NeedsSubscription(id))
+	}
+	changed := []string{}
+	shared.SetChangedHandler(func(changedID string) { changed = append(changed, changedID) })
+	host.replies["thread/resume"] = sessionReply(map[string]any{"model": "upgraded", "reasoningEffort": "high", "serviceTier": "fast"})
+	if !shared.EnsureSubscribed(id) {
+		t.Fatal("shared subscription did not upgrade after rollout materialized")
+	}
+	if shared.NeedsSubscription(id) || host.count("thread/resume") != 2 || len(changed) != 1 || changed[0] != id {
+		t.Fatalf("upgrade state needs=%v resumes=%d changed=%v", shared.NeedsSubscription(id), host.count("thread/resume"), changed)
+	}
+	if shared.EnsureSubscribed(id) || host.count("thread/resume") != 2 {
+		t.Fatalf("already subscribed thread re-resumed: resumes=%d", host.count("thread/resume"))
+	}
+	settings := shared.settings[id]
+	if settings.Model == nil || *settings.Model != "upgraded" || settings.Effort == nil || *settings.Effort != "high" {
+		t.Fatalf("upgraded settings = %+v", settings)
 	}
 	private := NewNativeTaskSession(host)
+	host.replies["thread/resume"] = func(map[string]any) (any, error) {
+		return nil, &RpcError{Message: "no rollout found for thread id " + id}
+	}
 	if err := private.Attach(id); err == nil {
 		t.Fatal("a private executor accepted an unresumable thread")
 	}

@@ -64,7 +64,9 @@ type NativeTaskSession struct {
 	// shared marks a connection to an already running native daemon, where the
 	// original app owns thread loading. Attach calls thread/resume without
 	// overrides only to subscribe this connection to the same loaded thread.
-	shared bool
+	shared        bool
+	unsubscribed  map[string]bool
+	resubscribing map[string]bool
 }
 
 // NewNativeTaskSession builds the session bookkeeping of one native connection.
@@ -72,7 +74,8 @@ func NewNativeTaskSession(rpc hostConnection) *NativeTaskSession {
 	return &NativeTaskSession{rpc: rpc, metadata: NewNativeMetadata(rpc),
 		attached: map[string]*taskAttachment{}, settings: map[string]nativeSessionSettings{},
 		usage: map[string]taskUsage{}, receipts: map[string][]protocol.InputReceipt{},
-		settingsChanged: make(chan struct{}), settingsVersion: map[string]uint64{}}
+		settingsChanged: make(chan struct{}), settingsVersion: map[string]uint64{},
+		unsubscribed: map[string]bool{}, resubscribing: map[string]bool{}}
 }
 
 // SetChangedHandler installs the callback that reports the exact task whose
@@ -134,6 +137,8 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 		}
 	case "thread/closed":
 		delete(s.attached, id)
+		delete(s.unsubscribed, id)
+		delete(s.resubscribing, id)
 		delete(s.settings, id)
 		delete(s.usage, id)
 		delete(s.receipts, id)
@@ -151,6 +156,8 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 func (s *NativeTaskSession) Disconnected() {
 	s.mu.Lock()
 	s.attached = map[string]*taskAttachment{}
+	s.unsubscribed = map[string]bool{}
+	s.resubscribing = map[string]bool{}
 	s.settings = map[string]nativeSessionSettings{}
 	s.usage = map[string]taskUsage{}
 	s.receipts = map[string][]protocol.InputReceipt{}
@@ -193,10 +200,12 @@ func (s *NativeTaskSession) Attach(threadID string) error {
 	value, err := s.rpc.Request("thread/resume", map[string]any{"threadId": threadID, "excludeTurns": true})
 	s.mu.Lock()
 	if err == nil {
+		delete(s.unsubscribed, threadID)
 		s.settings[threadID] = readNativeSettings(value, "reasoningEffort")
 	} else if shared && sharedResumeUnavailable(err, threadID) {
 		// The daemon already serves this thread, but it has nothing to subscribe
-		// to yet. Attachment is local, exactly like a freshly started task.
+		// to yet. Attachment is local until the thread materializes.
+		s.unsubscribed[threadID] = true
 		err = nil
 	}
 	attachment.err = err
@@ -206,6 +215,49 @@ func (s *NativeTaskSession) Attach(threadID string) error {
 	s.mu.Unlock()
 	close(attachment.done)
 	return err
+}
+
+// NeedsSubscription reports whether a shared-daemon attachment fell back to
+// local mode because the thread had no rollout yet when Attach ran.
+func (s *NativeTaskSession) NeedsSubscription(threadID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shared && s.unsubscribed[threadID]
+}
+
+// EnsureSubscribed upgrades a local shared-daemon attachment once the thread
+// has materialized, subscribing this connection to live turn and item events.
+func (s *NativeTaskSession) EnsureSubscribed(threadID string) bool {
+	s.mu.Lock()
+	if !s.shared || !s.unsubscribed[threadID] || s.resubscribing[threadID] {
+		s.mu.Unlock()
+		return false
+	}
+	attachment := s.attached[threadID]
+	if attachment == nil {
+		s.mu.Unlock()
+		return false
+	}
+	s.resubscribing[threadID] = true
+	s.mu.Unlock()
+	value, err := s.rpc.RequestTimeout("thread/resume",
+		map[string]any{"threadId": threadID, "excludeTurns": true}, 5*time.Second)
+	s.mu.Lock()
+	delete(s.resubscribing, threadID)
+	subscribed := false
+	if err == nil && s.attached[threadID] == attachment {
+		delete(s.unsubscribed, threadID)
+		if _, hasSettings := s.settings[threadID]; !hasSettings {
+			s.settings[threadID] = readNativeSettings(value, "reasoningEffort")
+		}
+		subscribed = true
+	}
+	changed := s.changed
+	s.mu.Unlock()
+	if subscribed && changed != nil {
+		changed(threadID)
+	}
+	return subscribed
 }
 
 // sharedResumeUnavailable reports the daemon's refusal to resume a thread that
@@ -252,6 +304,8 @@ func (s *NativeTaskSession) ArchiveSession(id string) (string, error) {
 	}
 	s.mu.Lock()
 	delete(s.attached, id)
+	delete(s.unsubscribed, id)
+	delete(s.resubscribing, id)
 	delete(s.settings, id)
 	delete(s.usage, id)
 	delete(s.receipts, id)

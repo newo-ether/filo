@@ -227,3 +227,158 @@ func TestCLIDaemonScopeChangeDuringReadNeverPublishesAuthority(t *testing.T) {
 		})
 	}
 }
+
+func TestCLIDaemonUpgradesSubscriptionAfterMaterialization(t *testing.T) {
+	for _, viaSend := range []bool{true, false} {
+		name := "tui-read"
+		if viaSend {
+			name = "filo-send"
+		}
+		t.Run(name, func(t *testing.T) {
+			const id = taskSessionsTaskID
+			var mu sync.Mutex
+			materialized := false
+			resumes := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				socket, err := codex.UpgradeWebSocket(w, r)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer socket.Terminate()
+				for {
+					body, err := socket.ReadMessage()
+					if err != nil {
+						return
+					}
+					var packet map[string]any
+					if err := json.Unmarshal(body, &packet); err != nil {
+						return
+					}
+					method, _ := packet["method"].(string)
+					if method == "initialized" {
+						continue
+					}
+					mu.Lock()
+					var reply map[string]any
+					switch method {
+					case "initialize":
+						reply = map[string]any{"id": packet["id"], "result": map[string]any{"codexHome": "fixture-home"}}
+					case "thread/loaded/list":
+						reply = map[string]any{"id": packet["id"], "result": map[string]any{"data": []any{id}, "nextCursor": nil}}
+					case "thread/read":
+						state := "idle"
+						if materialized && viaSend {
+							state = "active"
+						}
+						reply = map[string]any{"id": packet["id"], "result": map[string]any{"thread": daemonThread(id, nil, state)}}
+					case "thread/turns/list":
+						if !materialized {
+							reply = map[string]any{"id": packet["id"], "error": map[string]any{
+								"code":    -32600,
+								"message": "thread " + id + " is not materialized yet; thread/turns/list is unavailable before first user message",
+							}}
+						} else {
+							reply = map[string]any{"id": packet["id"], "result": map[string]any{
+								"data": []any{map[string]any{"id": "turn-1", "status": "inProgress"}},
+							}}
+						}
+					case "thread/resume":
+						resumes++
+						if !materialized {
+							reply = map[string]any{"id": packet["id"], "error": map[string]any{
+								"code":    -32600,
+								"message": "no rollout found for thread id " + id,
+							}}
+						} else {
+							reply = map[string]any{"id": packet["id"], "result": map[string]any{
+								"model": "gpt-6-luna", "reasoningEffort": "high", "serviceTier": "priority",
+							}}
+						}
+					case "turn/start":
+						materialized = true
+						reply = map[string]any{"id": packet["id"], "result": map[string]any{
+							"turn": map[string]any{"id": "turn-1", "status": "inProgress"},
+						}}
+					default:
+						reply = map[string]any{"id": packet["id"], "error": map[string]any{"code": -32601, "message": "unexpected " + method}}
+					}
+					mu.Unlock()
+					encoded, err := json.Marshal(reply)
+					if err != nil || socket.WriteText(encoded) != nil {
+						return
+					}
+				}
+			}))
+			defer server.Close()
+
+			surface, _ := newCLIControlledFixture(t)
+			changed := make(chan string, 8)
+			daemonFactory := &cliSharedFactory{
+				tasks: map[string]cliSharedRecord{},
+				daemon: func(ctx context.Context) (*codex.CodexHost, error) {
+					return codex.ConnectCodexHost(ctx, strings.Replace(server.URL, "http:", "ws:", 1), codex.HostOptions{Timeout: time.Second})
+				},
+			}
+			surface.sharedFactory = daemonFactory
+			surface.shared = NewTaskSessionsWith(cliControlledMetadata{reader: surface.reader}, surface.TaskSessions.history, daemonFactory)
+			surface.shared.SetChangedHandler(func(changedID string) {
+				select {
+				case changed <- changedID:
+				default:
+				}
+			})
+
+			ctx := context.Background()
+			page, err := surface.List(ctx, "")
+			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].Access == nil {
+				t.Fatalf("initial unmaterialized list: page=%+v err=%v", page, err)
+			}
+			mu.Lock()
+			initialResumes := resumes
+			mu.Unlock()
+			if initialResumes != 1 {
+				t.Fatalf("initial resumes=%d want 1", initialResumes)
+			}
+
+			if viaSend {
+				sendCtx := protocol.WithAccessBinding(ctx, page.Sessions[0].Access.Binding)
+				receipt, err := surface.Send(sendCtx, id, "hello", "client-1")
+				if err != nil || receipt.TurnID != "turn-1" {
+					t.Fatalf("shared send on fresh thread: receipt=%+v err=%v", receipt, err)
+				}
+			} else {
+				mu.Lock()
+				materialized = true
+				mu.Unlock()
+				if _, err := surface.Read(ctx, id, "", false, nil); err != nil {
+					t.Fatalf("shared read after tui materialization: %v", err)
+				}
+			}
+
+			mu.Lock()
+			upgradedResumes := resumes
+			mu.Unlock()
+			if upgradedResumes != 2 {
+				t.Fatalf("upgraded resumes=%d want 2", upgradedResumes)
+			}
+			select {
+			case got := <-changed:
+				if got != id {
+					t.Fatalf("changed=%q want %q", got, id)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("subscription upgrade did not emit OnChange")
+			}
+			if _, err := surface.Read(ctx, id, "", false, nil); err != nil {
+				t.Fatalf("steady-state read: %v", err)
+			}
+			mu.Lock()
+			finalResumes := resumes
+			mu.Unlock()
+			if finalResumes != 2 {
+				t.Fatalf("already subscribed thread re-resumed: resumes=%d", finalResumes)
+			}
+		})
+	}
+}

@@ -312,3 +312,27 @@ func (scope createdScope) Access(ctx context.Context, id string) (protocol.Sessi
 func (scope createdScope) ValidateAccess(ctx context.Context, id, binding string) error {
 	return scope.tasks.ValidateAccess(ctx, id, binding)
 }
+
+func (s *TaskSessions) upgradeSharedSubscription(entry *taskSessionsEntry, id string, ready bool) {
+	if !ready || entry == nil || !entry.sessions.NeedsSubscription(id) {
+		return
+	}
+	entry.operation.Lock()
+	defer entry.operation.Unlock()
+	entry.sessions.EnsureSubscribed(id)
+}
+
+func (s *TaskSessions) finishSharedSend(id string) {
+	s.mu.Lock()
+	entry := s.entries[id]
+	s.mu.Unlock()
+	if entry == nil || !entry.sessions.NeedsSubscription(id) {
+		return
+	}
+	entry.operation.Lock()
+	subscribed := entry.sessions.EnsureSubscribed(id)
+	entry.operation.Unlock()
+	if !subscribed {
+		s.notifyChanged(id)
+	}
+}

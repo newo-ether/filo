@@ -348,6 +348,8 @@ func (s *TaskSessions) Read(ctx context.Context, id, cursor string, activity boo
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
+	s.upgradeSharedSubscription(entry, id, snapshot.Materialized ||
+		(snapshot.Page.Runtime != nil && snapshot.Page.Runtime.Status == "active"))
 	if !snapshot.Materialized && cursor == "" {
 		return snapshot.Page, nil
 	}
@@ -438,6 +440,7 @@ func (s *TaskSessions) Send(ctx context.Context, id, text, clientID string) (pro
 	if err != nil {
 		return protocol.SendReceipt{}, err
 	}
+	s.finishSharedSend(id)
 	return receipt, nil
 }
 

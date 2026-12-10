@@ -34,9 +34,6 @@ func (s *CLIControlledSessions) nativeStatus(ctx context.Context, runtime func()
 		page, err := s.liveCatalog(ctx, "")
 		connected = err == nil && len(page.Sessions) > 0
 	}
-	if !connected {
-		connected = s.reader.Status(ctx).State == "connected"
-	}
 	after, err := s.scope(ctx)
 	if err != nil || before != after {
 		return sourceStatus("unavailable", "native_scope_unavailable")

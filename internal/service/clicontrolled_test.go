@@ -185,6 +185,35 @@ func TestCLIControlledStatusRequiresNativeEvidence(t *testing.T) {
 	}
 }
 
+func TestCLIControlledStatusStaysOfflineWithoutActiveSession(t *testing.T) {
+	ctx := context.Background()
+	surface, _ := newCLIControlledFixture(t)
+	daemon := newCLIDaemonFixture(t)
+	daemon.loaded = nil
+	surface.sharedFactory = daemon.factory
+	shared := newTaskSessionsFixture(t)
+	surface.shared = shared.sessions
+	available := func() (string, error) { return "verified-codex.exe", nil }
+	if status := surface.nativeStatus(ctx, available); status.State != "disconnected" {
+		t.Fatalf("idle daemon without active sessions became online: %+v", status)
+	}
+	daemon.mu.Lock()
+	daemon.loaded = []any{taskSessionsTaskID}
+	daemon.mu.Unlock()
+	if _, _, err := shared.sessions.Create(ctx, "live", "client", protocol.SessionSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	if status := surface.nativeStatus(ctx, available); status.State != "connected" {
+		t.Fatalf("active shared session did not report online: %+v", status)
+	}
+	daemon.mu.Lock()
+	daemon.loaded = nil
+	daemon.mu.Unlock()
+	if status := surface.nativeStatus(ctx, available); status.State != "disconnected" {
+		t.Fatalf("unloaded shared session remained online: %+v", status)
+	}
+}
+
 func TestCLIControlledRuntimeNeverFallsBackToDesktop(t *testing.T) {
 	fixture := newExecutorProcessFixture(t)
 	fixture.config.Source = codexCLISource
