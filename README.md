@@ -69,8 +69,12 @@ they load it.
 
 Behavior and limits:
 
-- Send and insert are confirmed as submitted/observed, not exact. An unconfirmed
-  input blocks resend and is never replayed.
+- Idle Send and running Insert use `submitted_observed` receipts without an exact
+  public input linkage. Running Insert is delivered once through native tool-result
+  context. Its `observed` receipt requires a settled engine request and exact API
+  readback; it carries the turn ID and no invented message UUID.
+- An expired target is rejected only before dispatch. An unconfirmed input blocks
+  resend and is never replayed.
 - Effort changes stay pending until the next native request confirms them.
 - Mod sessions cannot change models: the Mod only sees configuration aliases, and
   Desktop's model menu comes from a catalog the Mod cannot read.

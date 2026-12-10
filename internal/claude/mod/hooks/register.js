@@ -1,5 +1,6 @@
 // Filo official Claude Code Mod. No Node.js, npm or external runtime.
 import { desktopMetadata, desktopRename } from './desktop.mjs'
+import { queueSteering, flushSteering, attachSteering, beginSteeringRead, settleSteeringRead, expireSteering } from './steering.mjs'
 // API evidence: https://code.claude.com/docs/en/plugins/mods/reference
 const MAX_EVENTS = 96
 const MAX_QUEUE_CHARS = 8 * 1024 * 1024
@@ -100,6 +101,7 @@ function clearLocal(state, keepMetadata = false) {
   state.commandID = undefined
   state.observedStep = state.settledRequest = undefined
   state.inputObservation = undefined
+  state.activeInput = undefined
   state.nextSettings = undefined
   state.streamProjection = false
   state.toolBlocks = new Map()
@@ -275,15 +277,6 @@ async function observeDesktopTools($, state, current, stamp) {
     enqueue(state, { kind: 'discovery', discovery: { status, tools } })
 }
 
-function inputRefusal(error) {
-  const message = String(error)
-  if (message.includes('$.session.append: refused: main is a conversation no plugin may shape')) return 'append_read_only'
-  if (message.includes('$.session.append:') && message.includes('keeps no conversation to append to')) return 'append_unbound'
-  if (message.includes('$.session.append: refused: a uuid the engine did not mint')) return 'append_identity'
-  if (message.includes('$.session.append: refused:')) return 'append_shape'
-  return 'native_failure'
-}
-
 async function executeControl($, state, current, stamp, commands) {
   if (commands === undefined) return
   if (!Array.isArray(commands) || commands.length > 1) throw new Error('Invalid native control batch')
@@ -322,18 +315,16 @@ async function executeControl($, state, current, stamp, commands) {
     } else {
       if (typeof command.text !== 'string' || !command.text.length || new TextEncoder().encode(command.text).length > MAX_TEXT_BYTES ||
           (command.turnId ?? undefined) !== state.activeTurn) throw new Error('Invalid input')
-      state.inputObservation = { id: command.id, text: command.text }
       try {
         if (state.activeTurn) {
-          const result = await $.session.append({ message: { type: 'user', isMeta: true, content: [{ type: 'text', text: command.text }] } })
-          ok = UUID.test(result.uuid ?? '') && result.message?.type === 'user'
-          if (!ok && typeof result.deny === 'string') refusal = inputRefusal(result.deny)
-          if (ok && await matchesBinding($, state, current, stamp)) appendRow(state, result)
+          // Queue exact-turn context without manufacturing a user-message UUID.
+          ok = queueSteering(state, command, current, stamp)
         } else {
+          state.inputObservation = { id: command.id, text: command.text }
           const result = await $.prompt.submit({ text: command.text, asUser: true })
           ok = result.drop === undefined
         }
-      } catch (error) { refusal = inputRefusal(error) }
+      } catch { refusal = 'native_failure' }
       if (!ok) state.inputObservation = undefined
     }
     if (!await matchesBinding($, state, current, stamp)) return
@@ -372,6 +363,7 @@ async function pump($, state) {
     if (!await matchesBinding($, state, current, stamp)) return
     await executeControl($, state, current, stamp, pulled.commands)
     if (!await matchesBinding($, state, current, stamp)) return
+    flushSteering(state, enqueue)
     await observeRuntime($, state, current, stamp)
     if (!await matchesBinding($, state, current, stamp)) return
     if (state.truncated && state.queue.length < MAX_EVENTS) {
@@ -456,6 +448,7 @@ async function observeStart($, state, e, stamp, revision) {
     if (stamp !== state.generation || revision !== state.turnRevision || state.terminal || !origin || !UUID.test(nativeID)) return
     state.observedStep = undefined
     if (state.binding?.sessionId === nativeID && state.bindingOrigin === origin) {
+      expireSteering(state, state.activeTurn, enqueue)
       state.activeTurn = e.turnId
       enqueue(state, observedInput(state, { kind: 'start', turnId: e.turnId,
         ...(typeof e.text === 'string' && e.text.trim() ? { text: e.text.slice(0, 4096) } : {}) }, e.text))
@@ -466,7 +459,7 @@ async function observeStart($, state, e, stamp, revision) {
   } catch {}
 }
 
-async function observeStep($, state, e, request, current, stamp, revision, selected, trace) {
+async function observeStep($, state, e, request, current, stamp, revision, selected, trace, steeringRead) {
   try {
     if (e.agentId || !state.config || state.terminal) return
     const engine = trace?.findLast(link => link.plugin === 'engine' && link.tier === 'core' &&
@@ -481,6 +474,8 @@ async function observeStep($, state, e, request, current, stamp, revision, selec
       settled = { current, selected, turnId: e.turnId, model: actual.model, effort: requestEffort(actual.effort) }
       state.settledRequest = settled
     }
+    await settleSteeringRead($, state, steeringRead, trace,
+      () => matchesBinding($, state, current, stamp), enqueue)
     let matches = false
     if (current) {
       matches = await matchesBinding($, state, current, stamp) && state.activeTurn === e.turnId
@@ -529,6 +524,7 @@ async function observeComplete($, state, e, stamp, revision) {
         if (matches && state.activeTurn === e.turnId) publishSettledRequest(state, settled)
         else state.settledRequest = undefined
       }
+      expireSteering(state, e.turnId, enqueue)
       if (state.activeTurn === e.turnId) state.activeTurn = undefined
       enqueue(state, { kind: 'complete', turnId: e.turnId, aborted: e.isAborted === true })
     }
@@ -588,7 +584,7 @@ function boundedTool(state, value, depth = 0) {
 }
 
 function observeChunk(state, e, chunk, current, stamp, blocks) {
-  if (!current || current !== state.binding || stamp !== state.generation || state.terminal || e.agentId ||
+  if (current && current !== state.binding || stamp !== state.generation || state.terminal || e.agentId ||
       state.activeTurn !== e.turnId || !Number.isSafeInteger(e.index) || e.index < 0 || e.index > 1000000 ||
       !Number.isSafeInteger(chunk?.index) || chunk.index < 0 || chunk.index >= 128) return
   if (!['text', 'thinking', 'tool', 'input'].includes(chunk.kind)) return
@@ -711,6 +707,7 @@ export function register(on) {
     } catch {}
     // Native exceptions propagate as-is. Observe only bounded plain chunk data;
     // no host read, configuration or bridge request is awaited on this path.
+    const steeringRead = beginSteeringRead($, state, e)
     const source = next(request)
     const blocks = new Map()
     const observed = {
@@ -725,7 +722,7 @@ export function register(on) {
     }
     const result = yield* observed
     try {
-      void observeStep($, state, e, request, current, stamp, revision, selected, next.trace).catch(() => {})
+      void observeStep($, state, e, request, current, stamp, revision, selected, next.trace, steeringRead).catch(() => {})
     } catch {}
     return result
   })
@@ -763,7 +760,7 @@ export function register(on) {
           enqueue(state, { ...block, block: { ...block.block } })
         }
       } catch {}
-      return result
+      return attachSteering(state, e, result, next)
     } catch (error) {
       try {
         if (block && current === state.binding && stamp === state.generation) {

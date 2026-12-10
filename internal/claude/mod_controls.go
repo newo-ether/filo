@@ -195,7 +195,7 @@ func (a *Adapter) commandResultLocked(r *registration, input envelope) error {
 				input.Receipt.State = "rejected"
 			} else if input.Matched {
 				input.Receipt.State = "observed"
-			} else if input.Receipt.State != "observed" {
+			} else if input.Receipt.State != "observed" && input.Receipt.State != "rejected" {
 				input.Receipt.State = "submitted"
 			}
 		}

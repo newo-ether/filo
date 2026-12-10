@@ -269,6 +269,116 @@ func TestModNativeRefusalIsBoundedAndNeverObserved(t *testing.T) {
 	}
 }
 
+func TestModExactTurnContextDelivery(t *testing.T) {
+	a, nonce, ctx := mutationFixture(t)
+	a.mu.Lock()
+	r := a.registrations[fixtureSession]
+	r.status, r.activeTurn = "active", "active-turn"
+	a.mu.Unlock()
+	done := make(chan protocol.SendReceipt, 1)
+	go func() {
+		receipt, _ := a.Send(ctx, fixtureSession, "insert exact context", "context-client")
+		done <- receipt
+	}()
+	command := mutationCommand(t, a, nonce)
+	if command.TurnID != "active-turn" {
+		t.Fatalf("input lost its exact native target: %+v", command)
+	}
+	mutationResult(t, a, nonce, command)
+	if receipt := <-done; receipt.State != "submitted" || receipt.TurnID != "" || receipt.MessageID != "" {
+		t.Fatalf("queue acknowledgement fabricated delivery or a message UUID: %+v", receipt)
+	}
+	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
+		Events: []modEvent{{Kind: "input", InputState: "observed", ObservedCommand: command.ID,
+			Text: "insert exact context", TurnID: "active-turn"}}})
+	if status != http.StatusConflict {
+		t.Fatal("context observation without its native tool-use ID was accepted")
+	}
+	status, _ = bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
+		Events: []modEvent{{Kind: "input", InputState: "observed", ObservedCommand: command.ID,
+			Text: "insert exact context", TurnID: "active-turn", ToolUseID: "native-tool"}}})
+	if status != http.StatusOK {
+		t.Fatal("exact context delivery evidence refused")
+	}
+	page, err := a.Read(ctx, fixtureSession, "", false, nil)
+	if err != nil || len(page.InputReceipts) != 1 || page.InputReceipts[0].State != "observed" ||
+		page.InputReceipts[0].TurnID != "active-turn" || page.InputReceipts[0].MessageID != "" {
+		t.Fatalf("wrong exact-turn context receipt: %+v %v", page.InputReceipts, err)
+	}
+}
+
+func TestModContextTargetExpiryRejectsWithoutReplay(t *testing.T) {
+	a, nonce, ctx := mutationFixture(t)
+	a.mu.Lock()
+	r := a.registrations[fixtureSession]
+	r.status, r.activeTurn = "active", "expiring-turn"
+	a.mu.Unlock()
+	done := make(chan protocol.SendReceipt, 1)
+	go func() {
+		receipt, _ := a.Send(ctx, fixtureSession, "never attached", "expiry-client")
+		done <- receipt
+	}()
+	command := mutationCommand(t, a, nonce)
+	mutationResult(t, a, nonce, command)
+	if receipt := <-done; receipt.State != "submitted" {
+		t.Fatalf("missing queue receipt: %+v", receipt)
+	}
+	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
+		Events: []modEvent{{Kind: "input", InputState: "rejected", ObservedCommand: command.ID,
+			Text: "never attached", TurnID: "expiring-turn"}}})
+	if status != http.StatusOK {
+		t.Fatal("native target expiry was refused")
+	}
+	page, _ := a.Read(ctx, fixtureSession, "", false, nil)
+	if len(page.InputReceipts) != 1 || page.InputReceipts[0].State != "rejected" || page.InputReceipts[0].TurnID != "expiring-turn" {
+		t.Fatalf("expiry did not settle the input: %+v", page.InputReceipts)
+	}
+	pending, nextNonce, err := a.queueMutation(ctx, fixtureSession, modCommand{Operation: "send", Text: "new idle input", ClientID: "next-client"})
+	if err != nil {
+		t.Fatalf("definite non-delivery permanently blocked later input: %v", err)
+	}
+	a.releaseMutation(fixtureSession, nextNonce, pending)
+}
+
+func TestModContextRejectionSurvivesLaterQueueAcknowledgement(t *testing.T) {
+	a, nonce, ctx := mutationFixture(t)
+	a.mu.Lock()
+	r := a.registrations[fixtureSession]
+	r.status, r.activeTurn = "active", "expiring-turn"
+	a.mu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Send(ctx, fixtureSession, "never attached", "expiry-race-client")
+		done <- err
+	}()
+	command := mutationCommand(t, a, nonce)
+	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
+		Events: []modEvent{{Kind: "input", InputState: "rejected", ObservedCommand: command.ID,
+			Text: "never attached", TurnID: "expiring-turn"}}})
+	if status != http.StatusOK {
+		t.Fatal("early native rejection refused")
+	}
+	mutationResult(t, a, nonce, command)
+	if err := <-done; err == nil {
+		t.Fatal("definite context rejection returned success")
+	}
+	page, _ := a.Read(ctx, fixtureSession, "", false, nil)
+	if len(page.InputReceipts) != 1 || page.InputReceipts[0].State != "rejected" {
+		t.Fatalf("queue acknowledgement erased native rejection: %+v", page.InputReceipts)
+	}
+}
+
+func TestModInputDeliveryFieldsCannotLeakIntoOtherEvents(t *testing.T) {
+	for _, event := range []modEvent{
+		{Kind: "busy", ToolUseID: "native-tool"},
+		{Kind: "complete", TurnID: "native-turn", InputState: "rejected"},
+	} {
+		if err := validateEvent(event); err == nil {
+			t.Fatalf("input-only fields accepted on %s", event.Kind)
+		}
+	}
+}
+
 func TestModSubmittedObservationTimeoutStaysUnknown(t *testing.T) {
 	a, nonce, ctx := mutationFixture(t)
 	done := make(chan protocol.SendReceipt, 1)

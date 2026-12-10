@@ -16,7 +16,7 @@ to obtain this evidence. No model request or UI automation was used.
 | --- | --- | --- |
 | Observe existing Code sessions | Source-matching Mod registration and native events | Existing integration; registration-local bounded projection |
 | Idle Send | `prompt.submit({text, asUser:true})` | Existing submitted/observed receipt; no exact native input linkage |
-| Running Insert | `session.append` user meta note | Existing native next-request consumption path |
+| Running Insert | One eligible native `tool.call` result's `context`, followed by exact API readback and settled engine request evidence | Exact-turn context consumption with a non-exact public receipt; turn ID only, no synthetic user row or message UUID |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
 | Effort | Registration-local `turn.step` rewrite and subsequent request evidence | Existing pending/applied contract; no user settings write |
 | Historical messages | Source-bound lifecycle transcript path, or exact persisted Desktop host/engine mapping to one unique native transcript; native UUIDs and `tool_use.id` | Bounded older text/thinking/tool pages with exactly qualified tool results plus live registration rows; historical media/branch ancestry remain unsupported |

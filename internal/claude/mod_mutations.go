@@ -51,6 +51,10 @@ func (a *Adapter) sendObserved(ctx context.Context, id, text, clientID string) (
 		if result != nil && !result.OK {
 			return protocol.SendReceipt{}, result.inputError()
 		}
+		if receipt.State == "rejected" && result != nil {
+			// Keep the dispatched command registered until its one native result arrives.
+			return protocol.SendReceipt{}, errors.New("Claude native turn ended before input delivery")
+		}
 		if receipt.State == "observed" || receipt.State == "submitted" {
 			return protocol.SendReceipt{ClientID: clientID, TurnID: receipt.TurnID, MessageID: receipt.MessageID,
 				Kind: receipt.Kind, State: receipt.State}, nil
@@ -79,8 +83,8 @@ func (a *Adapter) unknownInput(id, nonce, clientID string) protocol.SendReceipt 
 	defer a.mu.Unlock()
 	if r := a.registrations[id]; r != nil && r.nonce == nonce {
 		if input := findModInput(r, clientID); input != nil {
-			if input.Receipt.State == "observed" {
-				return protocol.SendReceipt{ClientID: clientID, Kind: "submitted_observed", State: "observed", TurnID: input.Receipt.TurnID, MessageID: input.Receipt.MessageID}
+			if input.Receipt.State == "observed" || input.Receipt.State == "rejected" {
+				return protocol.SendReceipt{ClientID: clientID, Kind: "submitted_observed", State: input.Receipt.State, TurnID: input.Receipt.TurnID, MessageID: input.Receipt.MessageID}
 			}
 			input.Receipt.State = "unconfirmed"
 		}

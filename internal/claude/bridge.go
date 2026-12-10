@@ -39,6 +39,8 @@ type modEvent struct {
 	Block           *modBlock         `json:"block,omitempty"`
 	Title           *protocol.Text    `json:"title,omitempty"`
 	ObservedCommand string            `json:"observedCommand,omitempty"`
+	ToolUseID       string            `json:"toolUseId,omitempty"`
+	InputState      string            `json:"inputState,omitempty"`
 	Kind            string            `json:"kind"`
 	UUID            string            `json:"uuid,omitempty"`
 	Role            string            `json:"role,omitempty"`
@@ -321,6 +323,19 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 					attempt.Receipt.State = "observed"
 				}
 			}
+			if event.Kind == "input" && attempt.Receipt.State != "observed" && attempt.Receipt.State != "rejected" {
+				attempt.Receipt.MessageID, attempt.Receipt.TurnID = "", event.TurnID
+				switch event.InputState {
+				case "observed":
+					attempt.Matched = true
+					if attempt.Receipt.State == "submitted" || attempt.Accepted && attempt.Receipt.State == "unconfirmed" {
+						attempt.Receipt.State = "observed"
+					}
+				case "rejected":
+					attempt.Matched = false
+					attempt.Receipt.State = "rejected"
+				}
+			}
 		}
 	}
 	working.sequence, working.lastDigest, working.updated, working.expires = input.Sequence, digest, a.now(), a.now().Add(a.ttl)
@@ -361,8 +376,12 @@ func validateEvent(e modEvent) error {
 	if e.ObservedCommand != "" && !opaque.MatchString(e.ObservedCommand) {
 		return errors.New("Invalid observed command identity")
 	}
-	if e.ObservedCommand != "" && e.Kind != "request" && e.Kind != "row" && e.Kind != "start" {
+	if e.ObservedCommand != "" && e.Kind != "request" && e.Kind != "row" && e.Kind != "start" && e.Kind != "input" {
 		return errors.New("Invalid input observation event")
+	}
+	if (e.ToolUseID != "" || e.InputState != "") && e.Kind != "input" ||
+		e.ToolUseID != "" && !opaque.MatchString(e.ToolUseID) {
+		return errors.New("Invalid native input delivery identity")
 	}
 	if e.Kind != "snapshot" && e.Kind != "request" && (e.CanInput != nil || e.CanSettings != nil || e.CanStop != nil || e.ModelOptions != nil || e.Model != nil || e.ContextTokens != nil || e.ContextWindow != nil || e.Effort != nil) {
 		return errors.New("Runtime fields require a snapshot event")
@@ -409,6 +428,12 @@ func validateEvent(e modEvent) error {
 	case "start", "complete":
 		if !opaque.MatchString(e.TurnID) {
 			return errors.New("Native turn identity required")
+		}
+	case "input":
+		if e.ObservedCommand == "" || !opaque.MatchString(e.TurnID) || e.Text == "" ||
+			e.InputState != "observed" && e.InputState != "rejected" || e.InputState == "observed" && e.ToolUseID == "" ||
+			e.UUID != "" || e.Role != "" || e.Aborted || e.Dropped || e.CanInput != nil || e.CanSettings != nil || e.CanStop != nil {
+			return errors.New("Invalid exact-turn input delivery evidence")
 		}
 	case "metadata", "title", "truncated", "gap", "busy":
 	default:

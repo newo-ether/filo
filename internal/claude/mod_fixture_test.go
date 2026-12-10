@@ -23,7 +23,13 @@ func TestOfficialModArtifactFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := strings.Replace(string(source), "import { desktopMetadata, desktopRename } from './desktop.mjs'", string(desktop), 1) + modFixtureScript + runtimeModFixtureScript + controlModFixtureScript + effortModFixtureScript + mutationModFixtureScript + failOpenModFixtureScript + liveModFixtureScript + toolBudgetModFixtureScript + resumeModFixtureScript + metadataModFixtureScript + desktopDiscoveryFixtureScript + desktopMetadataFixtureScript + desktopRenameFixtureScript
+	steering, err := os.ReadFile("mod/hooks/steering.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inlined := strings.Replace(string(source), "import { desktopMetadata, desktopRename } from './desktop.mjs'", string(desktop), 1)
+	inlined = strings.Replace(inlined, "import { queueSteering, flushSteering, attachSteering, beginSteeringRead, settleSteeringRead, expireSteering } from './steering.mjs'", string(steering), 1)
+	script := inlined + modFixtureScript + runtimeModFixtureScript + controlModFixtureScript + effortModFixtureScript + mutationModFixtureScript + failOpenModFixtureScript + liveModFixtureScript + toolBudgetModFixtureScript + resumeModFixtureScript + metadataModFixtureScript + desktopDiscoveryFixtureScript + desktopMetadataFixtureScript + desktopRenameFixtureScript
 	command := exec.Command(runner, "--input-type=module")
 	command.Stdin = strings.NewReader(script)
 	if output, err := command.CombinedOutput(); err != nil {

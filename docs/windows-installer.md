@@ -170,12 +170,13 @@ Desktop's embedded 2.1.308 engine qualified native plugin validation, persistent
 source-matching registration, non-exact idle Send, exact-turn Stop and subsequent
 native-request effort confirmation. Its original generation and native tool calls
 continued through installed SYSTEM gateway and private-worker outages, with unique
-accepted input and final native output. A later check after an owner-performed app
-restart and fresh registration qualified running Insert with a native user-role
-meta note consumed by the same tool loop. Native Read names, arguments, results
-and succeeded states, incremental text, active-user lifecycle evidence, native
-title consistency and a separate exact Stop passed. Mobile UI remains a separate
-acceptance gate. The engine/core configuration aliases differ from Desktop's
+accepted input and final native output. The new running-context implementation has
+passed the shipped Mod and real Go adapter against the installed Desktop 2.1.309
+embedded-engine executable, using a disposable native home and loopback fake model.
+That gate proved one exact-turn model delivery, observed receipt with no message
+UUID, native completion and no synthetic user row. A running Desktop host and mobile
+UI still require fresh acceptance for this implementation; old user-note append
+evidence is not reused. The engine/core configuration aliases differ from Desktop's
 bootstrap Code catalog; raw alias request overrides returned provider errors.
 The inspected public Mod API provides no catalog or read-only alias resolver,
 so model selection remains unqualified. See the
@@ -185,8 +186,9 @@ session has reloaded them; the installer never restarts a native client.
 The native surface roster lists current attachments,
 not launch origin. Mixed terminal/Desktop attachments are rejected for source
 attribution rather than giving either source priority.
-The Mod reports native `session.append` UUIDs after registration. Source-bound
-lifecycle transcript metadata additionally permits bounded read-only pages of older
+The Mod reports native prompt-row UUIDs for idle Send when available. Running Insert
+instead uses one exact-turn tool-result context and has no native user-message UUID.
+Source-bound lifecycle transcript metadata additionally permits bounded read-only pages of older
 native text, thinking and tool calls. Desktop registrations that missed the lifecycle
 event may discover the same file using the exact persisted host/engine mapping and
 one unique engine-UUID JSONL under the selected native projects store. This bounded
@@ -199,9 +201,10 @@ Out-of-window or ambiguous results leave unknown tool state. An unavailable
 transcript leaves initial live reads usable; older cursors fail explicitly and
 later appends do not change their tool results. Independently admitted Stop requires
 one command result and same-turn native completion. Original idle Send uses native
-prompt submission; running Insert appends a native user-role note for subsequent
-requests. Both use explicitly non-exact submitted/observed confirmation and block
-resend after an unknown outcome. Model/effort choices are local to the registration
+prompt submission; running Insert appends context to one eligible native tool result
+and confirms it from a settled engine request plus exact API readback. Both use
+explicitly non-exact submitted/observed public receipts and block resend after an
+unknown outcome. Model/effort choices are local to the registration
 and confirm only from a later native engine request. Creation and uploads remain
 unsupported on this Mod path. A healthy gateway or readable old observations cannot
 establish native online state. Claude Desktop integration covers Code only, with no

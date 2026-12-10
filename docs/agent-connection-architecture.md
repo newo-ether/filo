@@ -248,22 +248,33 @@ Closing an observer never signals that native owner.
 ### Claude Code original-terminal control admission
 
 Original terminal Send and running Insert use the explicit `submitted_observed`
-contract. The generated native Mod types provide no exact client/message/turn
-mapping. An accepted native API call yields only `submitted`. A new same-session
-native user item or turn after submission, with fully equal content and the bound
-command observation, yields `observed`. These receipts never become exact native
-linkage. Timeout yields `unconfirmed`, preserves the draft and blocks any resend;
-no network recovery or navigation replays input.
+contract. The public receipt does not claim exact native input linkage. An accepted
+native command yields only `submitted`. Timeout yields `unconfirmed`, preserves the
+draft and blocks any resend; no network recovery or navigation replays input.
 
 Idle Send uses native `prompt.submit({text, asUser:true})`. With an unknown native
 runtime and no exact observed active turn, the same call queues until the native
 session is idle; Filo keeps runtime unknown until native lifecycle evidence arrives.
-Running Insert uses
-native `session.append` with a user-role note. The engine returns that stored row's
-UUID and text; only full equality can produce `observed`. This note is context for
-the next model request in the loop. It cannot change an already dispatched request
-or force another request after the turn ends. An isolated native CLI tool loop
-qualified same-turn consumption on the next engine request and changed output.
+A new same-registration native user item or turn after submission, with fully equal
+content and the bound command observation, yields `observed` with the available
+message or turn ID.
+
+Running Insert binds the command to the current main-loop native turn and one
+pending input. After an eligible engine/core `tool.call` returns, the Mod preserves
+the native result and appends the command text to `result.context`. It refuses
+subagents, aborts, non-engine origins, denied/error results, missing native refs,
+stale turns and registration changes. Parallel tool calls can consume the command
+only once. This context joins the next model request in the same loop; it cannot
+change an already dispatched request or force another request after completion.
+
+A running input becomes `observed` only after a settled engine/core `turn.step`
+request with usage and exact `tool_result.tool_use_id` readback of the full context.
+The receipt carries the native turn ID and no message UUID because this path does
+not create a native user row. Current engines read the latest 12 API messages;
+older Desktop engines explicitly reject `last`, so the Mod uses their `{as:'api'}`
+form and selects the same bounded tail locally. Target expiry before attachment is
+`rejected`. Missing trace, readback or identity after dispatch stays `unconfirmed`.
+Completion may race a pending readback without discarding later valid evidence.
 `session.send` is inter-session messaging and is not used for self-steering.
 
 `turn.abort({turnId})` is implemented independently of Send. A Stop command is bound
@@ -323,26 +334,27 @@ public input receipt. Filo must not invent message identity from text, ordering,
 notification IDs or a successful submit. Desktop Code uses the same registration-
 bound non-exact submitted/observed input, pending request settings and exact Stop
 implementation. The terminal stream-json path does not qualify running Insert.
-Desktop must qualify its own native user-note append execution path independently.
+Desktop must qualify the tool-result context execution path independently.
 
 Qualifying Desktop Send requires a live embedded-engine/Mod handshake, correctly
 labeled submitted/observed input with no exact-linkage claim, same-turn terminal and
 Stop evidence, unchanged native ownership, and accepted-turn survival when Filo
-connections disappear. An installed embedded-engine fixture qualified persistent
-source-matching registration, non-exact idle Send, exact-turn Stop with same-turn
-completion/idle readback, and effort confirmation from a subsequent native request.
-Its accepted turns and native tool calls continued to final output while the SYSTEM
-gateway or private worker was stopped; each input had one native user row and all
-original native process identities survived. This covers those two Desktop outage
-cases, not every source or owned-executor failure scenario. After an owner-performed
-Desktop restart and fresh native registration, a separate installed check qualified
-running Insert: one native user-role meta note was observed and consumed by the
-original read-only tool loop. Twelve native Read activities retained names,
-arguments, results and succeeded states. Incremental text, active-user lifecycle
-evidence, final cleared idle fields, native title consistency and a separate exact
-Stop also passed. These data checks do not establish mobile UI acceptance or a
-newly generated/renamed Desktop title update. Installing new helper bytes alone
-does not prove an existing native session has reloaded them.
+connections disappear. An installed embedded-engine fixture previously qualified
+persistent source-matching registration, non-exact idle Send, exact-turn Stop with
+same-turn completion/idle readback, and effort confirmation from a subsequent native
+request. Its accepted turns and native tool calls continued to final output while
+the SYSTEM gateway or private worker was stopped, with original native process
+identities intact.
+
+The new running-context path has separately passed the shipped Mod and real Go
+adapter against Desktop's installed 2.1.309 embedded-engine executable. A disposable
+native home and loopback fake Messages API verified one exact-turn model delivery,
+an `observed` receipt with no message UUID, native completion and no synthetic user
+row. This does not qualify the running Desktop host's new context path. Earlier
+in-app evidence for the removed user-note append implementation is historical and
+is not reused as evidence for this implementation. Fresh in-app and mobile acceptance
+remain separate gates. Installing new helper bytes alone does not prove an existing
+native session has reloaded them.
 
 Desktop's Code model menu uses bootstrap `modelSelectorConfig`, with account
 `model_selector_config` as a fallback, then selects the `code` surface's entries.
