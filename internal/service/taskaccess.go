@@ -115,6 +115,9 @@ func (s *TaskSessions) taskEntryAccess(ctx context.Context, id string, entry *ta
 		if idle || active {
 			caps.Settings = []string{"model", "effort", "serviceTier"}
 			caps.Uploads = true
+			// The shared native metadata surface renames and archives any admitted
+			// task without a writer, so a live task exposes both immediately.
+			caps.Rename, caps.Archive = true, true
 		}
 	}
 	return protocol.SessionAccess{Binding: s.taskBinding(id, entry.accessID, string(identity)), Capabilities: caps}, ctx.Err()
@@ -128,11 +131,12 @@ func taskAccessChanged() error {
 // resolves or reconnects a native owner. Mutations carry their request context
 // all the way through NativeTaskSession's internal settings/turn calls.
 type nativeTaskSessionsConnection struct {
-	rpc      *codex.Rpc
-	mu       sync.Mutex
-	ctx      context.Context
-	validate func(context.Context, string, string, any) error
-	state    func(string) (any, error)
+	rpc         *codex.Rpc
+	mu          sync.Mutex
+	ctx         context.Context
+	validate    func(context.Context, string, string, any) error
+	state       func(string) (any, error)
+	observeTurn func(any)
 }
 
 func (c *nativeTaskSessionsConnection) Request(method string, params any) (any, error) {
@@ -163,7 +167,11 @@ func (c *nativeTaskSessionsConnection) RequestTimeout(method string, params any,
 		fields, _ := nativejson.Fields(params)
 		return c.state(nativejson.Text(fields["threadId"]))
 	}
-	return c.rpc.RequestTimeout(method, params, timeout)
+	result, err := c.rpc.RequestTimeout(method, params, timeout)
+	if err == nil && method == "turn/start" && c.observeTurn != nil {
+		c.observeTurn(result)
+	}
+	return result, err
 }
 
 func (s *TaskSessions) bindTaskMutation(ctx context.Context, id string, entry *taskSessionsEntry) (func(), error) {
@@ -198,6 +206,9 @@ func (s *TaskSessions) taskNative(connection TaskSessionsConnection) *nativeTask
 	native := &nativeTaskSessionsConnection{rpc: connection.Transport()}
 	if state, ok := connection.(interface{ TaskState(string) (any, error) }); ok {
 		native.state = state.TaskState
+	}
+	if observer, ok := connection.(interface{ ObserveTurnResponse(any) }); ok {
+		native.observeTurn = observer.ObserveTurnResponse
 	}
 	return native
 }

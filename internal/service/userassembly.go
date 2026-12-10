@@ -72,6 +72,9 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 				return nil, err
 			}
 			home := nativeHome(sid)
+			if socket == "" {
+				socket = discoveredDaemonSocket(home)
+			}
 			scope := codexSourceScope(sid, home, StaticUserWorkerToken(token))
 			cli, err := codexcli.New(codexcli.Options{
 				History: history.NewNativeHistory(home), Scope: scope,

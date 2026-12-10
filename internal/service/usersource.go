@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,6 +131,33 @@ func (source *userSource) List(ctx context.Context, cursor string) (protocol.Ses
 		source.remember(session.ID, session.Access)
 	}
 	return page, nil
+}
+
+// Statuses forwards one bounded live status query to the helper that owns the
+// native connection. The gateway never invents a status of its own.
+func (source *userSource) Statuses(ctx context.Context, ids []string) ([]protocol.SessionStatus, error) {
+	if len(ids) == 0 || len(ids) > 12 {
+		return nil, errors.New("Expected 1-12 session identities")
+	}
+	for _, id := range ids {
+		if !validSessionRef(id) {
+			return nil, errors.New("Invalid private source session")
+		}
+	}
+	query := url.Values{}
+	query.Set("ids", strings.Join(ids, ","))
+	body, err := source.worker.call(ctx, source.path("sessions/status")+"?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var value statusesResponse
+	if err := json.Unmarshal(body, &value); err != nil {
+		return nil, err
+	}
+	if len(value.Statuses) != len(ids) {
+		return nil, errors.New("Private source status identities changed")
+	}
+	return value.Statuses, nil
 }
 
 func (source *userSource) Read(ctx context.Context, id, cursor string, activity bool,

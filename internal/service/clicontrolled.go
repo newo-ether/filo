@@ -260,19 +260,33 @@ func (s *CLIControlledSessions) Stop(ctx context.Context, id, turnID string) err
 }
 
 func (s *CLIControlledSessions) Rename(ctx context.Context, id, name string) (protocol.Session, error) {
+	if s.isShared(id) {
+		ctx, err := s.sharedContext(ctx, id)
+		if err != nil {
+			return protocol.Session{}, err
+		}
+		return s.shared.RenameAdmitted(ctx, id, name)
+	}
 	ctx, err := s.mutationContext(ctx, id, true)
 	if err != nil {
 		return protocol.Session{}, err
 	}
-	return s.TaskSessions.RenameOwned(ctx, id, name)
+	return s.TaskSessions.RenameAdmitted(ctx, id, name)
 }
 
 func (s *CLIControlledSessions) Archive(ctx context.Context, id string) (string, error) {
+	if s.isShared(id) {
+		ctx, err := s.sharedContext(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		return s.shared.ArchiveAdmitted(ctx, id)
+	}
 	ctx, err := s.mutationContext(ctx, id, true)
 	if err != nil {
 		return "", err
 	}
-	return s.TaskSessions.ArchiveOwned(ctx, id)
+	return s.TaskSessions.ArchiveAdmitted(ctx, id)
 }
 
 func (s *CLIControlledSessions) Close() {

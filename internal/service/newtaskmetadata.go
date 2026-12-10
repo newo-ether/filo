@@ -26,26 +26,40 @@ func (s *TaskSessions) status(ctx context.Context, id string) protocol.SessionSt
 	if err != nil {
 		return result
 	}
-	var runtime *protocol.Runtime
 	if entry != nil {
 		snapshot, err := entry.sessions.Snapshot(id)
 		if err != nil {
 			return result
 		}
-		runtime = snapshot.Page.Runtime
-	} else {
-		page, err := s.history.Read(ctx, id, "", false, nil)
-		if err != nil {
-			return result
-		}
-		runtime = page.Runtime
+		return statusFromRuntime(result, snapshot.Page.Runtime)
 	}
-	if runtime != nil {
-		result.Status = listedStatus(runtime.Status)
-		result.ActiveTurnID = runtime.ActiveTurnID
-		if runtime.CompletedTurnID.Known {
-			result.CompletedTurnID = runtime.CompletedTurnID.Value
+	// A thread the native host holds in memory has a live owner, so its status
+	// wins over persisted evidence. A thread it does not hold answers notLoaded,
+	// which is not a live status, and the rollout stays the only evidence.
+	if live, ok := s.metadata.(liveThreadMetadata); ok {
+		if runtime, err := live.ThreadRuntime(id); err == nil {
+			if listed := listedStatus(runtime.Status); listed != nil {
+				return statusFromRuntime(result, runtime)
+			}
 		}
+	}
+	page, err := s.history.Read(ctx, id, "", false, nil)
+	if err != nil {
+		return result
+	}
+	return statusFromRuntime(result, page.Runtime)
+}
+
+// statusFromRuntime projects one runtime as a listed status. A status the
+// catalog does not publish stays unknown instead of being invented.
+func statusFromRuntime(result protocol.SessionStatus, runtime *protocol.Runtime) protocol.SessionStatus {
+	if runtime == nil {
+		return result
+	}
+	result.Status = listedStatus(runtime.Status)
+	result.ActiveTurnID = runtime.ActiveTurnID
+	if runtime.CompletedTurnID.Known {
+		result.CompletedTurnID = runtime.CompletedTurnID.Value
 	}
 	return result
 }

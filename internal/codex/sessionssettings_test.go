@@ -54,6 +54,33 @@ func TestNativeSettingsWaitForAppliedReadbackAndDoNotReplayUnknown(t *testing.T)
 	})
 }
 
+// A shared daemon connection cannot subscribe to a thread it cannot resume, so it
+// confirms a settings patch from the daemon's own thread record instead of a
+// notification that will never arrive.
+func TestSharedSettingsConfirmFromThreadRecordWithoutSubscription(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const id = "01a00000-0000-7000-8000-000000000000"
+		host := newSessionHost()
+		host.replies["thread/resume"] = func(map[string]any) (any, error) {
+			return nil, &RpcError{Message: "no rollout found for thread id " + id}
+		}
+		host.replies["model/list"] = sessionReply(map[string]any{"data": []any{
+			map[string]any{"model": "next", "isDefault": true},
+		}})
+		host.replies["thread/settings/update"] = sessionReply(map[string]any{})
+		host.replies["thread/read"] = sessionReply(map[string]any{"thread": map[string]any{
+			"id": id, "model": "next", "reasoningEffort": "high"}})
+		session := NewNativeTaskSession(host)
+		session.MarkShared()
+		if err := session.UpdateSettings(id, protocol.SessionSettings{Model: protocol.Known("next")}); err != nil {
+			t.Fatalf("shared settings patch: %v", err)
+		}
+		if host.count("thread/settings/update") != 1 {
+			t.Fatal("confirmed settings were replayed")
+		}
+	})
+}
+
 func TestNativeSettingsRejectForeignReadbackAndMutationError(t *testing.T) {
 	host := newSessionHost()
 	host.replies["thread/start"] = sessionReply(map[string]any{"thread": map[string]any{"id": "task"}})

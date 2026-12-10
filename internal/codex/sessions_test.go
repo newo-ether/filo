@@ -174,6 +174,28 @@ func TestNativeTaskSessionAttachSharesOneResumeAndForgetsAFailedAttempt(t *testi
 	}
 }
 
+// A shared daemon connection tolerates exactly the refusal that means its thread
+// has no rollout to subscribe to yet; a private executor still fails there.
+func TestNativeTaskSessionSharedAttachToleratesMissingRollout(t *testing.T) {
+	const id = "01a00000-0000-7000-8000-000000000001"
+	host := newSessionHost()
+	host.replies["thread/resume"] = func(map[string]any) (any, error) {
+		return nil, &RpcError{Message: "no rollout found for thread id " + id}
+	}
+	shared := NewNativeTaskSession(host)
+	shared.MarkShared()
+	if err := shared.Attach(id); err != nil {
+		t.Fatalf("shared attach: %v", err)
+	}
+	if host.count("thread/resume") != 1 {
+		t.Fatalf("the shared attaches = %d", host.count("thread/resume"))
+	}
+	private := NewNativeTaskSession(host)
+	if err := private.Attach(id); err == nil {
+		t.Fatal("a private executor accepted an unresumable thread")
+	}
+}
+
 func TestNativeTaskSessionSnapshotReportsTheNativeRuntime(t *testing.T) {
 	host := newSessionHost()
 	host.replies["thread/resume"] = sessionReply(map[string]any{})

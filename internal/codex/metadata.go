@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/newo-ether/filo/internal/nativejson"
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
@@ -195,6 +196,130 @@ func decodeModelPage(value any) ([]protocol.Model, *string, error) {
 			ReasoningEfforts: efforts, DefaultReasoningEffort: native.DefaultReasoningEffort, ServiceTiers: native.ServiceTiers, DefaultServiceTier: native.DefaultServiceTier})
 	}
 	return models, response.NextCursor, nil
+}
+
+// maxLoadedThreads bounds one live catalog read. A daemon holds far fewer
+// threads in memory than its on-disk catalog.
+const maxLoadedThreads = 100
+
+// maxLoadedPages bounds the loaded-thread cursor walk against a server that
+// never ends it.
+const maxLoadedPages = 8
+
+// LoadedThreads reads the threads this native host currently holds in memory,
+// including a thread whose catalog row is not written yet. It never resumes,
+// materializes or starts anything. A thread that cannot be read is skipped,
+// because the read-only catalog still lists it.
+func (m *NativeMetadata) LoadedThreads() ([]protocol.Session, error) {
+	ids, err := m.loadedThreadIDs()
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]protocol.Session, 0, len(ids))
+	for _, id := range ids {
+		value, err := m.rpc.Request("thread/read", map[string]any{"threadId": id, "includeTurns": false})
+		if err != nil {
+			continue
+		}
+		var response struct {
+			Thread metadataThread `json:"thread"`
+		}
+		if err := decodeMetadata(value, &response); err != nil || response.Thread.ID != id {
+			continue
+		}
+		sessions = append(sessions, response.Thread.liveSession())
+	}
+	return sessions, nil
+}
+
+// loadedThreadIDs walks the bounded loaded-thread catalog. Every page must carry
+// an array of distinct string identities and must advance a string cursor.
+func (m *NativeMetadata) loadedThreadIDs() ([]string, error) {
+	ids := make([]string, 0)
+	seen := make(map[string]struct{})
+	cursors := make(map[string]struct{})
+	var cursor *string
+	for page := 0; ; page++ {
+		if page == maxLoadedPages {
+			return nil, errors.New("Loaded native catalog did not end")
+		}
+		params := map[string]any{"limit": 100}
+		if cursor != nil {
+			params["cursor"] = *cursor
+		}
+		value, err := m.rpc.Request("thread/loaded/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Data       []string `json:"data"`
+			NextCursor *string  `json:"nextCursor"`
+		}
+		if err := decodeMetadata(value, &response); err != nil || response.Data == nil {
+			return nil, errors.New("Invalid native loaded catalog")
+		}
+		for _, id := range response.Data {
+			if _, duplicate := seen[id]; duplicate || id == "" {
+				return nil, errors.New("Invalid native loaded catalog")
+			}
+			if len(ids) == maxLoadedThreads {
+				return ids, nil
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		if response.NextCursor == nil || *response.NextCursor == "" {
+			return ids, nil
+		}
+		if _, repeated := cursors[*response.NextCursor]; repeated {
+			return nil, errors.New("Loaded native catalog did not advance")
+		}
+		cursors[*response.NextCursor] = struct{}{}
+		next := *response.NextCursor
+		cursor = &next
+	}
+}
+
+// ThreadRuntime reads the live presentation of one native thread. It never
+// resumes or materializes a turn, so a thread that has not accepted its first
+// message still answers with its identity and status.
+func (m *NativeMetadata) ThreadRuntime(id string) (*protocol.Runtime, error) {
+	value, err := m.rpc.Request("thread/read", map[string]any{"threadId": id, "includeTurns": false})
+	if err != nil {
+		return nil, err
+	}
+	fields, _ := nativejson.Fields(value)
+	thread, ok := nativejson.Fields(fields["thread"])
+	if !ok || nativejson.Text(thread["id"]) != id {
+		return nil, errors.New("Native task identity mismatch")
+	}
+	status, _ := nativejson.Fields(thread["status"])
+	if _, ok := status["type"].(string); !ok {
+		return nil, errors.New("Native task status is unavailable")
+	}
+	return historyRuntime(thread, nil), nil
+}
+
+// liveSession is one loaded thread as a catalog row. A thread with neither a
+// name nor a preview keeps an empty title: a loaded thread can be a brand new
+// conversation, and its identity is not a title.
+func (thread metadataThread) liveSession() protocol.Session {
+	var title protocol.Text
+	if thread.Name != nil {
+		title = *thread.Name
+	}
+	if title == "" && thread.Preview != nil {
+		title = *thread.Preview
+	}
+	var status *string
+	if thread.Status != nil {
+		status = thread.Status.Type
+	}
+	cwd := ""
+	if thread.Cwd != nil {
+		cwd = *thread.Cwd
+	}
+	return protocol.Session{ID: thread.ID, Title: title, Cwd: cwd, UpdatedAt: thread.UpdatedAt, Status: protocol.Known(status)}
 }
 
 func (m *NativeMetadata) PrepareShutdown() error {

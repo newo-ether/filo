@@ -61,6 +61,10 @@ type NativeTaskSession struct {
 	settingsVersion map[string]uint64
 	changed         func(string)
 	closed          func()
+	// shared marks a connection to an already running native daemon, where the
+	// original app owns thread loading. Attach calls thread/resume without
+	// overrides only to subscribe this connection to the same loaded thread.
+	shared bool
 }
 
 // NewNativeTaskSession builds the session bookkeeping of one native connection.
@@ -159,9 +163,22 @@ func (s *NativeTaskSession) Disconnected() {
 	}
 }
 
+// MarkShared records that this connection talks to an already running native
+// daemon whose owner loads threads. Attach still calls thread/resume to subscribe
+// this connection. Only the exact no-rollout response for an admitted loaded
+// thread downgrades that subscription to local attachment.
+func (s *NativeTaskSession) MarkShared() {
+	s.mu.Lock()
+	s.shared = true
+	s.mu.Unlock()
+}
+
 // Attach resumes one native task and records the settings that response reported.
 // A second attach for the same task shares the first attempt, and a failed
-// attempt is forgotten so a later caller can retry it.
+// attempt is forgotten so a later caller can retry it. On a shared daemon the
+// thread is already loaded and resume only subscribes this connection to its
+// notifications; a thread whose rollout does not exist yet refuses that resume,
+// so its attachment stays local.
 func (s *NativeTaskSession) Attach(threadID string) error {
 	s.mu.Lock()
 	if existing := s.attached[threadID]; existing != nil {
@@ -171,11 +188,16 @@ func (s *NativeTaskSession) Attach(threadID string) error {
 	}
 	attachment := &taskAttachment{done: make(chan struct{})}
 	s.attached[threadID] = attachment
+	shared := s.shared
 	s.mu.Unlock()
 	value, err := s.rpc.Request("thread/resume", map[string]any{"threadId": threadID, "excludeTurns": true})
 	s.mu.Lock()
 	if err == nil {
 		s.settings[threadID] = readNativeSettings(value, "reasoningEffort")
+	} else if shared && sharedResumeUnavailable(err, threadID) {
+		// The daemon already serves this thread, but it has nothing to subscribe
+		// to yet. Attachment is local, exactly like a freshly started task.
+		err = nil
 	}
 	attachment.err = err
 	if err != nil && s.attached[threadID] == attachment {
@@ -184,6 +206,17 @@ func (s *NativeTaskSession) Attach(threadID string) error {
 	s.mu.Unlock()
 	close(attachment.done)
 	return err
+}
+
+// sharedResumeUnavailable reports the daemon's refusal to resume a thread that
+// has no rollout yet. The thread is still loaded, so only the subscription to its
+// notifications is missing.
+func sharedResumeUnavailable(err error, threadID string) bool {
+	var unavailable *RpcError
+	if !errors.As(err, &unavailable) {
+		return false
+	}
+	return unavailable.Message == "no rollout found for thread id "+threadID
 }
 
 // Create starts one native task on this admitted connection and records it as

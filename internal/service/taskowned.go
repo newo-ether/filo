@@ -6,13 +6,13 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
-// RenameOwned renames one Filo-created task through its own admitted native
-// connection. Unlike Rename it never uses a peripheral metadata surface, so a
-// source without one (Codex CLI) still renames on the exact native owner.
-func (s *TaskSessions) RenameOwned(ctx context.Context, id, name string) (protocol.Session, error) {
+// RenameAdmitted renames one task through its exact admitted native connection.
+// Unlike Rename it never uses a peripheral metadata surface, so both Filo-owned
+// and explicitly shared CLI tasks keep the same owner and access binding.
+func (s *TaskSessions) RenameAdmitted(ctx context.Context, id, name string) (protocol.Session, error) {
 	var renamed protocol.Session
 	err := s.mutation(func() error {
-		entry, release, err := s.ownedEntry(ctx, id)
+		entry, release, err := s.admittedEntry(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -26,12 +26,12 @@ func (s *TaskSessions) RenameOwned(ctx context.Context, id, name string) (protoc
 	return renamed, nil
 }
 
-// ArchiveOwned archives one Filo-created task on its own admitted connection,
-// admitting an idle task first rather than falling back to peripheral metadata.
-func (s *TaskSessions) ArchiveOwned(ctx context.Context, id string) (string, error) {
+// ArchiveAdmitted archives one task on its exact admitted connection, admitting
+// an idle task first rather than falling back to peripheral metadata.
+func (s *TaskSessions) ArchiveAdmitted(ctx context.Context, id string) (string, error) {
 	var cwd string
 	err := s.mutation(func() error {
-		entry, release, err := s.ownedEntry(ctx, id)
+		entry, release, err := s.admittedEntry(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func (s *TaskSessions) ArchiveOwned(ctx context.Context, id string) (string, err
 	return cwd, nil
 }
 
-func (s *TaskSessions) ownedEntry(ctx context.Context, id string) (*taskSessionsEntry, func(), error) {
+func (s *TaskSessions) admittedEntry(ctx context.Context, id string) (*taskSessionsEntry, func(), error) {
 	entry, err := s.acquire(ctx, id, true)
 	if err != nil {
 		return nil, nil, err

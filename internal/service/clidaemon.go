@@ -41,7 +41,7 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		return []protocol.Session{}, nil
 	}
 	defer host.Close()
-	ids, err := cliSharedLoaded(host)
+	ids, err := daemonLoadedIDs(host)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSes
 	if err != nil {
 		return nil, err
 	}
-	ids, err := cliSharedLoaded(host)
+	ids, err := daemonLoadedIDs(host)
 	if scopeErr := protocol.ValidateScope(ctx); scopeErr != nil {
 		host.Close()
 		return nil, scopeErr
@@ -97,15 +97,23 @@ func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSes
 		host.Close()
 		return nil, errors.New("Native CLI thread is no longer loaded; it was not resumed")
 	}
-	return &cliDaemonConnection{host: host, state: &codex.NativeLiveState{Rpc: host.Rpc, ID: id}}, nil
+	return &daemonConnection{host: host, state: &codex.NativeLiveState{Rpc: host.Rpc, ID: id}}, nil
 }
 
-type cliDaemonConnection struct {
+// daemonConnection is one thread-scoped connection to the shared daemon. It
+// projects the loaded thread's live state instead of an executor's private
+// task state, and owns only its own transport.
+type daemonConnection struct {
 	host  *codex.CodexHost
 	state *codex.NativeLiveState
 }
 
-func (c *cliDaemonConnection) Transport() *codex.Rpc             { return c.host.Rpc }
-func (c *cliDaemonConnection) Close()                            { c.host.Close() }
-func (c *cliDaemonConnection) Observe(method string, params any) { c.state.Receive(method, params) }
-func (c *cliDaemonConnection) TaskState(id string) (any, error)  { return c.state.State(id) }
+func (c *daemonConnection) Transport() *codex.Rpc             { return c.host.Rpc }
+func (c *daemonConnection) Close()                            { c.host.Close() }
+func (c *daemonConnection) Observe(method string, params any) { c.state.Receive(method, params) }
+func (c *daemonConnection) ObserveTurnResponse(result any)    { c.state.AcceptTurnResponse(result) }
+func (c *daemonConnection) TaskState(id string) (any, error)  { return c.state.State(id) }
+
+// SharedDaemon marks this connection as an already loaded daemon thread. Attach
+// uses resume only to subscribe; it never loads an unloaded historical identity.
+func (c *daemonConnection) SharedDaemon() {}

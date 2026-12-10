@@ -16,6 +16,16 @@ import (
 
 type sourceMutationNative struct{ *adapterFixture }
 
+// Statuses is the private source's live status answer: the source adapter's own
+// status route is what the gateway must forward, never invent.
+func (f *sourceMutationNative) Statuses(_ context.Context, ids []string) ([]protocol.SessionStatus, error) {
+	statuses := make([]protocol.SessionStatus, 0, len(ids))
+	for _, id := range ids {
+		statuses = append(statuses, protocol.SessionStatus{ID: id, Status: pointerTo("active")})
+	}
+	return statuses, nil
+}
+
 func (f *sourceMutationNative) SetModel(ctx context.Context, id, model string) error {
 	if err := f.dispatch(ctx, id); err != nil {
 		return err
@@ -131,6 +141,36 @@ func (chain *sourceMutationChain) writes() []sourceMutationRequest {
 		}
 	}
 	return writes
+}
+
+// TestUserSourceForwardsBoundedLiveStatuses proves the gateway asks the helper
+// that owns the native connection instead of reporting an unsupported status.
+func TestUserSourceForwardsBoundedLiveStatuses(t *testing.T) {
+	for _, id := range []string{codexCLISource, claudeCodeSource} {
+		t.Run(id, func(t *testing.T) {
+			chain := newSourceMutationChain(t, id)
+			path := chain.publicURL + "/v1/adapters/" + id + "/sessions/status?ids=" + payloadSession
+			status, body := adapterRequest(t, chain.client, "GET", path, nil, nil)
+			if status != http.StatusOK {
+				t.Fatalf("status route %d %s", status, body)
+			}
+			var value statusesResponse
+			if err := json.Unmarshal(body, &value); err != nil {
+				t.Fatal(err)
+			}
+			if len(value.Statuses) != 1 || value.Statuses[0].ID != payloadSession ||
+				value.Statuses[0].Status == nil || *value.Statuses[0].Status != "active" {
+				t.Fatalf("statuses = %+v", value.Statuses)
+			}
+			// The forwarding adapter keeps the route's own bound.
+			ids := strings.TrimSuffix(strings.Repeat("a,", 12), ",")
+			status, _ = adapterRequest(t, chain.client, "GET",
+				chain.publicURL+"/v1/adapters/"+id+"/sessions/status?ids="+ids, nil, nil)
+			if status < 400 {
+				t.Fatal("an over-long status query reached the private source")
+			}
+		})
+	}
 }
 
 func TestUserSourceMutationsTraverseAuthenticatedPrivateAndEncryptedPublic(t *testing.T) {

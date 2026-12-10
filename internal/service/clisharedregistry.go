@@ -122,7 +122,7 @@ func (f *cliSharedFactory) Follow(ctx context.Context, id string) (TaskSessionsC
 	if err != nil {
 		return nil, err
 	}
-	ids, err := cliSharedLoaded(host)
+	ids, err := daemonLoadedIDs(host)
 	if err != nil || !containsTurn(ids, id) {
 		host.Close()
 		return nil, codexcliUnavailable()
@@ -147,7 +147,9 @@ func (f *cliSharedFactory) connect(ctx context.Context, record cliSharedRecord) 
 	return host, nil
 }
 
-func cliSharedLoaded(host *codex.CodexHost) ([]string, error) {
+// daemonLoadedIDs reads the bounded loaded-thread identity list of one daemon
+// connection. It never resumes or launches anything.
+func daemonLoadedIDs(host *codex.CodexHost) ([]string, error) {
 	value, err := host.Rpc.RequestTimeout("thread/loaded/list", map[string]any{}, 2*time.Second)
 	if err != nil {
 		return nil, err
@@ -158,11 +160,14 @@ func cliSharedLoaded(host *codex.CodexHost) ([]string, error) {
 		return nil, errors.New("Invalid or excessive loaded CLI threads")
 	}
 	ids := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		id := nativejson.Text(value)
-		if !taskIDPattern.MatchString(id) {
-			return nil, errors.New("Invalid loaded CLI identity")
+		_, duplicate := seen[id]
+		if !taskIDPattern.MatchString(id) || duplicate {
+			return nil, errors.New("Invalid or duplicate loaded CLI identity")
 		}
+		seen[id] = struct{}{}
 		ids = append(ids, id)
 	}
 	return ids, nil
@@ -216,7 +221,7 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 		if err != nil {
 			continue
 		}
-		ids, readErr := cliSharedLoaded(host)
+		ids, readErr := daemonLoadedIDs(host)
 		if readErr == nil {
 			for _, id := range ids {
 				value, err := host.Rpc.RequestTimeout("thread/read", map[string]any{"threadId": id, "includeTurns": false}, 2*time.Second)
@@ -285,6 +290,7 @@ type cliSharedConnection struct {
 func (c *cliSharedConnection) Transport() *codex.Rpc             { return c.host.Rpc }
 func (c *cliSharedConnection) Close()                            { c.host.Close() }
 func (c *cliSharedConnection) Observe(method string, params any) { c.state.Receive(method, params) }
+func (c *cliSharedConnection) ObserveTurnResponse(result any)    { c.state.AcceptTurnResponse(result) }
 func (c *cliSharedConnection) TaskState(id string) (any, error) {
 	if !cliSharedLease(context.Background(), c.record) {
 		return nil, codexcliUnavailable()

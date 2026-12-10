@@ -51,6 +51,14 @@ type TaskSessionsConnection interface {
 	Close()
 }
 
+// sharedDaemonConnection marks a connection to an already running native daemon
+// that owns thread loading itself. Such a connection attaches locally: the
+// daemon's own app server already serves the thread, and asking it to resume a
+// thread without a rollout is refused.
+type sharedDaemonConnection interface {
+	SharedDaemon()
+}
+
 // TaskSessionsFactory opens private connections for one leased user helper.
 // *TaskExecutorFactory is adapted by ExecutorConnections.
 type TaskSessionsFactory interface {
@@ -187,11 +195,6 @@ func (s *TaskSessions) SetChangedHandler(callback func(string)) {
 // Owns reports whether this helper durably created one task, which is the only
 // admission proof that may start a writer.
 func (s *TaskSessions) Owns(id string) (bool, error) { return s.factory.Owns(id) }
-
-// List reads the read-only native catalog. Listing never opens a connection.
-func (s *TaskSessions) List(ctx context.Context, cursor string) (protocol.SessionPage, error) {
-	return s.history.List(ctx, cursor)
-}
 
 // Models reads the native catalog through a port with no context parameter.
 func (s *TaskSessions) Models(context.Context) ([]protocol.Model, error) {
@@ -335,7 +338,11 @@ func (s *TaskSessions) Read(ctx context.Context, id, cursor string, activity boo
 		return protocol.ConversationPage{}, err
 	}
 	if entry == nil {
-		return s.history.Read(ctx, id, cursor, activity, excludedTurns)
+		page, readErr := s.history.Read(ctx, id, cursor, activity, excludedTurns)
+		if readErr != nil {
+			return s.heldTaskPage(id, cursor, readErr)
+		}
+		return page, nil
 	}
 	snapshot, err := entry.sessions.Snapshot(id)
 	if err != nil {
@@ -728,6 +735,9 @@ func (s *TaskSessions) open(ctx context.Context, id string, write bool) (*taskSe
 	}
 	native := s.taskNative(connection)
 	sessions := codex.NewNativeTaskSession(native)
+	if _, shared := connection.(sharedDaemonConnection); shared {
+		sessions.MarkShared()
+	}
 	entry := s.register(id, connection, sessions, native)
 	// This is the same authenticated host that already owns this admitted task,
 	// never a browsing-time writer.

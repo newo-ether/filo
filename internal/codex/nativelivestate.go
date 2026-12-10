@@ -2,6 +2,7 @@ package codex
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -45,6 +46,49 @@ func (s *NativeLiveState) Receive(method string, params any) {
 	}
 }
 
+// AcceptTurnResponse retains an exact turn/start response when the native owner
+// accepted input before this client had a notification subscription. A late
+// response cannot replace a newer turn or reopen a terminal turn.
+func (s *NativeLiveState) AcceptTurnResponse(result any) {
+	fields, _ := nativejson.Fields(result)
+	turn, ok := nativejson.Fields(fields["turn"])
+	turnID := nativejson.Text(turn["id"])
+	if !ok || turnID == "" || nativejson.Text(turn["status"]) == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	currentID := nativejson.Text(s.turn["id"])
+	if currentID != "" && currentID != turnID {
+		return
+	}
+	currentStatus := nativejson.Text(s.turn["status"])
+	if currentID == turnID && currentStatus != "inProgress" && nativejson.Text(turn["status"]) == "inProgress" {
+		return
+	}
+	s.hasUser = nativeTurnHasUser(turn) || currentID == turnID && s.hasUser
+	s.turn = turn
+	s.version++
+}
+
+// The native protocol has no materialized flag. A thread-specific rejection
+// proves that a loaded thread has no turn page. The generic unsupported response
+// is usable only while exact in-progress turn evidence supplies live state.
+const (
+	nativeTurnIndexUnavailable = "list_turns is not supported yet"
+	nativePaginatedUnavailable = "paginated_threads is not supported yet"
+	nativeUnmaterializedTurns  = "thread %s is not materialized yet; thread/turns/list is unavailable before first user message"
+)
+
+func nativeTurnIndexMissing(err error, id string) bool {
+	var unavailable *RpcError
+	if !errors.As(err, &unavailable) {
+		return false
+	}
+	return unavailable.Code != nil && *unavailable.Code == -32600 &&
+		unavailable.Message == fmt.Sprintf(nativeUnmaterializedTurns, id)
+}
+
 // State uses the latest bounded native turn page, including in-progress turns.
 // A concurrent notification wins over the read that was already in flight.
 func (s *NativeLiveState) State(id string) (any, error) {
@@ -56,7 +100,7 @@ func (s *NativeLiveState) State(id string) (any, error) {
 	s.mu.Unlock()
 	value, err := s.Rpc.RequestTimeout("thread/read", map[string]any{"threadId": id, "includeTurns": false}, 5*time.Second)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Native thread read failed: %w", err)
 	}
 	fields, _ := nativejson.Fields(value)
 	thread, _ := nativejson.Fields(fields["thread"])
@@ -68,8 +112,29 @@ func (s *NativeLiveState) State(id string) (any, error) {
 	value, err = s.Rpc.RequestTimeout("thread/turns/list", map[string]any{
 		"threadId": id, "limit": 1, "sortDirection": "desc", "itemsView": "summary",
 	}, 5*time.Second)
-	if err != nil {
-		return nil, err
+	materialized := err == nil
+	if err != nil && !nativeTurnIndexMissing(err, id) {
+		if !nativeTurnIndexUnsupported(err) {
+			return nil, fmt.Errorf("Native turn index read failed: %w", err)
+		}
+		s.mu.Lock()
+		active := nativejson.Text(s.turn["status"]) == "inProgress" && nativejson.Text(s.turn["id"]) != ""
+		s.mu.Unlock()
+		if !active {
+			return nil, fmt.Errorf("Native turn index read failed without an active-turn fallback: %w", err)
+		}
+	}
+	if !materialized {
+		// The exact unmaterialized response has no turn. The generic response
+		// retains only the independently notified active turn and never invents
+		// a readable persisted history page.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		state := map[string]any{"thread": thread, "materialized": false, "hasUser": s.hasUser}
+		if s.turn != nil {
+			state["turn"] = s.turn
+		}
+		return state, nil
 	}
 	fields, _ = nativejson.Fields(value)
 	turns, ok := fields["data"].([]any)
@@ -94,7 +159,24 @@ func (s *NativeLiveState) State(id string) (any, error) {
 	if nativejson.Text(s.turn["status"]) == "inProgress" {
 		thread["status"] = map[string]any{"type": "active"}
 	}
-	return map[string]any{"thread": thread, "materialized": true, "hasUser": s.hasUser, "turn": s.turn}, nil
+	state := map[string]any{"thread": thread, "materialized": true, "hasUser": s.hasUser}
+	// An absent turn must stay absent. Storing a nil map would make the caller
+	// believe a turn exists with no identity, and every projection would then
+	// refuse the task state instead of reporting an idle task.
+	if s.turn != nil {
+		state["turn"] = s.turn
+	}
+	return state, nil
+}
+
+func nativeTurnIndexUnsupported(err error) bool {
+	var unavailable *RpcError
+	if !errors.As(err, &unavailable) || unavailable.Code == nil {
+		return false
+	}
+	code := *unavailable.Code
+	return (code == -32600 || code == -32601) &&
+		(unavailable.Message == nativeTurnIndexUnavailable || unavailable.Message == nativePaginatedUnavailable)
 }
 
 func nativeTurnHasUser(turn map[string]any) bool {

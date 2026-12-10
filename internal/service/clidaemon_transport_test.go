@@ -182,6 +182,18 @@ func TestCLIDaemonCatalogRejectsUnboundedLoadedPages(t *testing.T) {
 	}
 }
 
+func TestCLIDaemonCatalogRejectsDuplicateLoadedIdentity(t *testing.T) {
+	f := newCLIDaemonFixture(t)
+	f.loaded = append(f.loaded, taskSessionsTaskID)
+	f.factory.tasks[taskSessionsTaskID] = cliSharedRecord{}
+	if _, err := f.factory.catalog(context.Background()); err == nil {
+		t.Fatal("duplicate native identity retained ambiguous mutation authority")
+	}
+	if owned, _ := f.factory.Owns(taskSessionsTaskID); owned {
+		t.Fatal("failed catalog retained authority")
+	}
+}
+
 func TestCLIDaemonScopeChangeDuringReadNeverPublishesAuthority(t *testing.T) {
 	for _, follow := range []bool{false, true} {
 		t.Run(map[bool]string{false: "catalog", true: "follow"}[follow], func(t *testing.T) {

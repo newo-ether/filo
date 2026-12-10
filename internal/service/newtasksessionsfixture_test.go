@@ -384,10 +384,33 @@ type taskSessionsTestHistory struct {
 	pending     bool
 	replacement []protocol.Message
 	replaced    bool
+	catalog     []protocol.Session
+	catalogNext *string
 }
 
 func (reader *taskSessionsTestHistory) List(context.Context, string) (protocol.SessionPage, error) {
-	return protocol.SessionPage{Sessions: []protocol.Session{}}, nil
+	reader.mu.Lock()
+	defer reader.mu.Unlock()
+	page := protocol.SessionPage{Sessions: append([]protocol.Session{}, reader.catalog...)}
+	if reader.catalogNext != nil {
+		next := *reader.catalogNext
+		page.NextCursor = &next
+	}
+	return page, nil
+}
+
+// setNextCursor marks the listed page as part of a larger persisted catalog.
+func (reader *taskSessionsTestHistory) setNextCursor(next string) {
+	reader.mu.Lock()
+	reader.catalogNext = &next
+	reader.mu.Unlock()
+}
+
+// catalogRows replaces the persisted catalog this fixture lists.
+func (reader *taskSessionsTestHistory) catalogRows(rows ...protocol.Session) {
+	reader.mu.Lock()
+	reader.catalog = rows
+	reader.mu.Unlock()
 }
 
 func (reader *taskSessionsTestHistory) Read(_ context.Context, id, cursor string, activity bool,
@@ -448,6 +471,52 @@ func (reader *taskSessionsTestHistory) complete(messages []protocol.Message) {
 type taskSessionsTestMetadata struct {
 	mu        sync.Mutex
 	shutdowns int
+	loaded    []protocol.Session
+	loadedErr error
+	statuses  map[string]string
+}
+
+// failLoaded makes the live catalog read fail.
+func (metadata *taskSessionsTestMetadata) failLoaded() {
+	metadata.mu.Lock()
+	metadata.loadedErr = errors.New("Native loaded catalog is unavailable")
+	metadata.mu.Unlock()
+}
+
+// setLoaded scripts the threads the native host still holds in memory.
+func (metadata *taskSessionsTestMetadata) setLoaded(rows ...protocol.Session) {
+	metadata.mu.Lock()
+	metadata.loaded = rows
+	metadata.mu.Unlock()
+}
+
+// setLiveStatus scripts the live status of one held thread.
+func (metadata *taskSessionsTestMetadata) setLiveStatus(id, status string) {
+	metadata.mu.Lock()
+	if metadata.statuses == nil {
+		metadata.statuses = map[string]string{}
+	}
+	metadata.statuses[id] = status
+	metadata.mu.Unlock()
+}
+
+func (metadata *taskSessionsTestMetadata) LoadedThreads() ([]protocol.Session, error) {
+	metadata.mu.Lock()
+	defer metadata.mu.Unlock()
+	if metadata.loadedErr != nil {
+		return nil, metadata.loadedErr
+	}
+	return append([]protocol.Session{}, metadata.loaded...), nil
+}
+
+func (metadata *taskSessionsTestMetadata) ThreadRuntime(id string) (*protocol.Runtime, error) {
+	metadata.mu.Lock()
+	defer metadata.mu.Unlock()
+	status, held := metadata.statuses[id]
+	if !held {
+		return nil, errors.New("Native task status is unavailable")
+	}
+	return &protocol.Runtime{Status: status}, nil
 }
 
 func (metadata *taskSessionsTestMetadata) Models() ([]protocol.Model, error) {

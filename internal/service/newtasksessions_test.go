@@ -104,6 +104,25 @@ func TestScopedMutationsUseTheExactNativeTurn(t *testing.T) {
 	}
 }
 
+// TestScopedReadKeepsAHeldThreadWhoseRolloutIsNotWritten proves a conversation the
+// user just opened is not reported as a missing task before its rollout exists.
+func TestScopedReadKeepsAHeldThreadWhoseRolloutIsNotWritten(t *testing.T) {
+	fixture := newTaskSessionsFixture(t)
+	fixture.history.pendingIndex()
+	fixture.metadata.setLiveStatus("held", "idle")
+	page, err := fixture.sessions.Read(context.Background(), "held", "", false, nil)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(page.Messages) != 0 || page.Runtime == nil || page.Runtime.Status != "idle" {
+		t.Fatalf("page = %+v, want an empty live task", page)
+	}
+	// A cursor still refuses: an unpersisted task cannot continue a page.
+	if _, err := fixture.sessions.Read(context.Background(), "held", "older", false, nil); err == nil {
+		t.Fatal("a paged read of an unpersisted task was accepted")
+	}
+}
+
 // TestScopedReadBridgesOnlyTheExactOwnedPendingRow mirrors 'only an exact owned
 // pending catalog row is bridged by native events; storage errors still surface'.
 func TestScopedReadBridgesOnlyTheExactOwnedPendingRow(t *testing.T) {
@@ -214,6 +233,112 @@ func TestScopedStatusesNeverAllocateAWriterOrHydrateHistory(t *testing.T) {
 	}
 	if after := len(fixture.history.history()); after != reads {
 		t.Fatalf("history reads = %d, want %d", after, reads)
+	}
+}
+
+// TestScopedCatalogAddsLoadedThreadsTheIndexHasNotPublished mirrors the desktop
+// catalog: a thread the native host still holds appears even before its rollout is
+// written, and a held thread refreshes the status of the persisted row.
+func TestScopedCatalogAddsLoadedThreadsTheIndexHasNotPublished(t *testing.T) {
+	fixture := newTaskSessionsFixture(t)
+	fixture.history.catalogRows(
+		protocol.Session{ID: "persisted", Title: protocol.Text("Persisted"), Cwd: "/persisted", UpdatedAt: 20},
+		protocol.Session{ID: "held", Title: protocol.Text("Persisted title"), UpdatedAt: 10},
+	)
+	fixture.metadata.setLoaded(
+		protocol.Session{ID: "held", UpdatedAt: 10, Status: protocol.Known(pointerTo("active"))},
+		protocol.Session{ID: "unpublished", Title: protocol.Text(""), Cwd: "/new", UpdatedAt: 30,
+			Status: protocol.Known(pointerTo("idle"))},
+		protocol.Session{ID: "older", Cwd: "/older", UpdatedAt: 5, Status: protocol.Known(pointerTo("idle"))},
+	)
+	page, err := fixture.sessions.List(context.Background(), "")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	want := []string{"unpublished", "persisted", "held", "older"}
+	if len(page.Sessions) != len(want) {
+		t.Fatalf("sessions = %+v, want %v", page.Sessions, want)
+	}
+	for index, id := range want {
+		if page.Sessions[index].ID != id {
+			t.Fatalf("session %d = %q, want %q", index, page.Sessions[index].ID, id)
+		}
+	}
+	if title := page.Sessions[2].Title; title != protocol.Text("Persisted title") {
+		t.Fatalf("held title = %q, want the persisted title", title)
+	}
+	if status := page.Sessions[2].Status; !status.Known || status.Value == nil || *status.Value != "active" {
+		t.Fatalf("held status = %+v, want active", status)
+	}
+	// A later page is a persisted keyset and cannot refer to a live row.
+	page, err = fixture.sessions.List(context.Background(), "later")
+	if err != nil {
+		t.Fatalf("list page: %v", err)
+	}
+	if len(page.Sessions) != 2 {
+		t.Fatalf("later page sessions = %+v, want the persisted rows only", page.Sessions)
+	}
+	// Listing never admits a writer, whether or not a row was live.
+	if opens, _ := fixture.factory.counts(); opens != 0 {
+		t.Fatalf("open count = %d, want 0", opens)
+	}
+}
+
+// TestScopedCatalogKeepsTheKeysetForALiveRowBeyondThePage proves a held thread
+// older than the last persisted row stays out of this page, because the next page
+// would list it again.
+func TestScopedCatalogKeepsTheKeysetForALiveRowBeyondThePage(t *testing.T) {
+	fixture := newTaskSessionsFixture(t)
+	fixture.history.catalogRows(protocol.Session{ID: "persisted", UpdatedAt: 20})
+	fixture.history.setNextCursor("next")
+	fixture.metadata.setLoaded(
+		protocol.Session{ID: "newer", UpdatedAt: 30, Status: protocol.Known(pointerTo("active"))},
+		protocol.Session{ID: "older", UpdatedAt: 5, Status: protocol.Known(pointerTo("idle"))},
+	)
+	page, err := fixture.sessions.List(context.Background(), "")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(page.Sessions) != 2 || page.Sessions[0].ID != "newer" || page.Sessions[1].ID != "persisted" {
+		t.Fatalf("sessions = %+v, want newer then the persisted page", page.Sessions)
+	}
+	if page.NextCursor == nil || *page.NextCursor != "next" {
+		t.Fatalf("next cursor = %v, want the persisted keyset", page.NextCursor)
+	}
+}
+
+// TestScopedCatalogKeepsThePersistedRowsWhenTheLiveReadFails proves a native live
+// failure never hides a task that is already on disk.
+func TestScopedCatalogKeepsThePersistedRowsWhenTheLiveReadFails(t *testing.T) {
+	fixture := newTaskSessionsFixture(t)
+	fixture.history.catalogRows(protocol.Session{ID: "persisted", UpdatedAt: 20})
+	fixture.metadata.failLoaded()
+	page, err := fixture.sessions.List(context.Background(), "")
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(page.Sessions) != 1 || page.Sessions[0].ID != "persisted" {
+		t.Fatalf("sessions = %+v", page.Sessions)
+	}
+}
+
+// TestScopedStatusPrefersTheLiveOwnerOverPersistedEvidence proves a held thread
+// reports the status its native owner knows without hydrating the history.
+func TestScopedStatusPrefersTheLiveOwnerOverPersistedEvidence(t *testing.T) {
+	fixture := newTaskSessionsFixture(t)
+	fixture.metadata.setLiveStatus("held", "active")
+	statuses, err := fixture.sessions.Statuses(context.Background(), []string{"held"})
+	if err != nil {
+		t.Fatalf("statuses: %v", err)
+	}
+	if len(statuses) != 1 || statuses[0].Status == nil || *statuses[0].Status != "active" {
+		t.Fatalf("statuses = %+v, want one active status", statuses)
+	}
+	if reads := fixture.history.history(); len(reads) != 0 {
+		t.Fatalf("history reads = %+v, want none", reads)
+	}
+	if opens, _ := fixture.factory.counts(); opens != 0 {
+		t.Fatalf("open count = %d, want 0", opens)
 	}
 }
 

@@ -64,6 +64,21 @@ func configuredDaemonSocket(config map[string]any) (string, error) {
 	return value, nil
 }
 
+// discoveredDaemonSocket resolves the well-known control socket inside one
+// verified native home for the ordinary CLI source. The caller still verifies
+// the live peer and store. A missing socket is reported by the caller; discovery
+// never starts one or treats it as proof that Codex Desktop owns the process.
+func discoveredDaemonSocket(home func(context.Context) (string, error)) string {
+	if home == nil {
+		return ""
+	}
+	root, err := home(context.Background())
+	if err != nil || !filepath.IsAbs(root) || strings.ContainsRune(root, 0) {
+		return ""
+	}
+	return filepath.Join(root, "app-server-control", "app-server-control.sock")
+}
+
 // configuredClaudeBridge keeps the opt-in Mod endpoint private and separate
 // from the public encrypted gateway and its bearer credential.
 func configuredClaudeBridge(config map[string]any) (string, error) {

@@ -43,9 +43,45 @@ func (s *NativeTaskSession) applySettings(id string, params map[string]any, patc
 		select {
 		case <-changed:
 		case <-timer.C:
+			// A shared daemon notifies only the connections it could resume. When the
+			// thread had no rollout at attach time this connection never subscribed,
+			// so the daemon's own thread record is the only applied evidence left.
+			if s.settingsReadback(id, patch) {
+				return nil
+			}
 			return errors.New("Native settings outcome is unconfirmed")
 		}
 	}
+}
+
+// settingsReadback confirms a patch on a shared daemon from the thread record
+// itself. It is read-only evidence: nothing is retried and no desired value is
+// copied without the native response agreeing.
+func (s *NativeTaskSession) settingsReadback(id string, patch protocol.SessionSettings) bool {
+	s.mu.Lock()
+	shared := s.shared
+	s.mu.Unlock()
+	if !shared {
+		return false
+	}
+	result, err := s.rpc.RequestTimeout("thread/read", map[string]any{"threadId": id, "includeTurns": false}, 5*time.Second)
+	if err != nil {
+		return false
+	}
+	fields, _ := nativejson.Fields(result)
+	thread, _ := nativejson.Fields(fields["thread"])
+	if nativejson.Text(thread["id"]) != id {
+		return false
+	}
+	current := readNativeSettings(thread, "reasoningEffort")
+	if !settingsMatch(current, patch) {
+		return false
+	}
+	s.mu.Lock()
+	s.settings[id] = current
+	s.settingsVersion[id]++
+	s.mu.Unlock()
+	return true
 }
 
 func settingsMatch(current nativeSessionSettings, patch protocol.SessionSettings) bool {
