@@ -125,7 +125,7 @@ try {
         'scripts\resolve-desktop-runtime.ps1','scripts\windows\Desktop-Runtime.ps1',
         'scripts\windows\Host-Lifecycle.ps1',
         'scripts\windows\Installer-Tasks.ps1','scripts\windows\Install-Layout.ps1','scripts\windows\Install-Transaction.ps1',
-        'scripts\windows\Uninstall-Transaction.ps1','scripts\windows\Service-State.ps1',
+        'scripts\windows\Uninstall-Transaction.ps1','scripts\windows\Service-State.ps1','scripts\windows\Install-UI.ps1',
         'scripts\windows\Run-Standalone.ps1','scripts\windows\Worker-Update.ps1','tools\nssm.exe','tools\FiloBackground.exe',
         'scripts\windows\Source-Selection.ps1','internal\claude\mod\.claude-plugin\plugin.json',
         'internal\claude\mod\hooks\hooks.json','internal\claude\mod\hooks\register.js','internal\claude\mod\hooks\desktop.mjs','internal\claude\mod\hooks\steering.mjs')) {

@@ -29,6 +29,7 @@ if ($PSBoundParameters.ContainsKey('Clients') -and
 }
 if ($ValidateOnly -and $Uninstall) { throw 'ValidateOnly cannot be combined with Uninstall; no resources changed' }
 if (-not $BundleDirectory) { $BundleDirectory=Split-Path -Parent $PSScriptRoot }
+. (Join-Path $PSScriptRoot 'windows\Install-UI.ps1')
 . (Join-Path $PSScriptRoot 'windows\Client-Selection.ps1')
 . (Join-Path $PSScriptRoot 'windows\Install-Support.ps1')
 . (Join-Path $PSScriptRoot 'windows\Source-Selection.ps1')
@@ -38,6 +39,11 @@ if (-not $BundleDirectory) { $BundleDirectory=Split-Path -Parent $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'windows\Install-Transaction.ps1')
 . (Join-Path $PSScriptRoot 'windows\Uninstall-Transaction.ps1')
 if ($ListClients) { @(Get-FiloClients) | Select-Object Id,Name,Supported,Version,Detail; return }
+if (-not $ValidateOnly -and $env:FILO_BANNER_SHOWN -ne '1') {
+    try { $Host.UI.RawUI.WindowTitle = 'Filo Installer' } catch { }
+    $meta = if ($Uninstall) { 'Windows Uninstaller (x64)' } else { 'Windows Installer (x64)' }
+    Write-FiloUiBanner -Title 'Filo' -Subtitle 'Agent Bridge' -Meta $meta
+}
 if (-not (Test-Path -LiteralPath (Join-Path $BundleDirectory 'manifest.json'))) {
     throw 'Use a complete Filo Windows bundle. No services, tasks or native files were changed.'
 }

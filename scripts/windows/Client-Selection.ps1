@@ -2,6 +2,7 @@
 Set-StrictMode -Version 2
 . (Join-Path $PSScriptRoot 'Desktop-Identity.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Identity.ps1')
+. (Join-Path $PSScriptRoot 'Install-UI.ps1')
 function Get-FiloClaudeCodeVersion {
     # Read-only: never execute the native client to learn its version.
     param([string]$Path)
@@ -122,44 +123,98 @@ function Select-FiloClients {
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
         throw 'Interactive selection needs a terminal. Use -ListClients, then -Clients <id> for unattended installation.'
     }
-    Write-Host 'Select sources from one Windows account' -ForegroundColor Cyan
-    Write-Host '  Up/Down: move   Space: check/uncheck   Enter: install   Esc: cancel'
-    Write-Host ''
-    $origin = $Host.UI.RawUI.CursorPosition
+    $t = Get-FiloUiTheme
+    if ($t.Ansi) {
+        Write-Host ("  {0}{1}{2} {3}Select clients (one Windows account){2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, $t.Bold + $t.White)
+        Write-Host ("  {0}{1}{2}  {0}{3}/{4} move   space toggle   a all   enter confirm   esc cancel{2}" -f $t.Dim, $t.VBar, $t.Reset, $t.ArrowUp, $t.ArrowDn)
+        Write-Host ("  {0}{1}{2}" -f $t.Dim, $t.VBar, $t.Reset)
+    } else {
+        Write-Host '  * Select clients (one Windows account)' -ForegroundColor Cyan
+        Write-Host '  |  Up/Down move   Space toggle   A all   Enter confirm   Esc cancel' -ForegroundColor DarkGray
+        Write-Host '  |' -ForegroundColor DarkGray
+    }
     $cursor = 0
     $checked = @{}
     foreach ($item in $Clients) {
         if ($item.Supported -and $InitialIds -contains $item.Id) { $checked[$item.Id] = $true }
     }
-    for ($i = 0; $i -lt $Clients.Count; $i++) { Write-Host ''; Write-Host '' }
+    $totalLines = ($Clients.Count * 2) + 2
+    for ($i = 0; $i -lt $totalLines; $i++) { Write-Host '' }
+    $originY = [Math]::Max(0, $Host.UI.RawUI.CursorPosition.Y - $totalLines)
+    $origin = New-Object System.Management.Automation.Host.Coordinates(0, $originY)
     try {
         while ($true) {
             $Host.UI.RawUI.CursorPosition = $origin
-            $width = [Math]::Max(20, $Host.UI.RawUI.BufferSize.Width - 2)
+            $width = [Math]::Max(24, $Host.UI.RawUI.BufferSize.Width - 2)
             for ($i = 0; $i -lt $Clients.Count; $i++) {
                 $item = $Clients[$i]
-                $box = if (-not $item.Supported) { '[-]' } elseif ($checked.ContainsKey($item.Id)) { '[x]' } else { '[ ]' }
-                $lead = if ($i -eq $cursor) { '>' } else { ' ' }
+                $isSel = $checked.ContainsKey($item.Id)
+                $isCur = ($i -eq $cursor)
+                $box = if (-not $item.Supported) { $t.Disabled } elseif ($isSel) { $t.Checked } else { $t.Unchecked }
+                $lead = if ($isCur) { $t.Cursor } else { ' ' }
                 $warn = $item.PSObject.Properties['Compatibility'] -and $item.Compatibility -ne 'compatible'
-                $color = if (-not $item.Supported) { 'DarkGray' } elseif ($i -eq $cursor) { 'Cyan' } elseif ($warn) { 'Yellow' } else { 'White' }
-                foreach ($line in @(" $lead $box $($item.Name)", "       $($item.Detail)")) {
-                    if ($line.Length -gt $width) { $line = $line.Substring(0, $width - 3) + '...' }
-                    Write-Host $line.PadRight($width) -ForegroundColor $color
+                $prefix = "  $($t.VBar)  $lead $box "
+                $indent = "  $($t.VBar)      "
+                $nameText = [string]$item.Name
+                $detailText = [string]$item.Detail
+                $maxName = [Math]::Max(8, $width - $prefix.Length)
+                $maxDetail = [Math]::Max(8, $width - $indent.Length)
+                if ($nameText.Length -gt $maxName) { $nameText = $nameText.Substring(0, $maxName - 3) + '...' }
+                if ($detailText.Length -gt $maxDetail) { $detailText = $detailText.Substring(0, $maxDetail - 3) + '...' }
+                $padName = ' ' * [Math]::Max(0, $width - $prefix.Length - $nameText.Length)
+                $padDetail = ' ' * [Math]::Max(0, $width - $indent.Length - $detailText.Length)
+                if ($t.Ansi) {
+                    $leadCol = if ($isCur) { $t.BrightCyn } else { $t.Dim }
+                    $boxCol = if (-not $item.Supported) { $t.Dim } elseif ($isSel) { $t.Green } elseif ($isCur) { $t.BrightCyn } else { $t.Dim }
+                    $nameCol = if (-not $item.Supported) { $t.Dim } elseif ($isCur) { $t.Bold + $t.BrightCyn } elseif ($warn) { $t.Yellow } elseif ($isSel) { $t.White } else { $t.Reset }
+                    $detailCol = if ($isCur) { $t.Cyan } else { $t.Dim }
+                    Write-Host ("  {0}{1}{2}  {3}{4}{2} {5}{6}{2} {7}{8}{2}{9}" -f $t.Dim, $t.VBar, $t.Reset, $leadCol, $lead, $boxCol, $box, $nameCol, $nameText, $padName)
+                    Write-Host ("  {0}{1}{2}      {3}{4}{2}{5}" -f $t.Dim, $t.VBar, $t.Reset, $detailCol, $detailText, $padDetail)
+                } else {
+                    $color = if (-not $item.Supported) { 'DarkGray' } elseif ($isCur) { 'Cyan' } elseif ($warn) { 'Yellow' } elseif ($isSel) { 'Green' } else { 'White' }
+                    Write-Host (($prefix + $nameText).PadRight($width)) -ForegroundColor $color
+                    Write-Host (($indent + $detailText).PadRight($width)) -ForegroundColor DarkGray
                 }
+            }
+            $count = $checked.Count
+            $summaryText = "$count selected $($t.MidDot) press Enter to install"
+            if ($count -eq 0) { $summaryText = "0 selected $($t.MidDot) press Space to select or Esc to cancel" }
+            $summaryLine = "  $($t.VBar)  $summaryText"
+            if ($summaryLine.Length -gt $width) { $summaryLine = $summaryLine.Substring(0, $width - 3) + '...' }
+            if ($t.Ansi) {
+                $padEmpty = ' ' * [Math]::Max(0, $width - 3)
+                $padSum = ' ' * [Math]::Max(0, $width - $summaryLine.Length)
+                $sumCol = if ($count -gt 0) { $t.Green } else { $t.Dim }
+                Write-Host ("  {0}{1}{2}{3}" -f $t.Dim, $t.VBar, $t.Reset, $padEmpty)
+                Write-Host ("  {0}{1}{2}  {3}{4}{2}{5}" -f $t.Dim, $t.VBar, $t.Reset, $sumCol, $summaryText, $padSum)
+            } else {
+                Write-Host ("  $($t.VBar)".PadRight($width)) -ForegroundColor DarkGray
+                Write-Host ($summaryLine.PadRight($width)) -ForegroundColor $(if ($count -gt 0) { 'Green' } else { 'DarkGray' })
             }
             $key = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
             switch ($key.VirtualKeyCode) {
                 38 { $cursor = ($cursor + $Clients.Count - 1) % $Clients.Count }
+                75 { $cursor = ($cursor + $Clients.Count - 1) % $Clients.Count }
                 40 { $cursor = ($cursor + 1) % $Clients.Count }
+                74 { $cursor = ($cursor + 1) % $Clients.Count }
                 32 {
                     $item = $Clients[$cursor]
                     if ($item.Supported) {
                         if ($checked.ContainsKey($item.Id)) { $checked.Remove($item.Id) } else { $checked[$item.Id] = $true }
                     }
                 }
+                65 {
+                    $activeSid = $Clients[$cursor].Sid
+                    $eligible = @($Clients | Where-Object { $_.Supported -and $_.Sid -eq $activeSid })
+                    $allChecked = ($eligible.Count -gt 0) -and (@($eligible | Where-Object { -not $checked.ContainsKey($_.Id) }).Count -eq 0)
+                    $checked.Clear()
+                    if (-not $allChecked) {
+                        foreach ($el in $eligible) { $checked[$el.Id] = $true }
+                    }
+                }
                 13 { return @(Resolve-FiloSelection -Clients $Clients -Ids @($checked.Keys)) }
                 27 { return @() }
             }
         }
-    } finally { Write-Host '' }
+    } finally { Write-FiloUiRail }
 }

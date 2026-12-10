@@ -48,6 +48,7 @@ function Invoke-FiloInstall {
     foreach($name in @('Worker-Update','Host-Lifecycle','Uninstall-Transaction')){
         [IO.File]::WriteAllText((Join-Path $modules ($name+'.ps1')),'# Fixture: no OS interaction')
     }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\windows\Install-UI.ps1') -Destination $modules
     $env:ProgramData=$fixture
     $global:FiloLockRoot=$fixture; $global:FiloLockSid='S-1-5-21-1-2-3-1001'
     $global:FiloLockAdmin=$true; $global:FiloLockReads=0; $global:FiloLockInstalls=0; $global:FiloLockTokenPath=''

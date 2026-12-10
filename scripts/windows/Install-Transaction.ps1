@@ -1,6 +1,7 @@
 . (Join-Path $PSScriptRoot 'Install-Layout.ps1')
 . (Join-Path $PSScriptRoot 'Source-Selection.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Components.ps1')
+. (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
 function Invoke-FiloInstall {
     param([string]$Bundle,$Manifest,[string]$Root,[string]$State,[string]$Worker,$Client,[string]$Bind,[int]$Port,$SourceOptions)
@@ -34,9 +35,11 @@ function Invoke-FiloInstall {
     $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker $Client.Profile $Client.Sid $SourceOptions.Sources
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
-    Write-Host '1/4  Stop Filo services, tasks and detached supervisors' -ForegroundColor Cyan
+    Write-FiloUiStep 1 4 'Stopping Filo services, tasks and supervisors'
     Stop-FiloInstalledResources $Root $program $profiles
     Remove-FiloFirewallRules
+    Write-FiloUiOk 'Previous services and tasks stopped'
+    Write-FiloUiRail
     if ($fresh) {
         # Remove managed native helper bytes before discarding their old receipts.
         foreach ($base in @($Root) + @(Get-FiloLegacyDirectories $Root $profiles)) {
@@ -65,7 +68,7 @@ function Invoke-FiloInstall {
     }
     Remove-FiloLegacyDirectories $Root $profiles
     try {
-        Write-Host '2/4  Replace the fixed program directory and prepare private data' -ForegroundColor Cyan
+        Write-FiloUiStep 2 4 'Installing runtime, components and PATH'
         $runtime=Install-FiloRuntime $Bundle $Manifest $Root $Client.Sid
         $filo=Join-Path $runtime 'bin\filo.exe'
         $wrapper=Join-Path $runtime 'bin\nssm.exe'
@@ -104,7 +107,10 @@ function Invoke-FiloInstall {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
         }
         Update-FiloMachinePath $program
-        Write-Host '3/4  Register and start ordinary-user tasks and the SYSTEM gateway' -ForegroundColor Cyan
+        Write-FiloUiOk "Runtime installed: $runtime"
+        Write-FiloUiOk "Added to system PATH: $(Join-Path $program 'bin')"
+        Write-FiloUiRail
+        Write-FiloUiStep 3 4 'Starting user tasks and SYSTEM gateway'
         $taskOptions=New-FiloTaskOptions $Client.Sid
         if ($hasDesktop) {
             $hostAction=New-FiloTaskAction $runtime $Worker Host $Client.Profile
@@ -115,26 +121,51 @@ function Invoke-FiloInstall {
         if ($hasDesktop) { Start-ScheduledTask -TaskName 'Filo-Standalone-Host' }
         Start-ScheduledTask -TaskName 'Filo-User-Agent'
         Wait-FiloEndpoint $endpoints.WorkerUrl (Join-Path $Worker 'token') $mode -Seconds 45
+        Write-FiloUiOk 'User worker ready'
         & (Join-Path $runtime 'scripts\system-service.ps1') -Action Install -RuntimeDirectory $runtime -StateDirectory $State -FiloPath $filo -WrapperPath $wrapper
+        Write-FiloUiOk 'SYSTEM gateway service running'
         if ($Bind -ne '127.0.0.1') {
             $firewallAddress=if ($Bind -eq '0.0.0.0') { 'Any' } else { $Bind }
             New-NetFirewallRule -Name 'Filo-Remote' -DisplayName 'Filo Remote' -Group 'Filo' -Direction Inbound `
                 -Action Allow -Protocol TCP -LocalAddress $firewallAddress -LocalPort $Port -RemoteAddress '100.64.0.0/10' `
                 -Program $filo -Profile Any | Out-Null
+            Write-FiloUiOk "Tailnet firewall rule configured (port $Port)"
         }
-        Write-Host '4/4  Verify authenticated readiness and fixed entrypoint' -ForegroundColor Cyan
+        Write-FiloUiRail
+        Write-FiloUiStep 4 4 'Verifying encrypted readiness and CLI entrypoint'
         $probeBind=if ($Bind -eq '0.0.0.0') { '127.0.0.1' } else { $Bind }
         Wait-FiloEndpoint ("http://${probeBind}:$Port") (Join-Path $State 'token') $publicMode -FiloPath $filo
         if (-not (Test-Path -LiteralPath $filo -PathType Leaf)) { throw 'Fixed Filo entrypoint is missing' }
+        Write-FiloUiOk 'Authenticated endpoint verified'
+        Write-FiloUiCard -Title 'Installation Complete' -Tone ok -Rows @(
+            [pscustomobject]@{ Label='Client';     Value=$Client.Name }
+            [pscustomobject]@{ Label='Endpoint';   Value="http://${Bind}:$Port" }
+            [pscustomobject]@{ Label='Sources';    Value=($SourceOptions.Sources -join ', ') }
+            [pscustomobject]@{ Label='Command';    Value="filo  ($filo)" }
+            [pscustomobject]@{ Label='Token file'; Value="$State\token" }
+        ) -Footer @(
+            'PATH updated. Run `filo` in any new terminal.',
+            'Uninstall: & "C:\Program Files\Filo\Install-Filo.ps1" -Uninstall'
+        )
         Write-Output "Filo installed for $($Client.Name): http://${Bind}:$Port"
         Write-Output "Command: $filo. Access token file: $State\token. Sources: $($SourceOptions.Sources -join ', ')."
         Show-FiloAccessToken (Join-Path $State 'token')
     } catch {
         $failure=$_
+        Write-FiloUiErr $failure.Exception.Message
         # An in-place replacement cannot roll back to a hash directory. Leave one
         # stopped installation and a precise nonzero error, never mixed versions.
         try { Stop-FiloInstalledResources $Root $program $profiles }
-        catch { throw "Filo installation failed: $($failure.Exception.Message). Cleanup also failed: $($_.Exception.Message)" }
+        catch {
+            Write-FiloUiCard -Title 'Installation Failed' -Tone err -Rows @(
+                [pscustomobject]@{ Label='Error';   Value=$failure.Exception.Message }
+                [pscustomobject]@{ Label='Cleanup'; Value=$_.Exception.Message }
+            )
+            throw "Filo installation failed: $($failure.Exception.Message). Cleanup also failed: $($_.Exception.Message)"
+        }
+        Write-FiloUiCard -Title 'Installation Failed' -Tone err -Rows @(
+            [pscustomobject]@{ Label='Error'; Value=$failure.Exception.Message }
+        ) -Footer @('Filo resources are stopped; fix the cause and rerun the installer.')
         throw "Filo installation failed: $($failure.Exception.Message). Filo resources are stopped; rerun the complete installer after correcting the reported cause."
     }
 }

@@ -29,6 +29,7 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
 '@)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\windows\Source-Selection.ps1') -Destination (Join-Path $modules 'Source-Selection-real.ps1')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\windows\Installer-Tasks.ps1') -Destination $modules
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\windows\Install-UI.ps1') -Destination $modules
     foreach($name in @('Worker-Update','Host-Lifecycle','Uninstall-Transaction')) {
         [IO.File]::WriteAllText((Join-Path $modules ($name+'.ps1')), '# No OS interaction in entry fixture')
     }

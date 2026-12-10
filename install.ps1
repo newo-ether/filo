@@ -245,16 +245,45 @@ function Assert-FiloReleaseContents {
                 [Security.Principal.SecurityIdentifier]::new($sid),'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
         }
         Set-Acl -LiteralPath $stage -AclObject $acl
-        Write-Host '  Filo Installer' -ForegroundColor Cyan
-        Write-Host '  Choose Codex Desktop, Codex CLI or Claude Code for one Windows account; no Go or Node.js required.'
-        Write-Host '  [1/3] Finding the Windows release...' -ForegroundColor Cyan
+        $redirected = $false
+        try { $redirected = [Console]::IsOutputRedirected } catch { $redirected = $false }
+        $hasVt = [bool]($Host.UI -and $Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal)
+        $ansi = (-not $redirected) -and ($hasVt -or [bool]$env:WT_SESSION -or [bool]$env:ConEmuANSI -or ([string]$env:TERM -match 'xterm|vt100|ansi'))
+        $esc = [char]27
+        if ($ansi) {
+            $d = "$esc[90m"; $bc = "$esc[96m"; $bw = "$esc[1m$esc[97m"; $g = "$esc[92m"; $r = "$esc[0m"
+            $tl = [char]0x256D; $bl = [char]0x2570; $hb = [string][char]0x2500; $vb = [char]0x2502
+            $dm = [char]0x25C6; $dt = [char]0x25CF; $ok = [char]0x2713; $md = [char]0x00B7
+            try { $Host.UI.RawUI.WindowTitle = 'Filo Installer' } catch { }
+            Write-Host ''
+            Write-Host ("  {0}{1}{2}{2} {3}{4} {5}Filo {0}{6}{7}" -f $d, $tl, $hb, $bc, $dm, $bw, ($hb * 37), $r)
+            Write-Host ("  {0}{1}{2}  Agent Bridge {0}{3} Windows Installer (x64){2}" -f $d, $vb, $r, $md)
+            Write-Host ("  {0}{1}{2}{3}" -f $d, $bl, ($hb * 47), $r)
+            Write-Host ''
+            Write-Host ("  {0}{1}{2} {3}[1/3]{2} {4}Finding the Windows release{2}" -f $bc, $dt, $r, $d, $bw)
+        } else {
+            Write-Host ''
+            Write-Host ('  +-- * Filo ' + ('-' * 37)) -ForegroundColor Cyan
+            Write-Host '  |  Agent Bridge - Windows Installer (x64)'
+            Write-Host ('  +' + ('-' * 47)) -ForegroundColor DarkGray
+            Write-Host ''
+            Write-Host '  * [1/3] Finding the Windows release' -ForegroundColor Cyan
+        }
         $tag = $Version
         if ($tag -eq 'latest') { $tag = Get-FiloLatestReleaseTag }
         $url = "https://github.com/newo-ether/filo/releases/download/$tag"
         $asset = 'filo-windows-amd64.zip'
         $checksums = Join-Path $stage 'checksums.txt'
         $archive = Join-Path $stage $asset
-        Write-Host "  [2/3] Downloading and verifying $tag..." -ForegroundColor Cyan
+        if ($ansi) {
+            Write-Host ("  {0}{1}{2}  {3}{4}{2} Release {5}" -f $d, $vb, $r, $g, $ok, $tag)
+            Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
+            Write-Host ("  {0}{1}{2} {3}[2/3]{2} {4}Downloading and verifying {5}{2}" -f $bc, $dt, $r, $d, $bw, $tag)
+        } else {
+            Write-Host "  |  + Release $tag" -ForegroundColor Green
+            Write-Host '  |' -ForegroundColor DarkGray
+            Write-Host "  * [2/3] Downloading and verifying $tag" -ForegroundColor Cyan
+        }
         Receive-FiloReleaseFile "$url/checksums.txt" $checksums 64KB
         $expected = Get-FiloReleaseHash $checksums $asset
         Receive-FiloReleaseFile "$url/$asset" $archive 64MB
@@ -263,9 +292,24 @@ function Assert-FiloReleaseContents {
         }
         $bundle = Expand-FiloRelease $archive (Join-Path $stage 'bundle')
         $revision = Assert-FiloReleaseContents $bundle
-        Write-Host "  Verified source $revision" -ForegroundColor Green
-        Write-Host '  [3/3] Discovering clients and starting the installer...' -ForegroundColor Cyan
-        & (Join-Path $bundle 'Install-Filo.ps1') @installerOptions
+        if ($ansi) {
+            Write-Host ("  {0}{1}{2}  {3}{4}{2} Verified source {5}" -f $d, $vb, $r, $g, $ok, $revision)
+            Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
+            Write-Host ("  {0}{1}{2} {3}[3/3]{2} {4}Starting Filo installer{2}" -f $bc, $dt, $r, $d, $bw)
+            Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
+        } else {
+            Write-Host "  |  + Verified source $revision" -ForegroundColor Green
+            Write-Host '  |' -ForegroundColor DarkGray
+            Write-Host '  * [3/3] Starting Filo installer' -ForegroundColor Cyan
+            Write-Host '  |' -ForegroundColor DarkGray
+        }
+        $prevBanner = $env:FILO_BANNER_SHOWN
+        $env:FILO_BANNER_SHOWN = '1'
+        try {
+            & (Join-Path $bundle 'Install-Filo.ps1') @installerOptions
+        } finally {
+            $env:FILO_BANNER_SHOWN = $prevBanner
+        }
     } finally {
         [Net.ServicePointManager]::SecurityProtocol = $previousSecurityProtocol
         $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
