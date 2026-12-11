@@ -57,9 +57,11 @@ type desktopRecordFile struct {
 	LastActivity                 time.Time
 }
 
+// send_message is never dispatched: the native tool delivers a peer envelope,
+// not a user message, so catalog-only rows refuse Send instead.
 var catalogTools = map[string]bool{
 	"list_sessions": true, "get_session": true, "list_events": true, "set_session_title": true,
-	"archive_session": true, "unarchive_session": true, "send_message": true, "stop_session": true,
+	"archive_session": true, "unarchive_session": true, "stop_session": true,
 }
 
 var catalogReadTools = map[string]bool{
@@ -150,7 +152,8 @@ func (a *Adapter) catalogCaps(archived, anchored bool) protocol.AdapterCapabilit
 		caps.Archive = true // the native unarchive tool
 		return caps
 	}
-	caps.IdleSend, caps.Stop, caps.Rename, caps.Archive = true, true, true, true
+	// No IdleSend: a dormant row has no user-message path; Send refuses it.
+	caps.Stop, caps.Rename, caps.Archive = true, true, true
 	return caps
 }
 
@@ -209,11 +212,6 @@ func (a *Adapter) dispatchDesktopTool(ctx context.Context, hostID, tool, message
 		command.HostSessionID = hostID
 	}
 	switch tool {
-	case "send_message":
-		if message == "" || len(message) > maxRowBytes {
-			return nil, errors.New("Invalid bounded Desktop message")
-		}
-		command.ToolMessage = message
 	case "set_session_title":
 		if !validDesktopRenameTitle(title) {
 			return nil, errors.New("Invalid Desktop rename title")
@@ -319,7 +317,7 @@ func validateDesktopToolResult(p *pendingModCommand, result *modCommandResult) e
 				return errors.New("Invalid Desktop catalog read text")
 			}
 			return nil
-		case catalogToolName("send_message"), catalogToolName("stop_session"):
+		case catalogToolName("stop_session"):
 			if tool.Text != "" {
 				return errors.New("Invalid Desktop catalog acknowledgement")
 			}
@@ -374,24 +372,6 @@ func (a *Adapter) updateCatalogEntry(hostID string, update func(*catalogEntry)) 
 			return
 		}
 	}
-}
-
-func (a *Adapter) sendCatalog(ctx context.Context, hostID, text, clientID string) (protocol.SendReceipt, error) {
-	if text == "" || len(text) > maxRowBytes || !opaque.MatchString(clientID) {
-		return protocol.SendReceipt{}, errors.New("Invalid bounded Claude input")
-	}
-	result, err := a.dispatchDesktopTool(ctx, hostID, "send_message", text, "")
-	if err != nil {
-		if errors.Is(err, errDesktopToolUnconfirmed) {
-			return protocol.SendReceipt{ClientID: clientID, Kind: "submitted_observed", State: "unconfirmed"}, nil
-		}
-		return protocol.SendReceipt{}, err
-	}
-	if result.Status != "matched" {
-		return protocol.SendReceipt{}, errors.New("Claude native send was not confirmed")
-	}
-	a.changed(hostID)
-	return protocol.SendReceipt{ClientID: clientID, Kind: "submitted_observed", State: "submitted"}, nil
 }
 
 func (a *Adapter) stopCatalog(ctx context.Context, hostID string) error {

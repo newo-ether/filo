@@ -251,24 +251,13 @@ func TestDesktopCatalogRoutesNonAnchorControlThroughAnchor(t *testing.T) {
 	seedCatalog(t, a, fixtureSession, nonce, catalogTestListing)
 	ctx := context.Background()
 
-	var receipt protocol.SendReceipt
-	var sendErr error
-	command, code := runCatalogOp(t, a, fixtureSession, nonce, func() {
-		receipt, sendErr = a.Send(ctx, catalogTestHost, "OK", fixtureRow)
-	}, "send_message", &modCommandResult{OK: true, Tool: &desktopToolResult{Status: "matched"}})
-	if code != http.StatusOK || sendErr != nil || receipt.ClientID != fixtureRow ||
-		receipt.Kind != "submitted_observed" || receipt.State != "submitted" {
-		t.Fatalf("catalog send receipt incorrect: %+v %v %d", receipt, sendErr, code)
-	}
-	if command["hostSessionId"] != catalogTestHost || command["message"] != "OK" {
-		t.Fatalf("send command shape incorrect: %+v", command)
-	}
-	if _, has := command["title"]; has {
-		t.Fatal("send command carried a foreign field")
+	// A catalog-only row has no user-message path; Send refuses it outright.
+	if _, sendErr := a.Send(ctx, catalogTestHost, "OK", fixtureRow); sendErr == nil {
+		t.Fatal("dormant catalog row accepted a send")
 	}
 
 	var stopErr error
-	command, code = runCatalogOp(t, a, fixtureSession, nonce, func() {
+	command, code := runCatalogOp(t, a, fixtureSession, nonce, func() {
 		stopErr = a.Stop(ctx, catalogTestHost, "native-turn")
 	}, "stop_session", &modCommandResult{OK: true, Tool: &desktopToolResult{Status: "matched"}})
 	if code != http.StatusOK || stopErr != nil || command["hostSessionId"] != catalogTestHost {
@@ -400,7 +389,7 @@ func TestDesktopCatalogRejectsForeignToolsAndMalformedResults(t *testing.T) {
 	writeCatalogRecord(t, catalogTestHost, catalogTestEngine)
 	seedCatalog(t, a, fixtureSession, nonce, catalogTestListing)
 	ctx := context.Background()
-	for _, tool := range []string{"", "delete_session", desktopToolPrefix + "list_sessions", "list_sessions_extra"} {
+	for _, tool := range []string{"", "delete_session", "send_message", desktopToolPrefix + "list_sessions", "list_sessions_extra"} {
 		if _, err := a.dispatchDesktopTool(ctx, catalogTestHost, tool, "", ""); err == nil {
 			t.Fatalf("foreign catalog tool %q was admitted", tool)
 		}
@@ -408,20 +397,17 @@ func TestDesktopCatalogRejectsForeignToolsAndMalformedResults(t *testing.T) {
 	if _, err := a.dispatchDesktopTool(ctx, "not-a-host", "get_session", "", ""); err == nil {
 		t.Fatal("catalog tool accepted a foreign session identity")
 	}
-	if _, err := a.dispatchDesktopTool(ctx, catalogTestHost, "send_message", "", ""); err == nil {
-		t.Fatal("empty catalog message dispatched")
-	}
 	if _, err := a.dispatchDesktopTool(ctx, catalogTestHost, "get_session", "text", ""); err == nil {
 		t.Fatal("read tool accepted a message payload")
 	}
-	var sendErr error
+	var stopErr error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, sendErr = a.Send(ctx, catalogTestHost, "OK", fixtureRow)
+		stopErr = a.Stop(ctx, catalogTestHost, "native-turn")
 	}()
 	waitModPending(t, a, fixtureSession)
-	command := pullCatalogCommand(t, a, fixtureSession, nonce, "send_message")
+	command := pullCatalogCommand(t, a, fixtureSession, nonce, "stop_session")
 	id, _ := command["id"].(string)
 	for name, value := range map[string]*modCommandResult{
 		"matched-without-ok":  {ID: id, OK: false, Tool: &desktopToolResult{Status: "matched"}},
@@ -443,10 +429,10 @@ func TestDesktopCatalogRejectsForeignToolsAndMalformedResults(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("catalog send did not finish")
+		t.Fatal("catalog stop did not finish")
 	}
-	if sendErr != nil {
-		t.Fatal(sendErr)
+	if stopErr != nil {
+		t.Fatal(stopErr)
 	}
 }
 
@@ -461,7 +447,7 @@ func TestDesktopCatalogDeclaresOnlyProvenRowCapabilities(t *testing.T) {
 	access, err := a.CatalogAccess(ctx, catalogTestHost)
 	caps := access.Capabilities
 	if err != nil || !caps.History || !caps.LazyMessages || caps.HistoryMode != "bounded" ||
-		!caps.IdleSend || !caps.Stop || !caps.Rename || !caps.Archive || caps.Create ||
+		caps.IdleSend || !caps.Stop || !caps.Rename || !caps.Archive || caps.Create ||
 		caps.ActiveSend != "unsupported" || len(caps.Settings) != 0 {
 		t.Fatalf("live catalog row capabilities incorrect: %+v %v", caps, err)
 	}

@@ -22,7 +22,7 @@ claims above still hold for the inspected build only.
 | --- | --- | --- |
 | Observe existing Code sessions | Source-matching Mod registration and native events | Existing integration; registration-local bounded projection |
 | Full session catalog | Anchor registration calls built-in `list_sessions`, merged with persisted ccd record files | Implemented 2026-12-11; lists dormant, governor-paused and archived sessions, bounded at 256 rows with a 10 s refresh |
-| Cross-session control | Anchor `$.tool.call` to fixed whitelisted `mcp__ccd_session_mgmt__*` names | Implemented 2026-12-11: send (cold-starts dead or paused sessions), stop, rename with exact readback, archive and unarchive; start, delete and model tools are never dispatched |
+| Cross-session control | Anchor `$.tool.call` to fixed whitelisted `mcp__ccd_session_mgmt__*` names | Implemented 2026-12-11: stop, rename with exact readback, archive and unarchive; send, start, delete and model tools are never dispatched, and Send refuses catalog-only rows because the native send path delivers a peer envelope, not a user message |
 | Idle Send | `prompt.submit({text, asUser:true})` | Existing submitted/observed receipt; no exact native input linkage |
 | Running Insert | One eligible native `tool.call` result's `context`, followed by exact API readback and settled engine request evidence | Exact-turn context consumption with a non-exact public receipt; turn ID only, no synthetic user row or message UUID |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
@@ -330,12 +330,18 @@ merges the native `list_sessions` rows with the persisted ccd record files under
 unambiguous. Listing-only rows keep history as a bounded read of the mapped
 native transcript and never gain live observation or a second writer.
 
-Cross-session send, stop, rename, archive and unarchive for listing-only rows
+Cross-session stop, rename, archive and unarchive for listing-only rows
 are delivered as one whitelisted `mcp__ccd_session_mgmt__*` command per call
 through the anchor's `$.tool.call`, the permission-preserving channel. The
-dispatch whitelist is narrower than discovery: `start_session`, `delete_session`,
-`set_session_model` and `set_session_effort` are never dispatched from the
-gateway. One catalog command is pending at a time. Logical bounds are 5 s for
+dispatch whitelist is narrower than discovery: `send_message`, `start_session`,
+`delete_session`, `set_session_model` and `set_session_effort` are never
+dispatched from the gateway. `send_message` was retired on 2026-12-12: the host
+stores its delivery as an `isMeta` user row carrying a cross-session peer
+envelope, so the target never sees a real user message, and no other native tool
+wakes a dormant session as a user. `Send` therefore refuses catalog-only rows
+with an explicit error, and dormant rows no longer advertise IdleSend. Open the
+session in Claude Desktop, which registers its own Mod, to send to it.
+One catalog command is pending at a time. Logical bounds are 5 s for
 reads and 18 s for mutations; the physical native call keeps its slot until
 actual settlement, and a lost or timed-out outcome is never replayed. Rename and
 archive/unarchive require one exact native `get_session` readback before an

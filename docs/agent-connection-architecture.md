@@ -11,7 +11,7 @@ clients are outside this Windows integration.
 | `codex-desktop` | Native task control and bounded history through Codex Desktop |
 | `codex-cli` | Live-only catalog and control through the existing native daemon; existing Filo-owned execution and task-free metadata reads; no new conversations |
 | `claude-code` | Native Mod observation, submitted/observed input, next-request effort and exact-turn Stop; existing Filo-owned execution; no new conversations |
-| `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop, bound native Rename, plus an anchor-backed full session catalog with cross-session send, stop, rename, archive and unarchive; requires at least one live Desktop Code session and is unavailable with all Desktop windows closed; no external model catalog or model switching; no Chat or Cowork support |
+| `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop, bound native Rename, plus an anchor-backed full session catalog with cross-session stop, rename, archive and unarchive (dormant rows refuse Send: the native wake-up delivers a peer envelope, not a user message); requires at least one live Desktop Code session and is unavailable with all Desktop windows closed; no external model catalog or model switching; no Chat or Cowork support |
 
 A Desktop-only installation needs no separate CLI. CLI-only or Claude-only workers
 do not register the Desktop auxiliary Host or allocate Desktop task executors.
@@ -384,10 +384,14 @@ separate, untested paths.
 The Desktop catalog rides on one anchor registration: the newest live desktop
 registration carries a single catalog command slot, refreshed at most every 10
 seconds from the native `list_sessions` listing merged with the persisted ccd
-record files. Listing-only rows expose bounded transcript history and route send,
-stop, rename, archive and unarchive through whitelisted `$.tool.call` commands to
-fixed `mcp__ccd_session_mgmt__*` names; the dispatch whitelist never includes
-start, delete or model tools. One catalog command is pending at a time, a lost or
+record files. Listing-only rows expose bounded transcript history and route
+stop, rename, archive and unarchive through whitelisted `$.tool.call` commands
+to fixed `mcp__ccd_session_mgmt__*` names; the dispatch whitelist never includes
+send, start, delete or model tools. Send refuses listing-only rows: native
+`send_message` delivers a peer envelope rather than a user message, and no
+native tool wakes a dormant session as a user, so Filo returns a clear error
+instead of sending through that path.
+One catalog command is pending at a time, a lost or
 timed-out outcome stays unknown and is never replayed, and rename/archive apply
 only after an exact native readback. When every Desktop window closes, no anchor
 exists: catalog rows retire after a 30 s read-only grace window and the

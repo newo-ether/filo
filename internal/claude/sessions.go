@@ -272,13 +272,15 @@ func (a *Adapter) Attach(ctx context.Context, id string) (func(), error) {
 }
 
 // Send uses the native Mod with submitted/observed, explicitly non-exact receipts.
+// Catalog-only rows are refused: the only native wake-up path delivers a peer
+// envelope, never a user message, so Filo does not send through it.
 func (a *Adapter) Send(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
 	engine, entry, err := a.resolveID(ctx, id)
 	if err != nil {
 		return protocol.SendReceipt{}, err
 	}
 	if entry != nil {
-		return a.sendCatalog(ctx, entry.HostID, text, clientID)
+		return protocol.SendReceipt{}, errors.New("Claude Desktop session is dormant; open it in Claude Desktop before sending")
 	}
 	return a.sendObserved(ctx, engine, text, clientID)
 }
