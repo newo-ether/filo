@@ -34,7 +34,7 @@ func TestOfficialModArtifactFixtures(t *testing.T) {
 	inlined := strings.Replace(string(source), "import { desktopMetadata, desktopRename } from './desktop.mjs'", string(desktop), 1)
 	inlined = strings.Replace(inlined, "import { observeDesktopTools, executeDesktopTool } from './desktop-tools.mjs'", string(desktopTools), 1)
 	inlined = strings.Replace(inlined, "import { submitActive } from './steering.mjs'", string(steering), 1)
-	script := inlined + modFixtureScript + runtimeModFixtureScript + controlModFixtureScript + effortModFixtureScript + mutationModFixtureScript + failOpenModFixtureScript + liveModFixtureScript + toolBudgetModFixtureScript + resumeModFixtureScript + metadataModFixtureScript + desktopDiscoveryFixtureScript + desktopMetadataFixtureScript + desktopRenameFixtureScript + desktopToolsFixtureScript
+	script := inlined + modFixtureScript + runtimeModFixtureScript + controlModFixtureScript + effortModFixtureScript + mutationModFixtureScript + failOpenModFixtureScript + liveModFixtureScript + toolBudgetModFixtureScript + resumeModFixtureScript + metadataModFixtureScript + desktopDiscoveryFixtureScript + desktopMetadataFixtureScript + desktopRenameFixtureScript + desktopToolsFixtureScript + headlessModFixtureScript
 	command := exec.Command(runner, "--input-type=module")
 	command.Stdin = strings.NewReader(script)
 	if output, err := command.CombinedOutput(); err != nil {
@@ -158,7 +158,9 @@ for (const [sources,surfaces,origin] of [
   [['claude-code','claude-desktop'],['terminal','mobile'],undefined],
   [['claude-code','claude-desktop'],['desktop','vscode'],undefined],
   [['claude-code','claude-desktop'],['terminal','terminal'],undefined],
-  [['claude-code','claude-desktop'],[],undefined],
+  [['claude-code','claude-desktop'],[],'desktop'],
+  [['claude-code'],[],undefined],
+  [['claude-desktop'],[],'desktop'],
   [[],['terminal'],undefined],
   [['claude-code','claude-code'],['terminal'],undefined],
 ]) {

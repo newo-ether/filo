@@ -141,7 +141,8 @@ async function revoke($, state) {
   if (previous && state.config) {
     // Best-effort asynchronous revocation. Network failure cannot hold exit,
     // clear or resume; the authenticated lease also expires after its TTL.
-    void post($, state, 'revoke', previous).catch(() => {})
+    // The wire envelope carries only the native identity fields.
+    void post($, state, 'revoke', { sessionId: previous.sessionId, nonce: previous.nonce }).catch(() => {})
   }
 }
 
@@ -149,26 +150,43 @@ async function selectedOrigin($, state) {
   const surfaces = await $.session.surfaces()
   // This roster describes current clients, not immutable process provenance.
   // A mixed roster cannot identify one selected integration safely.
-  if (!Array.isArray(surfaces) || surfaces.length !== 1) return
+  if (!Array.isArray(surfaces)) return
+  // A background Desktop engine draws on no surface while its tab is not
+  // mounted. A headless binding keeps Filo control alive so a phone prompt
+  // still arrives as the user's own turn; the bridge verifies the engine
+  // against Desktop session records before it accepts the binding.
+  if (surfaces.length === 0) {
+    if (!state.config.sources.includes('claude-desktop')) return
+    return 'desktop'
+  }
+  if (surfaces.length !== 1) return
   const origin = surfaces[0]
   if (origin !== 'terminal' && origin !== 'desktop') return
   if (!state.config.sources.includes(origin === 'desktop' ? 'claude-desktop' : 'claude-code')) return
   return origin
 }
 
+async function isHeadless($) {
+  const surfaces = await $.session.surfaces()
+  return Array.isArray(surfaces) && surfaces.length === 0
+}
+
 async function matchesBinding($, state, current, stamp) {
   if (state.binding !== current || stamp !== state.generation || state.terminal) return false
   const origin = await selectedOrigin($, state)
   const nativeID = await $.session.id()
+  const headless = await isHeadless($)
   if (state.binding !== current || stamp !== state.generation || state.terminal) return false
-  if (nativeID !== current.sessionId || origin !== state.bindingOrigin) {
+  // A roster transition between mounted and headless re-registers, so the
+  // bridge always knows whether this engine may carry the catalog anchor.
+  if (nativeID !== current.sessionId || origin !== state.bindingOrigin || headless !== current.headless) {
     await revoke($, state)
     return false
   }
   return true
 }
 
-async function registerSession($, state, nativeID, origin) {
+async function registerSession($, state, nativeID, origin, headless) {
   const stamp = state.generation
   const version = await $.session.version()
   const cwd = await $.session.cwd()
@@ -176,7 +194,7 @@ async function registerSession($, state, nativeID, origin) {
       await selectedOrigin($, state) !== origin) return
   const response = await post($, state, 'register', {
     sessionId: nativeID, instance: state.instance, cwd, origin,
-    version: version.version,
+    version: version.version, headless: headless === true,
   })
   if (stamp !== state.generation || state.terminal || await $.session.id() !== nativeID ||
       await selectedOrigin($, state) !== origin) {
@@ -184,7 +202,7 @@ async function registerSession($, state, nativeID, origin) {
     return
   }
   if (typeof response.nonce !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.nonce)) return
-  state.binding = { sessionId: nativeID, nonce: response.nonce }
+  state.binding = { sessionId: nativeID, nonce: response.nonce, headless: headless === true }
   state.bindingOrigin = origin
   state.sequence = 0
   // Native session may already be running. No idle state is inferred.
@@ -292,7 +310,8 @@ async function executeControl($, state, current, stamp, commands) {
       if (!ok) state.inputObservation = undefined
     }
     if (!await matchesBinding($, state, current, stamp)) return
-    await post($, state, 'result', { ...current, result: { id: command.id, ok, ...(toolResult ? { tool: toolResult } : {}), ...(metadata ? { metadata } : {}), ...(rename ? { rename } : {}), ...(refusal ? { refusal } : {}) } })
+    // The wire envelope carries only the native identity fields.
+    await post($, state, 'result', { sessionId: current.sessionId, nonce: current.nonce, result: { id: command.id, ok, ...(toolResult ? { tool: toolResult } : {}), ...(metadata ? { metadata } : {}), ...(rename ? { rename } : {}), ...(refusal ? { refusal } : {}) } })
   }
 }
 
@@ -316,7 +335,7 @@ async function pump($, state) {
     }
     if (!origin || !UUID.test(nativeID) || nativeID === state.endedSession) return
     state.endedSession = undefined
-    if (!state.binding) await registerSession($, state, nativeID, origin)
+    if (!state.binding) await registerSession($, state, nativeID, origin, await isHeadless($))
     if (!state.binding) return
     const current = state.binding
     const stamp = state.generation
@@ -325,7 +344,8 @@ async function pump($, state) {
     // The native validator rejects handing $ to a callee resolved from a data
     // object, so discovery revalidation is a closure bound in this module.
     void observeDesktopTools($, state, current, { matches: () => matchesBinding($, state, current, stamp), enqueue, timeoutMs: BRIDGE_TIMEOUT_MS }).catch(() => {})
-    const pulled = await post($, state, 'pull', current)
+    // The wire envelope carries only the native identity fields.
+    const pulled = await post($, state, 'pull', { sessionId: current.sessionId, nonce: current.nonce })
     if (!await matchesBinding($, state, current, stamp)) return
     await executeControl($, state, current, stamp, pulled.commands)
     if (!await matchesBinding($, state, current, stamp)) return
@@ -349,7 +369,8 @@ async function pump($, state) {
       bytes += size
     }
     state.inflight = batch.length
-    const response = await post($, state, 'push', { ...current, sequence: state.sequence + 1, events: batch })
+    // The wire envelope carries only the native identity fields.
+    const response = await post($, state, 'push', { sessionId: current.sessionId, nonce: current.nonce, sequence: state.sequence + 1, events: batch })
     if (!await matchesBinding($, state, current, stamp)) return
     if (response.sequence !== state.sequence + 1) throw new Error('Filo sequence mismatch')
     state.sequence += 1

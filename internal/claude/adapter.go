@@ -74,6 +74,9 @@ type registration struct {
 	canonical         string
 	cwd               string
 	origin            string
+	// headless marks a Desktop registration whose engine has no mounted
+	// surface. It receives direct control but never the catalog anchor slot.
+	headless          bool
 	version           string
 	expires           time.Time
 	registered        time.Time

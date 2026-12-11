@@ -23,6 +23,9 @@ type registerRequest struct {
 	Cwd       string `json:"cwd"`
 	Origin    string `json:"origin"`
 	Version   string `json:"version"`
+	// Headless marks a Desktop engine with no mounted surface. The bridge
+	// accepts it only against a Desktop session record proof.
+	Headless bool `json:"headless,omitempty"`
 }
 
 type envelope struct {
@@ -97,7 +100,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 			a.respond(w, http.StatusBadRequest, bridgeResponse{Error: "Invalid registration"})
 			return
 		}
-		a.register(w, input)
+		a.register(w, request, input)
 		return
 	}
 	if path == "rename" {
@@ -190,7 +193,7 @@ func (a *Adapter) respond(w http.ResponseWriter, status int, response bridgeResp
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-func (a *Adapter) register(w http.ResponseWriter, input registerRequest) {
+func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input registerRequest) {
 	if !nativeUUID.MatchString(input.SessionID) || !opaque.MatchString(input.Instance) ||
 		len(input.Cwd) > 4096 || len(input.Version) > 128 || (input.Origin != "terminal" && input.Origin != "desktop") {
 		a.respond(w, http.StatusBadRequest, bridgeResponse{Error: "Invalid native Mod identity"})
@@ -199,6 +202,25 @@ func (a *Adapter) register(w http.ResponseWriter, input registerRequest) {
 	if input.Origin != a.origin {
 		a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Claude Mod origin is not configured"})
 		return
+	}
+	if input.Headless {
+		// A headless engine has no mounted surface. Accept the binding only when
+		// a Desktop session record proves the native identity, so a bare CLI run
+		// can never claim the Desktop surface. The headless binding never carries
+		// the catalog anchor; it exists so phone prompts still deliver as the
+		// user's own turn while the tab is in the background.
+		records, _ := a.scanDesktopRecords(request.Context())
+		verified := false
+		for _, record := range records {
+			if record.EngineID == input.SessionID {
+				verified = true
+				break
+			}
+		}
+		if !verified {
+			a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Headless registration has no Desktop session record"})
+			return
+		}
 	}
 	nonce, err := randomNonce()
 	if err != nil {
@@ -218,7 +240,8 @@ func (a *Adapter) register(w http.ResponseWriter, input registerRequest) {
 	// proof is available to coalesce identities across registrations.
 	a.registrations[input.SessionID] = &registration{nativeID: input.SessionID, nonce: nonce,
 		instance: input.Instance, canonical: a.canonical(input.SessionID, nonce), cwd: input.Cwd,
-		origin: input.Origin, version: input.Version, expires: a.now().Add(a.ttl), registered: a.now(), updated: a.now(), status: "unknown"}
+		origin: input.Origin, version: input.Version, headless: input.Headless,
+		expires: a.now().Add(a.ttl), registered: a.now(), updated: a.now(), status: "unknown"}
 	a.mu.Unlock()
 	a.changed(input.SessionID)
 	a.respond(w, http.StatusOK, bridgeResponse{Nonce: nonce, TTLMillis: a.ttl.Milliseconds(),

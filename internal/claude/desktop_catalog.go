@@ -87,10 +87,12 @@ func catalogRowChanged(old, value catalogEntry) bool {
 
 // desktopAnchorLocked selects the one desktop registration that carries the
 // catalog slot: the newest by native activity, ties broken by native identity.
+// A headless registration never carries the slot; the anchor must be a
+// mounted Desktop session so catalog control stays with what the user sees.
 func (a *Adapter) desktopAnchorLocked() *registration {
 	var anchor *registration
 	for id, r := range a.registrations {
-		if r.origin != "desktop" {
+		if r.origin != "desktop" || r.headless {
 			continue
 		}
 		if anchor == nil || r.updated.After(anchor.updated) || r.updated.Equal(anchor.updated) && id < anchor.nativeID {
