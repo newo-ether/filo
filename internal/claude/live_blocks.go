@@ -123,6 +123,6 @@ func finishObservedBlocks(r *registration, turn string, aborted bool) {
 func observedMessage(row observedRow) protocol.Message {
 	return protocol.Message{MessageIdentity: protocol.MessageIdentity{
 		ID: row.UUID, NativeID: row.NativeID, GroupID: row.UUID, TurnID: row.TurnID,
-		Role: row.Role, Timestamp: protocol.Number(math.NaN()),
+		Role: row.Role, Timestamp: protocol.Number(math.NaN()), ClientID: row.ClientID,
 	}, Text: row.Text, Activity: row.Activity}
 }

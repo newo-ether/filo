@@ -137,6 +137,9 @@ func desktopDiagnosticResponse(command modCommand, value *desktopMetadata) bridg
 }
 
 func validateMetadataResult(r *registration, result *modCommandResult) error {
+	if result.Tool != nil {
+		return errors.New("Catalog tool result requires its exact desktop-tool command")
+	}
 	if r.pending.command.Operation == "desktop-rename" {
 		return validateRenameResult(r, result)
 	}
@@ -173,7 +176,16 @@ func sameModCommandResult(left, right *modCommandResult) bool {
 	if left.ID != right.ID || left.OK != right.OK || left.Refusal != right.Refusal {
 		return false
 	}
-	return sameDesktopReadback(left.Metadata, right.Metadata) && sameDesktopReadback(left.Rename, right.Rename)
+	return sameDesktopReadback(left.Metadata, right.Metadata) && sameDesktopReadback(left.Rename, right.Rename) &&
+		sameDesktopToolResult(left.Tool, right.Tool)
+}
+
+func sameDesktopToolResult(lm, rm *desktopToolResult) bool {
+	if lm == nil || rm == nil {
+		return lm == rm
+	}
+	return lm.Status == rm.Status && lm.Reason == rm.Reason && lm.Text == rm.Text &&
+		(lm.Title == nil && rm.Title == nil || lm.Title != nil && rm.Title != nil && *lm.Title == *rm.Title)
 }
 
 func sameDesktopReadback(lm, rm *desktopMetadata) bool {

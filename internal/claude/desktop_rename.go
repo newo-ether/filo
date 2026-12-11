@@ -42,7 +42,14 @@ func (a *Adapter) Rename(ctx context.Context, id, title string) (protocol.Sessio
 	if !validDesktopRenameTitle(title) {
 		return protocol.Session{}, errors.New("Invalid Desktop rename title")
 	}
-	value, session, err := a.executeDesktopDiagnostic(ctx, id, protocol.AccessBinding(ctx),
+	engine, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return protocol.Session{}, err
+	}
+	if entry != nil {
+		return a.renameCatalog(ctx, *entry, title)
+	}
+	value, session, err := a.executeDesktopDiagnostic(ctx, engine, protocol.AccessBinding(ctx),
 		modCommand{Operation: "desktop-rename", Title: title}, true)
 	if err != nil {
 		return protocol.Session{}, err
@@ -53,7 +60,12 @@ func (a *Adapter) Rename(ctx context.Context, id, title string) (protocol.Sessio
 		}
 		return protocol.Session{}, errors.New("Claude native rename outcome unknown; request was not replayed")
 	}
-	a.changed(id)
+	if session.ID != id {
+		// The caller routed through the host identity; the published row keeps
+		// the identity it asked with.
+		session.ID = id
+	}
+	a.changed(engine)
 	return session, nil
 }
 

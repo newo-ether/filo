@@ -149,8 +149,17 @@ func TestModUnknownRuntimeSubmitsWithoutInventingIdle(t *testing.T) {
 		page.Runtime.Status != "unknown" || page.Runtime.ActiveTurnID != nil {
 		t.Fatalf("submission fabricated native idle or acceptance: %+v %+v %v", receipt, page.Runtime, err)
 	}
-	if _, err := a.Send(ctx, fixtureSession, "do not resend", "new-client"); err == nil {
-		t.Fatal("unknown-state submitted input allowed another attempt")
+	if _, _, err := a.queueMutation(ctx, fixtureSession, modCommand{Operation: "send", Text: "same client", ClientID: "unknown-state-client"}); err == nil {
+		t.Fatal("a repeated client identity was submitted twice")
+	}
+	if pending, next, err := a.queueMutation(ctx, fixtureSession, modCommand{Operation: "send", Text: "queued after", ClientID: "new-client"}); err != nil {
+		t.Fatalf("native queue refused a second prompt: %v", err)
+	} else {
+		a.mu.Lock()
+		r := a.registrations[fixtureSession]
+		r.inputs = r.inputs[:len(r.inputs)-1]
+		a.mu.Unlock()
+		a.releaseMutation(fixtureSession, next, pending)
 	}
 	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
 		Events: []modEvent{{Kind: "start", TurnID: "native-next-turn", Text: "native queued prompt", ObservedCommand: command.ID}}})
@@ -161,7 +170,7 @@ func TestModUnknownRuntimeSubmitsWithoutInventingIdle(t *testing.T) {
 	}
 }
 
-func TestModUnknownInputBlocksNewClientAndNeverReplays(t *testing.T) {
+func TestModUnknownInputAllowsNewClientAndNeverReplays(t *testing.T) {
 	a, nonce, ctx := mutationFixture(t)
 	cancelled, cancel := context.WithCancel(ctx)
 	done := make(chan protocol.SendReceipt, 1)
@@ -174,12 +183,17 @@ func TestModUnknownInputBlocksNewClientAndNeverReplays(t *testing.T) {
 	if receipt := <-done; receipt.State != "unconfirmed" {
 		t.Fatalf("unknown was promoted: %+v", receipt)
 	}
-	if _, err := a.Send(ctx, fixtureSession, "another content", "different-client"); err == nil {
-		t.Fatal("unknown input allowed resend")
-	}
 	_, response := bridgeCall(t, a, "pull", envelope{SessionID: fixtureSession, Nonce: nonce})
 	if len(response.Commands) != 0 {
 		t.Fatal("unknown mutation replayed")
+	}
+	pending, next, err := a.queueMutation(ctx, fixtureSession, modCommand{Operation: "send", Text: "another content", ClientID: "different-client"})
+	if err != nil {
+		t.Fatalf("an unknown earlier input locked the composer: %v", err)
+	}
+	a.releaseMutation(fixtureSession, next, pending)
+	if _, _, err := a.queueMutation(ctx, fixtureSession, modCommand{Operation: "send", Text: "unknown content", ClientID: "unknown-client"}); err == nil {
+		t.Fatal("the unknown input itself was replayed")
 	}
 }
 
@@ -288,22 +302,61 @@ func TestModExactTurnContextDelivery(t *testing.T) {
 	if receipt := <-done; receipt.State != "submitted" || receipt.TurnID != "" || receipt.MessageID != "" {
 		t.Fatalf("queue acknowledgement fabricated delivery or a message UUID: %+v", receipt)
 	}
-	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
-		Events: []modEvent{{Kind: "input", InputState: "observed", ObservedCommand: command.ID,
-			Text: "insert exact context", TurnID: "active-turn"}}})
-	if status != http.StatusConflict {
-		t.Fatal("context observation without its native tool-use ID was accepted")
+	page, _ := a.Read(ctx, fixtureSession, "", false, nil)
+	if len(page.Queued) != 1 || page.Queued[0].ClientID != "context-client" || page.Queued[0].Text != "insert exact context" {
+		t.Fatalf("accepted prompt is not shown as queued: %+v", page.Queued)
 	}
-	status, _ = bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
-		Events: []modEvent{{Kind: "input", InputState: "observed", ObservedCommand: command.ID,
-			Text: "insert exact context", TurnID: "active-turn", ToolUseID: "native-tool"}}})
-	if status != http.StatusOK {
-		t.Fatal("exact context delivery evidence refused")
+	for sequence := uint64(3); sequence <= 4; sequence++ {
+		// A repeated absorption cannot project the message twice.
+		status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: sequence,
+			Events: []modEvent{{Kind: "input", InputState: "absorbed", ObservedCommand: command.ID,
+				Text: "insert exact context", TurnID: "active-turn"}}})
+		if status != http.StatusOK {
+			t.Fatal("native mid-turn absorption refused")
+		}
 	}
 	page, err := a.Read(ctx, fixtureSession, "", false, nil)
 	if err != nil || len(page.InputReceipts) != 1 || page.InputReceipts[0].State != "observed" ||
-		page.InputReceipts[0].TurnID != "active-turn" || page.InputReceipts[0].MessageID != "" {
-		t.Fatalf("wrong exact-turn context receipt: %+v %v", page.InputReceipts, err)
+		page.InputReceipts[0].TurnID != "active-turn" || page.InputReceipts[0].MessageID != "" || len(page.Queued) != 0 {
+		t.Fatalf("wrong mid-turn receipt: %+v %+v %v", page.InputReceipts, page.Queued, err)
+	}
+	var users []protocol.Message
+	for _, message := range page.Messages {
+		if message.Role == "user" {
+			users = append(users, message)
+		}
+	}
+	if len(users) != 1 || users[0].Text != "insert exact context" || users[0].TurnID != "active-turn" ||
+		users[0].ClientID == nil || *users[0].ClientID != "context-client" || users[0].NativeID != "" {
+		t.Fatalf("absorbed prompt was not projected once as the user's message: %+v", users)
+	}
+}
+
+func TestModQueuedPromptStartingItsOwnTurnIsObserved(t *testing.T) {
+	a, nonce, ctx := mutationFixture(t)
+	a.mu.Lock()
+	r := a.registrations[fixtureSession]
+	r.status, r.activeTurn = "active", "running-turn"
+	a.mu.Unlock()
+	done := make(chan protocol.SendReceipt, 1)
+	go func() { receipt, _ := a.Send(ctx, fixtureSession, "after this turn", "next-turn-client"); done <- receipt }()
+	command := mutationCommand(t, a, nonce)
+	mutationResult(t, a, nonce, command)
+	<-done
+	status, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 3,
+		Events: []modEvent{{Kind: "complete", TurnID: "running-turn"}, {Kind: "start", TurnID: "queued-turn", Text: "after this turn"},
+			{Kind: "input", InputState: "observed", ObservedCommand: command.ID, Text: "after this turn", TurnID: "queued-turn"}}})
+	if status != http.StatusOK {
+		t.Fatal("native next-turn observation refused")
+	}
+	page, _ := a.Read(ctx, fixtureSession, "", false, nil)
+	if page.InputReceipts[0].State != "observed" || page.InputReceipts[0].TurnID != "queued-turn" || len(page.Queued) != 0 {
+		t.Fatalf("next-turn prompt not observed: %+v %+v", page.InputReceipts, page.Queued)
+	}
+	for _, message := range page.Messages {
+		if message.Role == "user" {
+			t.Fatal("a prompt with its own native row was projected again")
+		}
 	}
 }
 
@@ -379,18 +432,25 @@ func TestModInputDeliveryFieldsCannotLeakIntoOtherEvents(t *testing.T) {
 	}
 }
 
-func TestModSubmittedObservationTimeoutStaysUnknown(t *testing.T) {
+func TestModSubmittedPromptStaysQueuedUntilTheEngineTakesIt(t *testing.T) {
 	a, nonce, ctx := mutationFixture(t)
 	done := make(chan protocol.SendReceipt, 1)
-	go func() { receipt, _ := a.Send(ctx, fixtureSession, "never observed", "timeout-client"); done <- receipt }()
+	go func() { receipt, _ := a.Send(ctx, fixtureSession, "long queue", "queue-client"); done <- receipt }()
 	command := mutationCommand(t, a, nonce)
 	mutationResult(t, a, nonce, command)
 	<-done
+	now := a.now
+	// Keep the registration lease alive; only the observed clock moves ahead
+	// of the old delivery deadline that used to rewrite a queued submission.
 	a.mu.Lock()
-	a.registrations[fixtureSession].inputs[0].Deadline = time.Time{}
+	a.registrations[fixtureSession].expires = now().Add(2 * time.Hour)
 	a.mu.Unlock()
-	page, _ := a.Read(ctx, fixtureSession, "", false, nil)
-	if page.InputReceipts[0].State != "unconfirmed" {
-		t.Fatal("observation timeout did not stay unknown")
+	a.now = func() time.Time { return now().Add(time.Hour) }
+	page, err := a.Read(ctx, fixtureSession, "", false, nil)
+	if err != nil {
+		t.Fatalf("queued submission read failed: %v", err)
+	}
+	if len(page.InputReceipts) != 1 || page.InputReceipts[0].State != "submitted" || len(page.Queued) != 1 {
+		t.Fatalf("a long native queue wait became unknown: %+v %+v", page.InputReceipts, page.Queued)
 	}
 }

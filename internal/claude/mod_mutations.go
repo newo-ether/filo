@@ -18,7 +18,7 @@ type modInput struct {
 	Receipt       protocol.InputReceipt
 	Matched       bool
 	Accepted      bool
-	Deadline      time.Time
+	Projected     bool
 }
 
 func (a *Adapter) sendObserved(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
@@ -122,14 +122,16 @@ func (a *Adapter) queueMutation(ctx context.Context, id string, command modComma
 		if !r.canInput || (r.status != "idle" && r.status != "active" && r.status != "unknown") {
 			return nil, "", errors.New("Claude native input unavailable")
 		}
+		// The native queue holds several prompts like the terminal does. Only a
+		// repeated client identity is refused; a new user send is never a replay.
 		for _, input := range r.inputs {
-			if input.ClientID == command.ClientID || input.Receipt.State != "observed" && input.Receipt.State != "rejected" {
-				return nil, "", errors.New("Claude previous input is unconfirmed; resend blocked")
+			if input.ClientID == command.ClientID {
+				return nil, "", errors.New("Claude input already submitted")
 			}
 		}
 		command.TurnID = r.activeTurn
 		r.inputs = append(r.inputs, modInput{ClientID: command.ClientID, Text: command.Text, CommandID: commandID,
-			AfterSequence: r.sequence, Deadline: a.now().Add(20 * time.Second),
+			AfterSequence: r.sequence,
 			Receipt: protocol.InputReceipt{ClientID: command.ClientID, Kind: "submitted_observed", State: "unconfirmed"}})
 		if len(r.inputs) > maxRows {
 			r.inputs = append([]modInput(nil), r.inputs[len(r.inputs)-maxRows:]...)

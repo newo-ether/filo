@@ -326,10 +326,21 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 			if event.Kind == "input" && attempt.Receipt.State != "observed" && attempt.Receipt.State != "rejected" {
 				attempt.Receipt.MessageID, attempt.Receipt.TurnID = "", event.TurnID
 				switch event.InputState {
-				case "observed":
+				case "observed", "absorbed":
 					attempt.Matched = true
 					if attempt.Receipt.State == "submitted" || attempt.Accepted && attempt.Receipt.State == "unconfirmed" {
 						attempt.Receipt.State = "observed"
+					}
+					if event.InputState == "absorbed" && !attempt.Projected {
+						// The engine folds a mid-turn prompt into the running turn and
+						// shows it to the user as their message. Project it once with
+						// Filo's own command identity; no native row UUID is invented.
+						attempt.Projected = true
+						clientID := attempt.ClientID
+						working.rows = append(working.rows, observedRow{UUID: "filo-input-" + attempt.CommandID,
+							Role: "user", Text: event.Text, TurnID: event.TurnID, ClientID: &clientID})
+						working.rowBytes += len(event.Text)
+						trimObservedRows(&working)
 					}
 				case "rejected":
 					attempt.Matched = false
@@ -431,7 +442,7 @@ func validateEvent(e modEvent) error {
 		}
 	case "input":
 		if e.ObservedCommand == "" || !opaque.MatchString(e.TurnID) || e.Text == "" ||
-			e.InputState != "observed" && e.InputState != "rejected" || e.InputState == "observed" && e.ToolUseID == "" ||
+			e.InputState != "observed" && e.InputState != "absorbed" && e.InputState != "rejected" ||
 			e.UUID != "" || e.Role != "" || e.Aborted || e.Dropped || e.CanInput != nil || e.CanSettings != nil || e.CanStop != nil {
 			return errors.New("Invalid exact-turn input delivery evidence")
 		}

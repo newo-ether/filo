@@ -10,11 +10,19 @@ not a runtime allowlist; future implementations must discover actual capabilitie
 No native user session, settings, authentication or application bytes were changed
 to obtain this evidence. No model request or UI automation was used.
 
+The 2026-12-11 probe and implementation rounds extended this document's scope:
+they qualified the built-in session MCP surface against the live Desktop host and
+implemented the anchor catalog described below, using owner-created test sessions
+with owner-authorized model calls and gateway writes. The read-only inspection
+claims above still hold for the inspected build only.
+
 ## Current Filo surface
 
 | Operation | Native boundary | Delivery status |
 | --- | --- | --- |
 | Observe existing Code sessions | Source-matching Mod registration and native events | Existing integration; registration-local bounded projection |
+| Full session catalog | Anchor registration calls built-in `list_sessions`, merged with persisted ccd record files | Implemented 2026-12-11; lists dormant, governor-paused and archived sessions, bounded at 256 rows with a 10 s refresh |
+| Cross-session control | Anchor `$.tool.call` to fixed whitelisted `mcp__ccd_session_mgmt__*` names | Implemented 2026-12-11: send (cold-starts dead or paused sessions), stop, rename with exact readback, archive and unarchive; start, delete and model tools are never dispatched |
 | Idle Send | `prompt.submit({text, asUser:true})` | Existing submitted/observed receipt; no exact native input linkage |
 | Running Insert | One eligible native `tool.call` result's `context`, followed by exact API readback and settled engine request evidence | Exact-turn context consumption with a non-exact public receipt; turn ID only, no synthetic user row or message UUID |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
@@ -25,7 +33,7 @@ to obtain this evidence. No model request or UI automation was used.
 | Model directory and switching | Desktop bootstrap catalog; native Mod has no catalog resolver | Unavailable on the current Mod control path |
 | New conversation | Built-in `ccd_session.start_session` | Returns registered session ID before asynchronous engine/first-input completion; no exact first-send receipt, so Create remains disabled |
 | Rename | Fixed native `set_session_title` between strict self metadata reads | Real temporary rename/restoration passed through native permissions; public production route now uses the same bounded sequence, with fresh per-session binding and persisted identity mapping |
-| Archive | Built-in session MCP tool | Native operation exists with process/worktree effects; not Filo's preserve-history-only archive contract |
+| Archive | Built-in `archive_session` / `unarchive_session` | Implemented 2026-12-11 with qualified native semantics: archive terminates the session engine, the transcript stays on disk, unarchive fully reverses it; not a preserve-record-only promise |
 | Raw attachment Send | Native session directory grant and actual file consumption | Not granted by merely discovering a host send method |
 | Account usage | Native host usage tools | No admitted Filo account-usage path |
 
@@ -143,11 +151,14 @@ Important constraints visible in the native definitions:
 - `set_session_title` has native title validation, source precedence and consent
   behavior. A proposed title or a returned tool result alone does not qualify a
   Filo rename: same-task native readback remains necessary.
-- `archive_session` stops the process and normally cleans its worktree; it may
-  affect side sessions. Native guards refuse active, pinned or protected visible
-  sessions and can require native approval. This is materially broader than the
-  preserve-record archive behavior Filo exposes for Codex Desktop. It must not be
-  substituted silently for that contract.
+- `archive_session` stops the session engine. The 2026-12-11 live test archived
+  an idle running session and observed its engine process gone within a minute,
+  while the transcript file remained on disk and `unarchive_session` restored the
+  listing and history completely. The earlier worktree-cleanup concern was not
+  reproduced on a non-running session and was not retested against a busy one.
+  Filo exposes exactly these qualified semantics through the anchor catalog and
+  adds no guard override; the native refusal and consent behavior for active,
+  pinned or protected sessions remains the host's.
 - `start_session` belongs to the separate `ccd_session` server. It accepts a title
   and task prompt, but returns a textual registered session ID before asynchronous
   engine startup completes. The internal first-message UUID and input disposition
@@ -294,11 +305,11 @@ immediately reverting that title, then clears when persisted metadata catches up
 or a fresh native title event arrives. Timeout/refusal/unknown outcomes do not
 project the requested title or replay the command.
 
-This public Go integration is source-level delivery until its newly built
-candidate is installed and verified. The native fixed sequence already passed
-real qualification; the public worker/encrypted gateway route is tested with
-synthetic native results. Full Desktop parity, other tools, uninspected merge
-paths and native permission-dialog UI are not claimed.
+This public Go integration passed real-gateway verification on 2026-12-11:
+rename applied and restored against a live test session through the encrypted
+route, alongside the catalog operations in the section below. The native fixed
+sequence had already passed its own qualification. Full Desktop parity, other
+tools, uninspected merge paths and native permission-dialog UI are not claimed.
 
 The native engine must load this implementation and provide a fresh source-matching
 registration before installed discovery is verified. Disk replacement or a Filo
@@ -307,6 +318,53 @@ passed without a user session or model request. The later owner-authorized resta
 and exact self readback qualify the corrected loaded-host metadata path. The
 subsequent real rename/restoration qualifies the bounded mutation sequence.
 Other new capabilities remain disabled pending their own gates.
+
+## Anchor catalog and cross-session control (2026-12-11)
+
+The multi-session surface no longer depends on every session registering its own
+Mod. One anchor registration, the newest desktop registration by native activity,
+carries a single catalog command slot. The Go adapter refreshes the catalog at
+most every 10 seconds by calling fixed built-in tools through that anchor and
+merges the native `list_sessions` rows with the persisted ccd record files under
+`Claude-3p/claude-code-sessions`. Host/engine identity mappings qualify only when
+unambiguous. Listing-only rows keep history as a bounded read of the mapped
+native transcript and never gain live observation or a second writer.
+
+Cross-session send, stop, rename, archive and unarchive for listing-only rows
+are delivered as one whitelisted `mcp__ccd_session_mgmt__*` command per call
+through the anchor's `$.tool.call`, the permission-preserving channel. The
+dispatch whitelist is narrower than discovery: `start_session`, `delete_session`,
+`set_session_model` and `set_session_effort` are never dispatched from the
+gateway. One catalog command is pending at a time. Logical bounds are 5 s for
+reads and 18 s for mutations; the physical native call keeps its slot until
+actual settlement, and a lost or timed-out outcome is never replayed. Rename and
+archive/unarchive require one exact native `get_session` readback before an
+`applied` result; acknowledgements alone never qualify a mutation.
+
+Probe rounds on 2026-12-11 qualified the native side against owner-created test
+sessions: `tool.check` returned `allow` for every whitelisted name with no
+dialog; the engine's `--settings deniedMcpServers` and `--allowedTools`
+constrain only model-initiated calls, not Mod calls; `send_message` delivered to
+a dead session and the Desktop host cold-started its engine to consume the
+message; `stop_session` interrupted a live long turn with the interruption
+visible in the transcript; archive and unarchive round-tripped both an idle
+running session and a dead one with the transcript intact on disk. `list_events`
+returns formatted text rather than JSON and is kept only as a degraded or manual
+channel; structured history remains the transcript read.
+
+End-to-end qualification on the installed gateway repeated the same operations
+through the public encrypted routes: the catalog listing merged live, idle,
+archived and record-only rows; send returned `submitted_observed` and the target
+engine actually replied; rename applied and restored; archive and the new
+unarchive route returned applied; stop interrupted a long turn. The running
+anchor engine hot-reloaded the corrected Mod files without an app restart, and
+the adapter reported connected.
+
+Availability boundary: the catalog exists only while at least one Desktop Code
+registration is live. With every Desktop window closed no anchor exists; catalog
+rows retire after a 30 s grace window in which history stays readable and control
+is never granted, and the claude-desktop source reports unavailable. This is the
+accepted product boundary for Desktop multi-session control.
 
 ## Acceptance required before exposing more controls
 

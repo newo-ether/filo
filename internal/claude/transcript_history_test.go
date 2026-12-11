@@ -543,3 +543,27 @@ func TestModEffortIsUsableForUnknownRuntimeWithoutModelCatalog(t *testing.T) {
 		t.Fatal("effort selection invented native application or idle status", err)
 	}
 }
+
+func TestTranscriptQueuedCommandAttachmentProjectsAsUserPrompt(t *testing.T) {
+	cutoff := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC).UnixMilli()
+	queued := func(attachment string) string {
+		return `{"type":"attachment","uuid":"20000000-0000-4000-8000-000000000001","sessionId":"` +
+			fixtureSession + `","timestamp":"2026-10-28T23:00:00Z","attachment":` + attachment + "}"
+	}
+	row, ok := parseTranscriptRecord([]byte(queued(`{"type":"queued_command","commandMode":"prompt","prompt":"typed while working"}`)),
+		fixtureSession, "terminal", cutoff)
+	if !ok || row.Type != "user" || row.Message.Role != "user" || len(row.blocks) != 1 ||
+		row.blocks[0].Type != "text" || row.blocks[0].Text != "typed while working" {
+		t.Fatalf("queued prompt attachment was not projected as the user's message: %+v %v", row, ok)
+	}
+	for name, attachment := range map[string]string{
+		"other command mode": `{"type":"queued_command","commandMode":"note","prompt":"typed while working"}`,
+		"empty prompt":       `{"type":"queued_command","commandMode":"prompt","prompt":""}`,
+		"non-string prompt":  `{"type":"queued_command","commandMode":"prompt","prompt":{"text":"typed while working"}}`,
+		"other attachment":   `{"type":"queued_command_note","commandMode":"prompt","prompt":"typed while working"}`,
+	} {
+		if _, ok := parseTranscriptRecord([]byte(queued(attachment)), fixtureSession, "terminal", cutoff); ok {
+			t.Fatalf("%s attachment was parsed as a user prompt", name)
+		}
+	}
+}

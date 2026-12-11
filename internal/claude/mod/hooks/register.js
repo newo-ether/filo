@@ -1,6 +1,7 @@
 // Filo official Claude Code Mod. No Node.js, npm or external runtime.
 import { desktopMetadata, desktopRename } from './desktop.mjs'
-import { queueSteering, flushSteering, attachSteering, beginSteeringRead, settleSteeringRead, expireSteering } from './steering.mjs'
+import { observeDesktopTools, executeDesktopTool } from './desktop-tools.mjs'
+import { submitActive } from './steering.mjs'
 // API evidence: https://code.claude.com/docs/en/plugins/mods/reference
 const MAX_EVENTS = 96
 const MAX_QUEUE_CHARS = 8 * 1024 * 1024
@@ -101,7 +102,6 @@ function clearLocal(state, keepMetadata = false) {
   state.commandID = undefined
   state.observedStep = state.settledRequest = undefined
   state.inputObservation = undefined
-  state.activeInput = undefined
   state.nextSettings = undefined
   state.streamProjection = false
   state.toolBlocks = new Map()
@@ -238,58 +238,23 @@ async function observeRuntime($, state, current, stamp) {
   enqueue(state, snapshot)
 }
 
-const DESKTOP_TOOL_NAMES = new Set([
-  'list_sessions', 'get_session', 'list_events', 'set_session_title', 'archive_session', 'unarchive_session',
-  'send_message', 'stop_session', 'set_session_model', 'set_session_effort', 'start_session', 'delete_session',
-].map(name => 'mcp__ccd_session_mgmt__' + name))
-
-async function observeDesktopTools($, state, current, stamp) {
-  if (state.bindingOrigin !== 'desktop' || state.discoveryAttempt === current || state.discoveryPending) return
-  state.discoveryAttempt = current
-  let timer, status = 'unavailable', tools = []
-  try {
-    const deadline = new Promise((resolve, reject) => {
-      timer = $.clock.after(BRIDGE_TIMEOUT_MS, () => reject(new Error('discovery timeout')))
-    })
-    state.discoveryPending = true
-    let read
-    try { read = $.tool.list() } catch (error) { state.discoveryPending = false; throw error }
-    // A timed-out physical read remains the only read, even across registrations.
-    const rows = await Promise.race([deadline, Promise.resolve(read).then(
-      value => { state.discoveryPending = false; return value },
-      error => { state.discoveryPending = false; throw error },
-    )])
-    status = 'invalid'
-    if (Array.isArray(rows) && rows.length <= 512 && rows.every(row => row && typeof row.name === 'string' &&
-        row.name.length <= 256 && typeof row.mcp === 'boolean')) {
-      tools = rows.filter(row => row.mcp && DESKTOP_TOOL_NAMES.has(row.name)).map(row => row.name).sort()
-      if (new Set(tools).size === tools.length) status = 'unverified'
-      else tools = []
-    }
-  } catch (error) {
-    if (error instanceof TypeError) return // Older hosts may lack the list method.
-    if (String(error) === 'Error: discovery timeout') status = 'timeout'
-  } finally {
-    try { timer?.cancel() } catch {}
-  }
-  // Names and caller-supplied tool arguments cannot establish SDK provenance.
-  if (await matchesBinding($, state, current, stamp))
-    enqueue(state, { kind: 'discovery', discovery: { status, tools } })
-}
-
 async function executeControl($, state, current, stamp, commands) {
   if (commands === undefined) return
-  if (!Array.isArray(commands) || commands.length > 1) throw new Error('Invalid native control batch')
+  if (!Array.isArray(commands) || commands.length > 2) throw new Error('Invalid native control batch')
   for (const command of commands) {
     if (!await matchesBinding($, state, current, stamp)) return
     if (typeof command.id !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(command.id) ||
-        !['stop', 'send', 'settings', 'desktop-metadata', 'desktop-rename'].includes(command.operation)) throw new Error('Invalid native control')
+        !['stop', 'send', 'settings', 'desktop-metadata', 'desktop-rename', 'desktop-tool'].includes(command.operation)) throw new Error('Invalid native control')
     // Mark before invoking. Neither bridge retries nor lifecycle changes replay it.
     if (state.commandID === command.id) continue
     state.commandID = command.id
     let ok = false
-    let refusal, metadata, rename
-    if (command.operation === 'desktop-metadata' || command.operation === 'desktop-rename') {
+    let refusal, metadata, rename, toolResult
+    if (command.operation === 'desktop-tool') {
+      if (state.bindingOrigin !== 'desktop') return
+      toolResult = await executeDesktopTool($, state, command, () => matchesBinding($, state, current, stamp))
+      ok = toolResult.status === 'matched' || toolResult.status === 'applied'
+    } else if (command.operation === 'desktop-metadata' || command.operation === 'desktop-rename') {
       const renaming = command.operation === 'desktop-rename'
       if (Object.keys(command).some(key => key !== 'id' && key !== 'operation' && key !== 'hostSessionId' && !(renaming && key === 'title')))
         throw new Error('Invalid Desktop diagnostic')
@@ -313,22 +278,21 @@ async function executeControl($, state, current, stamp, commands) {
         afterTurn: state.nativeStart?.turnId ?? state.activeTurn, id: command.id }
       ok = true
     } else {
+      // The native queue accepts input in either lifecycle state, so a turn
+      // that started or ended while the command travelled does not refuse it.
       if (typeof command.text !== 'string' || !command.text.length || new TextEncoder().encode(command.text).length > MAX_TEXT_BYTES ||
-          (command.turnId ?? undefined) !== state.activeTurn) throw new Error('Invalid input')
+          command.turnId !== undefined && (typeof command.turnId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(command.turnId)))
+        throw new Error('Invalid input')
       try {
-        if (state.activeTurn) {
-          // Queue exact-turn context without manufacturing a user-message UUID.
-          ok = queueSteering(state, command, current, stamp)
-        } else {
-          state.inputObservation = { id: command.id, text: command.text }
-          const result = await $.prompt.submit({ text: command.text, asUser: true })
-          ok = result.drop === undefined
-        }
+        // Native prompt queue, identical to pressing Enter in the terminal.
+        // An idle prompt is also confirmed by its native row and turn start.
+        if (!state.activeTurn) state.inputObservation = { id: command.id, text: command.text }
+        ok = await submitActive($, state, command, enqueue)
       } catch { refusal = 'native_failure' }
       if (!ok) state.inputObservation = undefined
     }
     if (!await matchesBinding($, state, current, stamp)) return
-    await post($, state, 'result', { ...current, result: { id: command.id, ok, ...(metadata ? { metadata } : {}), ...(rename ? { rename } : {}), ...(refusal ? { refusal } : {}) } })
+    await post($, state, 'result', { ...current, result: { id: command.id, ok, ...(toolResult ? { tool: toolResult } : {}), ...(metadata ? { metadata } : {}), ...(rename ? { rename } : {}), ...(refusal ? { refusal } : {}) } })
   }
 }
 
@@ -358,12 +322,13 @@ async function pump($, state) {
     const stamp = state.generation
     // Revalidate session identity and current surface across asynchronous work.
     if (!await matchesBinding($, state, current, stamp)) return
-    void observeDesktopTools($, state, current, stamp).catch(() => {})
+    // The native validator rejects handing $ to a callee resolved from a data
+    // object, so discovery revalidation is a closure bound in this module.
+    void observeDesktopTools($, state, current, { matches: () => matchesBinding($, state, current, stamp), enqueue, timeoutMs: BRIDGE_TIMEOUT_MS }).catch(() => {})
     const pulled = await post($, state, 'pull', current)
     if (!await matchesBinding($, state, current, stamp)) return
     await executeControl($, state, current, stamp, pulled.commands)
     if (!await matchesBinding($, state, current, stamp)) return
-    flushSteering(state, enqueue)
     await observeRuntime($, state, current, stamp)
     if (!await matchesBinding($, state, current, stamp)) return
     if (state.truncated && state.queue.length < MAX_EVENTS) {
@@ -448,7 +413,6 @@ async function observeStart($, state, e, stamp, revision) {
     if (stamp !== state.generation || revision !== state.turnRevision || state.terminal || !origin || !UUID.test(nativeID)) return
     state.observedStep = undefined
     if (state.binding?.sessionId === nativeID && state.bindingOrigin === origin) {
-      expireSteering(state, state.activeTurn, enqueue)
       state.activeTurn = e.turnId
       enqueue(state, observedInput(state, { kind: 'start', turnId: e.turnId,
         ...(typeof e.text === 'string' && e.text.trim() ? { text: e.text.slice(0, 4096) } : {}) }, e.text))
@@ -459,7 +423,7 @@ async function observeStart($, state, e, stamp, revision) {
   } catch {}
 }
 
-async function observeStep($, state, e, request, current, stamp, revision, selected, trace, steeringRead) {
+async function observeStep($, state, e, request, current, stamp, revision, selected, trace) {
   try {
     if (e.agentId || !state.config || state.terminal) return
     const engine = trace?.findLast(link => link.plugin === 'engine' && link.tier === 'core' &&
@@ -474,8 +438,6 @@ async function observeStep($, state, e, request, current, stamp, revision, selec
       settled = { current, selected, turnId: e.turnId, model: actual.model, effort: requestEffort(actual.effort) }
       state.settledRequest = settled
     }
-    await settleSteeringRead($, state, steeringRead, trace,
-      () => matchesBinding($, state, current, stamp), enqueue)
     let matches = false
     if (current) {
       matches = await matchesBinding($, state, current, stamp) && state.activeTurn === e.turnId
@@ -524,7 +486,6 @@ async function observeComplete($, state, e, stamp, revision) {
         if (matches && state.activeTurn === e.turnId) publishSettledRequest(state, settled)
         else state.settledRequest = undefined
       }
-      expireSteering(state, e.turnId, enqueue)
       if (state.activeTurn === e.turnId) state.activeTurn = undefined
       enqueue(state, { kind: 'complete', turnId: e.turnId, aborted: e.isAborted === true })
     }
@@ -707,7 +668,6 @@ export function register(on) {
     } catch {}
     // Native exceptions propagate as-is. Observe only bounded plain chunk data;
     // no host read, configuration or bridge request is awaited on this path.
-    const steeringRead = beginSteeringRead($, state, e)
     const source = next(request)
     const blocks = new Map()
     const observed = {
@@ -722,7 +682,7 @@ export function register(on) {
     }
     const result = yield* observed
     try {
-      void observeStep($, state, e, request, current, stamp, revision, selected, next.trace, steeringRead).catch(() => {})
+      void observeStep($, state, e, request, current, stamp, revision, selected, next.trace).catch(() => {})
     } catch {}
     return result
   })
@@ -760,7 +720,7 @@ export function register(on) {
           enqueue(state, { ...block, block: { ...block.block } })
         }
       } catch {}
-      return attachSteering(state, e, result, next)
+      return result
     } catch (error) {
       try {
         if (block && current === state.binding && stamp === state.generation) {

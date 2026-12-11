@@ -215,7 +215,12 @@ type transcriptRecord struct {
 	Type, UUID, SessionID, Entrypoint, Timestamp string
 	IsSidechain, IsMeta                          bool
 	ParentToolUseID                              string `json:"parent_tool_use_id"`
-	Message                                      struct {
+	Attachment                                   *struct {
+		Type        string
+		Prompt      json.RawMessage
+		CommandMode string
+	}
+	Message struct {
 		Role    string
 		Content json.RawMessage
 	}
@@ -225,7 +230,22 @@ type transcriptRecord struct {
 
 func parseTranscriptRecord(line []byte, id, origin string, cutoff int64) (transcriptRecord, bool) {
 	var row transcriptRecord
-	if len(line) > 2<<20 || json.Unmarshal(line, &row) != nil || row.SessionID != id || !nativeUUID.MatchString(row.UUID) ||
+	if len(line) > 2<<20 || json.Unmarshal(line, &row) != nil {
+		return row, false
+	}
+	if row.Type == "attachment" && row.Attachment != nil &&
+		row.Attachment.Type == "queued_command" && row.Attachment.CommandMode == "prompt" {
+		// A prompt typed while the engine works is folded into the running turn
+		// and recorded only as this attachment; the native UI shows it as the
+		// user's message. A prompt that started its own turn has a user row.
+		var prompt string
+		if json.Unmarshal(row.Attachment.Prompt, &prompt) != nil || prompt == "" {
+			return row, false
+		}
+		row.Type, row.Message.Role = "user", "user"
+		row.Message.Content, _ = json.Marshal(prompt)
+	}
+	if row.SessionID != id || !nativeUUID.MatchString(row.UUID) ||
 		row.IsSidechain || row.IsMeta || row.ParentToolUseID != "" || row.Type != "user" && row.Type != "assistant" ||
 		row.Entrypoint != "" && (origin == "terminal" && row.Entrypoint != "cli" || origin == "desktop" && row.Entrypoint != "claude-desktop-3p") {
 		return row, false

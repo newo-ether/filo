@@ -13,7 +13,7 @@ for (const surface of ['terminal','desktop']) {
   await mutation.call('turn.complete',{turnId:'initial-turn'})
   command={id:'s'.repeat(43),operation:'send',text:'unique input'}
   await mutation.timers.at(-1).fn()
-  assert.deepEqual(sent,[{text:'unique input',asUser:true}])
+  assert.deepEqual(sent,[{text:'unique input',asUser:true,wait:false}])
   assert.equal(mutation.requests.findLast(r=>r.action==='result').body.result.ok,true)
   await mutation.call('turn.start',{turnId:'sent-turn',text:'prefix unique input suffix'})
   await mutation.timers.at(-1).fn()
@@ -22,42 +22,21 @@ for (const surface of ['terminal','desktop']) {
   await mutation.timers.at(-1).fn()
   assert(mutation.requests.findLast(r=>r.action==='push').body.events.some(e=>e.uuid===rowID&&e.observedCommand===command.id))
   assert.equal(sent.length,1,'input replayed')
+  // An input for the running turn travels through the native prompt queue,
+  // exactly like typing into the terminal, and is absorbed into that turn.
   command={id:'i'.repeat(43),operation:'send',turnId:'sent-turn',text:'running input'}
   await mutation.timers.at(-1).fn()
   assert.equal(mutation.requests.findLast(r=>r.action==='result').body.result.ok,true)
-  assert.equal(sent.length,1,'active input used a prompt or append fallback')
-  const toolStep=async function* () {
-    yield {kind:'tool',index:0,id:'parallel-a',name:'Read'}
-    yield {kind:'tool',index:1,id:'parallel-b',name:'Read'}
-    return {usage:{}}
-  }
-  toolStep.trace=[]
-  const toolStream=mutation.hooks.get('turn.step')(mutation.$,{turnId:'sent-turn',index:0,model:'native'},toolStep)
-  await toolStream.next();await toolStream.next();await toolStream.next()
+  assert.deepEqual(sent.at(-1),{text:'running input',asUser:true,wait:false})
   const nativeResult={ref:42,text:'native output',isReadOnly:true}
   const callNext=async()=>nativeResult
-  callNext.origin={plugin:'engine'};callNext.signal={aborted:false}
-  const first=await mutation.hooks.get('tool.call')(mutation.$,{tool:'Read',tool_use_id:'parallel-a'},callNext)
-  const second=await mutation.hooks.get('tool.call')(mutation.$,{tool:'Read',tool_use_id:'parallel-b'},callNext)
-  assert.equal(first.ref,42);assert.equal(first.text,'native output');assert.equal(first.isReadOnly,true)
-  assert.equal(first.context.length,1);assert(first.context[0].includes(command.id));assert(first.context[0].endsWith('running input'))
-  assert.equal(second, nativeResult,'parallel tool result duplicated or mutated the input')
-  mutation.$.session.messages=async()=>[{role:'user',content:[{type:'tool_result',tool_use_id:'parallel-a',content:'1\tnative output\n\n<system-reminder>\ntool.call hook additional context: '+first.context[0]+'\n</system-reminder>'}]}]
-  const requestEvent={turnId:'sent-turn',index:1,model:'native',effort:'high'}
-  const requestResult={turnId:'sent-turn',index:1,answer:'',toolUses:[],stopReason:'end_turn',usage:{}}
-  const requestNext=async function* () { return requestResult }
-  requestNext.trace=[{plugin:'engine',tier:'core',event:'turn.step',outcome:'returned',received:requestEvent,returned:requestResult}]
-  await mutation.hooks.get('turn.step')(mutation.$,requestEvent,requestNext).next()
-  await settle();await mutation.timers.at(-1).fn()
-  let events=mutation.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
-  assert(events.some(e=>e.kind==='input'&&e.inputState==='observed'&&e.observedCommand===command.id&&e.turnId==='sent-turn'&&e.toolUseId==='parallel-a'&&e.text==='running input'),'exact request readback was not observed')
-  command={id:'x'.repeat(43),operation:'send',turnId:'sent-turn',text:'expired input'}
+  const toolResult=await mutation.hooks.get('tool.call')(mutation.$,{tool:'Read',tool_use_id:'parallel-a'},callNext)
+  assert.equal(toolResult,nativeResult,'tool.call hook did not return the native result object unchanged')
+  assert.equal(toolResult.context,undefined,'tool result context attachment survived')
+  await settle()
   await mutation.timers.at(-1).fn()
-  await mutation.call('turn.complete',{turnId:'sent-turn'})
-  await mutation.timers.at(-1).fn()
-  events=mutation.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
-  assert(events.some(e=>e.kind==='input'&&e.inputState==='rejected'&&e.observedCommand===command.id&&e.turnId==='sent-turn'),'target completion did not reject undelivered context')
-  assert.equal(sent.length,1,'expired input replayed as a new prompt')
+  const events=mutation.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
+  assert(events.some(e=>e.kind==='input'&&e.inputState==='absorbed'&&e.observedCommand===command.id&&e.turnId==='sent-turn'&&e.text==='running input'),'mid-turn submission was not absorbed into the running turn')
   command={id:'m'.repeat(43),operation:'settings',settings:{model:'sonnet',effort:'low'}}
   await mutation.timers.at(-1).fn()
   async function selectedStep(event, expected, actual=expected, evidence=true) {
@@ -98,49 +77,77 @@ for (const surface of ['terminal','desktop']) {
   const replacement={turnId:'replacement',index:0,model:'original',effort:'high'}
   await selectedStep(replacement,replacement)
 }
+// The engine may end the running turn and start the queued prompt as its own
+// turn before prompt.submit resolves; the later outcome carries the new turn.
 for (const surface of ['terminal','desktop']) {
   let command
-  const late=fixture({surfaces:[surface],response:(action,body,response)=>
+  let release
+  const sent=[]
+  const deferred=fixture({surfaces:[surface],response:(action,body,response)=>
     action==='pull' && command ? {...response,commands:[command]} : response})
-  await late.call('session.start')
-  await late.call('turn.start',{turnId:'late-registration-turn'})
-  const firstStep=async function* () {
-    // Registration finishes only after turn.step captured its original binding.
-    await settle()
-    yield {kind:'tool',index:0,id:'late-tool',name:'Read'}
-    return {usage:{}}
-  }
-  firstStep.trace=[]
-  const stream=late.hooks.get('turn.step')(late.$,{turnId:'late-registration-turn',index:0,model:'native'},firstStep)
-  await stream.next();await stream.next()
-  command={id:'l'.repeat(43),operation:'send',turnId:'late-registration-turn',text:'late registration input'}
-  await late.timers.at(-1).fn()
-  assert.equal(late.requests.findLast(r=>r.action==='result').body.result.ok,true)
-  const next=async()=>({ref:17,text:'native'})
-  next.origin={plugin:'engine'};next.signal={aborted:false}
-  const result=await late.hooks.get('tool.call')(late.$,{tool:'Read',tool_use_id:'late-tool'},next)
-  assert.equal(result.context?.length,1,'late registration lost the native tool-to-turn association on '+surface)
-  assert(result.context[0].endsWith('late registration input'))
-  command=undefined
+  deferred.$.prompt={submit:async value=>{sent.push(value);await new Promise(resolve=>{release=resolve});return {text:value.text,origin:{kind:'plugin'}}}}
+  await deferred.call('session.start')
+  await settle()
+  await deferred.call('turn.start',{turnId:'running-turn'})
+  command={id:'d'.repeat(43),operation:'send',turnId:'running-turn',text:'queued turn input'}
+  const pump=deferred.timers.at(-1).fn()
+  await new Promise(resolve=>setTimeout(resolve,320))
+  await pump
+  assert.equal(deferred.requests.findLast(r=>r.action==='result').body.result.ok,true,'a queued submission blocked the command result')
+  assert.equal(sent.length,1)
+  await deferred.call('turn.complete',{turnId:'running-turn'})
+  await deferred.call('turn.start',{turnId:'queued-turn',text:'queued turn input'})
+  await settle()
+  release()
+  await settle()
+  await deferred.timers.at(-1).fn()
+  const events=deferred.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
+  assert(events.some(e=>e.kind==='input'&&e.inputState==='observed'&&e.observedCommand===command.id&&e.turnId==='queued-turn'&&e.text==='queued turn input'),'new-turn submission was not observed with the new turn id')
 }
-for (const [surface,mode] of ['terminal','desktop'].flatMap(surface=>['child','abort','origin','deny','missing-ref','wrong-turn'].map(mode=>[surface,mode]))) {
+// An engine drop is an immediate refusal: the command result carries it and
+// no input event is invented.
+for (const surface of ['terminal','desktop']) {
   let command
-  const refused=fixture({surfaces:[surface],response:(action,body,response)=>
+  const dropped=fixture({surfaces:[surface],response:(action,body,response)=>
     action==='pull' && command ? {...response,commands:[command]} : response})
-  await refused.call('session.start');await settle()
-  await refused.call('turn.start',{turnId:'guard-turn'})
-  command={id:'v'.repeat(43),operation:'send',turnId:'guard-turn',text:'guarded input'}
-  await refused.timers.at(-1).fn()
-  const step=async function* () { yield {kind:'tool',index:0,id:'guarded-tool',name:'Read'};return {usage:{}} }
-  step.trace=[]
-  const stream=refused.hooks.get('turn.step')(refused.$,{turnId:mode==='wrong-turn'?'other-turn':'guard-turn',index:0,model:'native'},step)
-  await stream.next();await stream.next()
-  const next=async()=>({ref:mode==='missing-ref'?null:7,text:'native',deny:mode==='deny'?'refused':undefined})
-  next.origin={plugin:mode==='origin'?'other':'engine'};next.signal={aborted:mode==='abort'}
-  const result=await refused.hooks.get('tool.call')(refused.$,{tool:'Read',tool_use_id:'guarded-tool',agentId:mode==='child'?'child':undefined},next)
-  assert.equal(result.context,undefined,mode+' bypassed exact-turn attachment guards')
-  await refused.call('turn.complete',{turnId:'guard-turn'});await refused.timers.at(-1).fn()
-  assert(refused.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events).some(e=>e.kind==='input'&&e.inputState==='rejected'&&e.observedCommand===command.id),mode+' did not settle expiry')
+  const sent=[]
+  dropped.$.prompt={submit:async value=>{sent.push(value);return {drop:'engine-discarded'}}}
+  await dropped.call('session.start')
+  await settle()
+  await dropped.call('turn.start',{turnId:'drop-turn'})
+  command={id:'p'.repeat(43),operation:'send',turnId:'drop-turn',text:'dropped input'}
+  await dropped.timers.at(-1).fn()
+  assert.equal(dropped.requests.findLast(r=>r.action==='result').body.result.ok,false,'dropped submission reported success')
+  await settle()
+  await dropped.timers.at(-1).fn()
+  assert(!dropped.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
+    .some(e=>e.kind==='input'&&e.observedCommand===command.id),'dropped submission fabricated an input event')
+}
+// A submission the engine never dequeues stays queued: the command result is
+// still ok and the pump keeps moving.
+for (const surface of ['terminal','desktop']) {
+  let command
+  const stuck=fixture({surfaces:[surface],response:(action,body,response)=>
+    action==='pull' && command ? {...response,commands:[command]} : response})
+  const sent=[]
+  stuck.$.prompt={submit:async value=>{sent.push(value);return new Promise(()=>{})}}
+  await stuck.call('session.start')
+  await settle()
+  await stuck.call('turn.start',{turnId:'stuck-turn'})
+  command={id:'k'.repeat(43),operation:'send',turnId:'stuck-turn',text:'queued forever'}
+  const pump=stuck.timers.at(-1).fn()
+  await new Promise(resolve=>setTimeout(resolve,320))
+  await pump
+  assert.equal(stuck.requests.findLast(r=>r.action==='result').body.result.ok,true,'an unresolved submission held the command result')
+  assert.equal(sent.length,1)
+  command=undefined
+  await stuck.call('turn.complete',{turnId:'stuck-turn'})
+  await stuck.call('turn.start',{turnId:'after-stuck-turn'})
+  await settle()
+  await stuck.timers.at(-1).fn()
+  const events=stuck.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
+  assert(events.some(e=>e.kind==='start'&&e.turnId==='after-stuck-turn'),'the pump stayed stuck behind an unresolved prompt.submit')
+  assert(!events.some(e=>e.kind==='input'&&e.observedCommand==='k'.repeat(43)),'an unresolved submission fabricated an input event')
 }
 for (const surface of ['terminal', 'desktop']) {
   let command
@@ -238,55 +245,6 @@ for (const mode of ['normal', 'immediate', 'new-setting', 'identity-error', 'for
     assert.equal(events[0].effort,'low',mode)
     assert.equal(events[0].observedCommand,mode==='new-setting' ? undefined : requested.id,mode)
   }
-}
-for (const [surface,mode] of ['terminal','desktop'].flatMap(surface=>
-  ['missing-engine-evidence','read-start-failure','missing-readback','stripped-context','legacy-readback','completion-during-readback'].map(mode=>[surface,mode]))) {
-  let command
-  const unknown=fixture({surfaces:[surface],response:(action,body,response)=>
-    action==='pull' && command ? {...response,commands:[command]} : response})
-  await unknown.call('session.start');await settle()
-  await unknown.call('turn.start',{turnId:'uncertain-turn'})
-  command={id:'u'.repeat(43),operation:'send',turnId:'uncertain-turn',text:'uncertain delivery'}
-  await unknown.timers.at(-1).fn()
-  const toolStep=async function* () { yield {kind:'tool',index:0,id:'uncertain-tool',name:'Read'};return {usage:{}} }
-  toolStep.trace=[]
-  await unknown.hooks.get('turn.step')(unknown.$,{turnId:'uncertain-turn',index:0,model:'native'},toolStep).next()
-  const callNext=async()=>({ref:9,text:'native'})
-  callNext.origin={plugin:'engine'};callNext.signal={aborted:false}
-  const attached=await unknown.hooks.get('tool.call')(unknown.$,{tool:'Read',tool_use_id:'uncertain-tool'},callNext)
-  assert.equal(attached.context.length,1)
-  let releaseRead
-  if(mode==='read-start-failure') unknown.$.session.messages=()=>{throw new Error('native read unavailable')}
-  else if(mode==='missing-engine-evidence'||mode==='missing-readback') unknown.$.session.messages=async()=>[]
-  else if(mode==='stripped-context') unknown.$.session.messages=async()=>[
-    {role:'user',content:[{type:'tool_result',tool_use_id:'uncertain-tool',content:'native output without context'}]}]
-  else if(mode==='legacy-readback') unknown.$.session.messages=async options=>{
-    if(options.last) throw new Error('$.session.messages takes { agentId, as } or nothing (not last)')
-    return [{role:'user',content:[{type:'tool_result',tool_use_id:'uncertain-tool',content:'<system-reminder>\ntool.call hook additional context: '+attached.context[0]+'\n</system-reminder>'}]}]
-  }
-  else if(mode==='completion-during-readback') {
-    const gate=new Promise(resolve=>{releaseRead=resolve})
-    unknown.$.session.messages=async()=>{await gate;return [
-      {role:'user',content:[{type:'tool_result',tool_use_id:'uncertain-tool',content:'<system-reminder>\ntool.call hook additional context: '+attached.context[0]+'\n</system-reminder>'}]}]}
-  }
-  const event={turnId:'uncertain-turn',index:1,model:'native'}
-  const result={turnId:event.turnId,index:1,answer:'',toolUses:[],stopReason:'end_turn',usage:{}}
-  const next=async function* () { return result }
-  next.trace=mode==='missing-engine-evidence' ? [] :
-    [{plugin:'engine',tier:'core',event:'turn.step',outcome:'returned',received:event,returned:result}]
-  await unknown.hooks.get('turn.step')(unknown.$,event,next).next()
-  if(mode==='completion-during-readback') {
-    await unknown.call('turn.complete',{turnId:event.turnId});await settle()
-    releaseRead();await settle()
-  } else {
-    await settle();await unknown.call('turn.complete',{turnId:event.turnId});await settle()
-  }
-  await unknown.timers.at(-1).fn()
-  const deliveries=unknown.requests.filter(r=>r.action==='push').flatMap(r=>r.body.events)
-    .filter(e=>e.kind==='input'&&e.observedCommand===command.id)
-  if(mode==='completion-during-readback'||mode==='legacy-readback')
-    assert(deliveries.some(e=>e.inputState==='observed'&&e.turnId===event.turnId&&e.toolUseId==='uncertain-tool'),mode+' lost settled delivery evidence')
-  else assert.deepEqual(deliveries,[],mode+' fabricated a terminal delivery outcome')
 }
 console.log('official Mod input and next-request settings fixtures passed')
 `

@@ -14,6 +14,8 @@ type modCommand struct {
 	HostSessionID string                    `json:"hostSessionId,omitempty"`
 	ID            string                    `json:"id"`
 	Operation     string                    `json:"operation"`
+	Tool          string                    `json:"tool,omitempty"`
+	ToolMessage   string                    `json:"message,omitempty"`
 	Title         string                    `json:"title,omitempty"`
 	TurnID        string                    `json:"turnId,omitempty"`
 	Text          string                    `json:"text,omitempty"`
@@ -22,11 +24,12 @@ type modCommand struct {
 }
 
 type modCommandResult struct {
-	Rename   *desktopMetadata `json:"rename,omitempty"`
-	Metadata *desktopMetadata `json:"metadata,omitempty"`
-	ID       string           `json:"id"`
-	OK       bool             `json:"ok"`
-	Refusal  string           `json:"refusal,omitempty"`
+	Rename   *desktopMetadata   `json:"rename,omitempty"`
+	Metadata *desktopMetadata   `json:"metadata,omitempty"`
+	Tool     *desktopToolResult `json:"tool,omitempty"`
+	ID       string             `json:"id"`
+	OK       bool               `json:"ok"`
+	Refusal  string             `json:"refusal,omitempty"`
 }
 
 func (r modCommandResult) inputError() error {
@@ -117,9 +120,15 @@ func (a *Adapter) stopNative(ctx context.Context, id, turnID string) error {
 }
 
 func notifyModCommand(r *registration) {
-	if r != nil && r.pending != nil {
+	if r == nil {
+		return
+	}
+	for _, pending := range []*pendingModCommand{r.pending, r.catalog} {
+		if pending == nil {
+			continue
+		}
 		select {
-		case r.pending.changed <- struct{}{}:
+		case pending.changed <- struct{}{}:
 		default:
 		}
 	}
@@ -139,10 +148,14 @@ func (a *Adapter) pull(w http.ResponseWriter, input envelope) {
 		a.respond(w, http.StatusConflict, bridgeResponse{Error: "Claude Mod registration changed"})
 		return
 	}
-	pending := r.pending
+	pending, catalog := r.pending, r.catalog
 	a.mu.Unlock()
+	var pendingErr, catalogErr error
 	if pending != nil {
-		err = protocol.ValidateScope(pending.ctx)
+		pendingErr = protocol.ValidateScope(pending.ctx)
+	}
+	if catalog != nil {
+		catalogErr = protocol.ValidateScope(catalog.ctx)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -154,9 +167,9 @@ func (a *Adapter) pull(w http.ResponseWriter, input envelope) {
 	result := bridgeResponse{ReadOnly: !r.canStop, TTLMillis: a.ttl.Milliseconds(), Sequence: r.sequence,
 		HistoryBoundary: HistoryBoundary, Commands: []any{}}
 	r.expires = a.now().Add(a.ttl)
-	if pending != nil && r.pending == pending && !pending.delivered && err == nil &&
+	if pending != nil && r.pending == pending && !pending.delivered && pendingErr == nil &&
 		pending.ctx.Err() == nil && ((pending.command.Operation == "stop" && r.canStop && r.status == "active" && r.activeTurn == pending.command.TurnID) ||
-		(pending.command.Operation == "send" && r.canInput && r.activeTurn == pending.command.TurnID &&
+		(pending.command.Operation == "send" && r.canInput &&
 			(r.status == "active" || r.status == "idle" || r.status == "unknown")) ||
 		(pending.command.Operation == "settings" && r.canSettings) ||
 		((pending.command.Operation == "desktop-metadata" || pending.command.Operation == "desktop-rename") &&
@@ -164,18 +177,35 @@ func (a *Adapter) pull(w http.ResponseWriter, input envelope) {
 		pending.delivered = true
 		result.Commands = append(result.Commands, pending.command)
 	}
+	// The catalog slot rides the anchor's own pull. The Mod accepts at most two
+	// commands per batch, and this is the only dispatcher that fills it.
+	if catalog != nil && r.catalog == catalog && !catalog.delivered && catalogErr == nil &&
+		catalog.ctx.Err() == nil && r.origin == "desktop" {
+		catalog.delivered = true
+		result.Commands = append(result.Commands, catalog.command)
+	}
 	a.respond(w, http.StatusOK, result)
 }
 
 func (a *Adapter) commandResultLocked(r *registration, input envelope) error {
-	if input.Result == nil || len(input.Events) != 0 || input.Sequence != 0 || r.pending == nil ||
-		!r.pending.delivered || r.pending.command.ID != input.Result.ID {
+	if input.Result == nil || len(input.Events) != 0 || input.Sequence != 0 {
 		return errors.New("Claude native command result does not match dispatched control")
 	}
-	if err := validateMetadataResult(r, input.Result); err != nil {
+	pending := r.pending
+	if pending == nil || !pending.delivered || pending.command.ID != input.Result.ID {
+		pending = r.catalog
+		if pending == nil || !pending.delivered || pending.command.ID != input.Result.ID {
+			return errors.New("Claude native command result does not match dispatched control")
+		}
+	}
+	if pending == r.pending {
+		if err := validateMetadataResult(r, input.Result); err != nil {
+			return err
+		}
+	} else if err := validateDesktopToolResult(pending, input.Result); err != nil {
 		return err
 	}
-	if r.pending.result != nil && !sameModCommandResult(r.pending.result, input.Result) {
+	if pending.result != nil && !sameModCommandResult(pending.result, input.Result) {
 		return errors.New("Claude native command result changed")
 	}
 	result := *input.Result
@@ -187,21 +217,27 @@ func (a *Adapter) commandResultLocked(r *registration, input envelope) error {
 		rename := *result.Rename
 		result.Rename = &rename
 	}
-	r.pending.result = &result
-	if r.pending.command.Operation == "send" {
-		if input := findModInput(r, r.pending.command.ClientID); input != nil {
-			input.Accepted = result.OK
-			if !result.OK {
-				input.Receipt.State = "rejected"
-			} else if input.Matched {
-				input.Receipt.State = "observed"
-			} else if input.Receipt.State != "observed" && input.Receipt.State != "rejected" {
-				input.Receipt.State = "submitted"
+	if result.Tool != nil {
+		tool := *result.Tool
+		result.Tool = &tool
+	}
+	pending.result = &result
+	if pending == r.pending {
+		if pending.command.Operation == "send" {
+			if input := findModInput(r, pending.command.ClientID); input != nil {
+				input.Accepted = result.OK
+				if !result.OK {
+					input.Receipt.State = "rejected"
+				} else if input.Matched {
+					input.Receipt.State = "observed"
+				} else if input.Receipt.State != "observed" && input.Receipt.State != "rejected" {
+					input.Receipt.State = "submitted"
+				}
 			}
 		}
-	}
-	if r.pending.command.Operation == "settings" && !result.OK && r.settingsChange != nil {
-		r.settingsChange.State = "failed"
+		if pending.command.Operation == "settings" && !result.OK && r.settingsChange != nil {
+			r.settingsChange.State = "failed"
+		}
 	}
 	notifyModCommand(r)
 	return nil
@@ -213,6 +249,12 @@ func (a *Adapter) registrationCapabilities(r *registration) protocol.AdapterCapa
 		caps.Rename = resolveDesktopIdentity(context.Background(), r.nativeID) != nil
 	}
 	caps.Stop = r.canStop && r.status == "active" && r.activeTurn != ""
+	if a.origin == "desktop" && r.origin == "desktop" {
+		// The native Mod keeps abort authority for the whole registration; an
+		// observed idle session has nothing to stop. Dispatch still demands the
+		// exact active turn, so a stale declaration fails with a clear refusal.
+		caps.Stop = r.canStop && r.status != "idle"
+	}
 	caps.IdleSend = r.canInput
 	if r.canInput {
 		caps.ActiveSend = "native-steer"

@@ -21,7 +21,7 @@ func TestOfficialModNativeSettingsGuardHost(t *testing.T) {
 		t.Skip("settings-hook fixture needs installed Windows PowerShell")
 	}
 	plugin := t.TempDir()
-	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/steering.mjs"} {
+	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/desktop-tools.mjs", "hooks/steering.mjs"} {
 		data, err := os.ReadFile(filepath.Join("mod", filepath.FromSlash(relative)))
 		if err != nil {
 			t.Fatal(err)

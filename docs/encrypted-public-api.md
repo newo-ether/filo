@@ -228,21 +228,27 @@ result and same-turn native completion. Registration loss or an uncertain outcom
 never causes replay. Native authentication and configuration remain untouched.
 
 Original Claude Mod inputs use `kind: "submitted_observed"` on Send and bounded
-`inputReceipts`. `state: "submitted"` means only native command acceptance. Idle
-Send requires a new same-registration native user item or turn after submission,
-full content equality and a matching command observation. It carries the available
-native `messageId` or `turnId`, never an invented exact linkage. A 20-second
-observation timeout yields `unconfirmed`; resend is blocked, including a fresh
-client ID, and no uncertain command is replayed. Rejected calls remain rejected.
+`inputReceipts`. `state: "submitted"` means the native command accepted the
+prompt into the native queue, the same queue the terminal uses when the user
+types while Claude works. A prompt the engine has not dequeued stays queued and
+is listed in `queued` until the engine takes it. Idle Send requires a new
+same-registration native user item or turn after submission, full content
+equality and a matching command observation. It carries the available native
+`messageId` or `turnId`, never an invented exact linkage. A 10-second
+observation timeout yields `unconfirmed`; only a repeated client ID is refused,
+a fresh user send is never a replay and no uncertain command is resent. Rejected
+calls remain rejected.
 
-Running Insert attaches the input once to an eligible native tool result in the
-bound active turn. Its `observed` state requires a settled engine/core request with
-usage and exact API readback under the matching `tool_use_id`. It carries `turnId`
-and an empty `messageId`; no native user row or UUID is manufactured. Target expiry
-before attachment is `rejected`. A missing trace, stripped context, failed readback
-or identity loss after dispatch remains `unconfirmed`. The context can join only a
-subsequent request in the current loop. It cannot alter an in-flight request or
-start another request after completion. Parallel tools never duplicate delivery.
+Running Insert travels through the same native prompt queue, identical to
+pressing Enter in the terminal. When the running turn still has further steps,
+the engine absorbs the prompt into the current turn; the receipt becomes
+`observed` with the running turn ID and Filo projects the prompt once as the
+user's message under Filo's own command identity, without inventing a native
+row UUID. When the running turn has no further step, the engine starts the
+prompt as the next turn; the receipt becomes `observed` with that new turn ID
+and an empty `messageId`. An engine drop is an immediate refusal carried by the
+command result. Neither an absorbed nor a next-turn prompt can alter an
+in-flight request or start another request after completion.
 
 Mod effort changes are session-local choices for subsequent main turns,
 not persistent native configuration writes. `runtime.settingsChange` contains the

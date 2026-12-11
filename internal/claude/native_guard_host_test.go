@@ -15,7 +15,7 @@ import (
 func TestOfficialModNativeGuardHost(t *testing.T) {
 	engine := nativeModTestEngine(t)
 	plugin := t.TempDir()
-	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/steering.mjs"} {
+	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/desktop-tools.mjs", "hooks/steering.mjs"} {
 		data, err := os.ReadFile(filepath.Join("mod", filepath.FromSlash(relative)))
 		if err != nil {
 			t.Fatal(err)

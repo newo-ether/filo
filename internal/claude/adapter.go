@@ -58,6 +58,13 @@ type Adapter struct {
 	onChange      func(string)
 	now           func() time.Time
 	registrations map[string]*registration
+	// catalog caches the native Desktop listing behind the newest desktop
+	// registration. It is observation data, never an execution grant.
+	catalog       []catalogEntry
+	catalogAt     time.Time
+	catalogAnchor string
+	engineToHost  map[string]string
+	hostToEngine  map[string]string
 }
 
 type registration struct {
@@ -98,6 +105,9 @@ type registration struct {
 	requestRevision   uint64
 	discovery         *desktopDiscovery
 	pending           *pendingModCommand
+	// catalog is the second, independent command slot. Only the newest desktop
+	// registration (the anchor) ever carries it; terminal slots stay single.
+	catalog *pendingModCommand
 }
 
 type observedRow struct {
@@ -106,6 +116,7 @@ type observedRow struct {
 	Text     protocol.Text `json:"text"`
 	TurnID   string
 	NativeID string
+	ClientID *string
 	Activity *protocol.Activity
 }
 
@@ -126,7 +137,8 @@ func New(config Config) (*Adapter, error) {
 		return nil, errors.New("Claude Mod bridge TTL must be between 3 and 60 seconds")
 	}
 	return &Adapter{token: config.Token, scope: config.NativeScopeID, origin: config.Origin, ttl: config.TTL,
-		onChange: config.OnChange, now: time.Now, registrations: make(map[string]*registration)}, nil
+		onChange: config.OnChange, now: time.Now, registrations: make(map[string]*registration),
+		engineToHost: make(map[string]string), hostToEngine: make(map[string]string)}, nil
 }
 
 // Capabilities is the source ceiling. Native Stop still requires a live Mod
@@ -138,9 +150,12 @@ func Capabilities() protocol.AdapterCapabilities {
 
 // DesktopCapabilities is the supported source ceiling. Every Rename still needs
 // a live Desktop registration, exact access binding and current native mapping.
+// Archive is declared because the native catalog exposes archive_session and
+// unarchive_session; a row still gates each call on its own live listing.
 func DesktopCapabilities() protocol.AdapterCapabilities {
 	caps := Capabilities()
 	caps.Rename = true
+	caps.Archive = true
 	return caps
 }
 
@@ -186,9 +201,18 @@ func (a *Adapter) findLocked(id string) (*registration, error) {
 }
 
 func (a *Adapter) changed(id string) {
-	if a.onChange != nil {
-		a.onChange(id)
+	if a.onChange == nil {
+		return
 	}
+	if a.origin == "desktop" {
+		a.mu.Lock()
+		host, ok := a.engineToHost[id]
+		a.mu.Unlock()
+		if ok {
+			id = host
+		}
+	}
+	a.onChange(id)
 }
 
 func randomNonce() (string, error) {

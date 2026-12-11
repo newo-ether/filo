@@ -19,6 +19,7 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 	if cursor != "" {
 		return protocol.SessionPage{}, errors.New("Claude Mod catalog has no older page")
 	}
+	a.refreshCatalog(ctx)
 	a.mu.Lock()
 	a.pruneLocked()
 	titles := make([]string, 0, len(a.registrations))
@@ -33,6 +34,8 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 	defer a.mu.Unlock()
 	a.pruneLocked()
 	page := protocol.SessionPage{Sessions: []protocol.Session{}}
+	registered := make(map[string]bool, len(a.registrations))
+	shown := make(map[string]bool, len(a.registrations)+len(a.catalog))
 	ids := make([]string, 0, len(a.registrations))
 	for id := range a.registrations {
 		ids = append(ids, id)
@@ -40,26 +43,42 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 	sort.Strings(ids)
 	for _, id := range ids {
 		r := a.registrations[id]
+		// Routing uses the native host identity whenever the roster proves one;
+		// an unproven registration keeps its engine UUID as the row identity.
+		displayID := id
+		if host, ok := a.engineToHost[id]; ok {
+			displayID = host
+		}
+		registered[id] = true
+		shown[displayID] = true
 		access := a.accessLocked(r)
 		status := r.status
-		page.Sessions = append(page.Sessions, protocol.Session{ID: id,
+		page.Sessions = append(page.Sessions, protocol.Session{ID: displayID,
 			Title: observedTitle(r), Cwd: r.cwd,
 			UpdatedAt: float64(r.updated.Unix()), Status: protocol.Known(&status), Access: &access})
 	}
+	for _, entry := range a.catalog {
+		if entry.EngineID != "" && registered[entry.EngineID] || shown[entry.HostID] {
+			continue
+		}
+		shown[entry.HostID] = true
+		status := catalogStatus(entry)
+		updated := float64(0)
+		if !entry.LastActivity.IsZero() {
+			updated = float64(entry.LastActivity.Unix())
+		}
+		// A catalog row carries no execution access of its own; the source
+		// layer resolves its bounded grant through CatalogAccess.
+		page.Sessions = append(page.Sessions, protocol.Session{ID: entry.HostID,
+			Title: protocol.Text(entry.Title), Cwd: entry.Cwd,
+			UpdatedAt: updated, Status: protocol.Known(&status)})
+	}
+	sort.Slice(page.Sessions, func(i, j int) bool { return page.Sessions[i].ID < page.Sessions[j].ID })
 	return page, nil
 }
 
 func (a *Adapter) Access(ctx context.Context, id string) (protocol.SessionAccess, error) {
-	if err := ctx.Err(); err != nil {
-		return protocol.SessionAccess{}, err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	r, err := a.findLocked(id)
-	if err != nil {
-		return protocol.SessionAccess{}, err
-	}
-	return a.accessLocked(r), nil
+	return a.CatalogAccess(ctx, id)
 }
 
 func (a *Adapter) ValidateAccess(ctx context.Context, id, binding string) error {
@@ -68,14 +87,20 @@ func (a *Adapter) ValidateAccess(ctx context.Context, id, binding string) error 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	r, err := a.findLocked(id)
+	engine, _, err := a.resolveLocked(id)
 	if err != nil {
 		return err
 	}
-	if binding == "" || binding != r.nonce {
+	if engine != "" {
+		if r := a.registrations[engine]; r != nil && binding != "" && binding == r.nonce {
+			return nil
+		}
 		return errors.New("Claude Mod native access binding changed")
 	}
-	return nil
+	if anchor := a.desktopAnchorLocked(); anchor != nil && binding != "" && binding == anchor.nonce {
+		return nil
+	}
+	return errors.New("Claude Desktop catalog access binding changed")
 }
 
 func (a *Adapter) Read(ctx context.Context, id, cursor string, activity bool, excludedTurns []string) (protocol.ConversationPage, error) {
@@ -85,6 +110,16 @@ func (a *Adapter) Read(ctx context.Context, id, cursor string, activity bool, ex
 	if len(excludedTurns) != 0 {
 		return protocol.ConversationPage{}, errors.New("Claude observed rows have no proven native turn association")
 	}
+	engine, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return protocol.ConversationPage{}, err
+	}
+	if entry != nil {
+		// A listing-only row has no live observations; its history is the
+		// bounded native transcript alone.
+		return a.readCatalog(ctx, *entry, cursor, activity)
+	}
+	id = engine
 	a.discoverDesktopTranscript(ctx, id)
 	a.refreshTitle(ctx, id)
 	a.mu.Lock()
@@ -122,8 +157,10 @@ func (a *Adapter) Read(ctx context.Context, id, cursor string, activity bool, ex
 		Access: &access, Runtime: runtimeView(r), NextCursor: history.NextCursor, PageCursor: history.PageCursor}
 	for i := range r.inputs {
 		input := &r.inputs[i]
-		if input.Receipt.State == "submitted" && a.now().After(input.Deadline) {
-			input.Receipt.State = "unconfirmed"
+		// An accepted prompt waits in the native queue until the engine takes it.
+		if input.Receipt.State == "submitted" {
+			page.Queued = append(page.Queued, protocol.QueuedInput{ID: "filo-input-" + input.CommandID,
+				ClientID: input.ClientID, Text: protocol.Text(input.Text)})
 		}
 		page.InputReceipts = append(page.InputReceipts, input.Receipt)
 	}
@@ -207,11 +244,17 @@ func (a *Adapter) Statuses(ctx context.Context, ids []string) ([]protocol.Sessio
 	defer a.mu.Unlock()
 	result := make([]protocol.SessionStatus, 0, len(ids))
 	for _, id := range ids {
-		r, err := a.findLocked(id)
+		engine, entry, err := a.resolveLocked(id)
 		if err != nil {
 			return nil, err
 		}
-		runtime := runtimeView(r)
+		if entry != nil {
+			status := catalogStatus(*entry)
+			result = append(result, protocol.SessionStatus{ID: id, Status: &status,
+				HasUnreadTurn: entry.State == "unread"})
+			continue
+		}
+		runtime := runtimeView(a.registrations[engine])
 		status := runtime.Status
 		result = append(result, protocol.SessionStatus{ID: id, Status: &status,
 			ActiveTurnID: runtime.ActiveTurnID, CompletedTurnID: runtime.CompletedTurnID.Value})
@@ -230,11 +273,27 @@ func (a *Adapter) Attach(ctx context.Context, id string) (func(), error) {
 
 // Send uses the native Mod with submitted/observed, explicitly non-exact receipts.
 func (a *Adapter) Send(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
-	return a.sendObserved(ctx, id, text, clientID)
+	engine, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return protocol.SendReceipt{}, err
+	}
+	if entry != nil {
+		return a.sendCatalog(ctx, entry.HostID, text, clientID)
+	}
+	return a.sendObserved(ctx, engine, text, clientID)
 }
 
 func (a *Adapter) Stop(ctx context.Context, id, turnID string) error {
-	return a.stopNative(ctx, id, turnID)
+	engine, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if entry != nil {
+		// The catalog stop tool takes no turn identity; the native engine owns
+		// which turn the abort reaches.
+		return a.stopCatalog(ctx, entry.HostID)
+	}
+	return a.stopNative(ctx, engine, turnID)
 }
 
 func (a *Adapter) Create(context.Context, string, string, protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
@@ -249,8 +308,26 @@ func (a *Adapter) UpdateSettings(ctx context.Context, id string, settings protoc
 	return a.updateNativeSettings(ctx, id, settings)
 }
 
-func (a *Adapter) Archive(context.Context, string) (string, error) {
+func (a *Adapter) Archive(ctx context.Context, id string) (string, error) {
+	_, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if entry != nil {
+		return a.archiveCatalog(ctx, *entry, false)
+	}
 	return "", unsupported("archive")
+}
+
+func (a *Adapter) Unarchive(ctx context.Context, id string) (string, error) {
+	_, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if entry == nil {
+		return "", unsupported("unarchive")
+	}
+	return a.archiveCatalog(ctx, *entry, true)
 }
 
 func unsupported(operation string) error {

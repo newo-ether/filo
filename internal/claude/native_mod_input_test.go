@@ -41,7 +41,7 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 	if err := os.WriteFile(fixtureFile, []byte("local native input fixture\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/steering.mjs"} {
+	for _, relative := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js", "hooks/desktop.mjs", "hooks/desktop-tools.mjs", "hooks/steering.mjs"} {
 		data, err := os.ReadFile(filepath.Join("mod", filepath.FromSlash(relative)))
 		if err != nil {
 			t.Fatal(err)
