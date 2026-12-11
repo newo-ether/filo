@@ -50,7 +50,8 @@ function New-FiloClaudeComponentPlan {
     $marker = Join-Path $root '.filo-owner.json'
     $legacyFiles = @('.claude-plugin\plugin.json', 'hooks\hooks.json', 'hooks\register.js', 'filo-config.json')
     $legacyFiveFiles = @($legacyFiles + 'hooks\desktop.mjs')
-    $relativeFiles = @($legacyFiveFiles + 'hooks\steering.mjs')
+    $legacySixFiles = @($legacyFiveFiles + 'hooks\steering.mjs')
+    $relativeFiles = @($legacySixFiles + 'hooks\desktop-tools.mjs')
     $snapshots = @{}
     $snapshots[$receipt] = Read-FiloClaudeComponentBytes $receipt 8192
     $markerBytes = Read-FiloClaudeComponentBytes $marker 8192
@@ -79,7 +80,8 @@ function New-FiloClaudeComponentPlan {
         $recordFiles = switch (@($record.files).Count) {
             4 { $legacyFiles; break }
             5 { $legacyFiveFiles; break }
-            6 { $relativeFiles; break }
+            6 { $legacySixFiles; break }
+            7 { $relativeFiles; break }
             default { throw 'Unknown Claude component ownership receipt; existing files were preserved' }
         }
         if ($record.schema -ne 1 -or $record.owner -cne 'filo-claude-observer' -or $record.sid -cne $Sid -or
@@ -93,7 +95,7 @@ function New-FiloClaudeComponentPlan {
                 throw 'A managed Claude component was changed; existing files were preserved'
             }
         }
-        foreach ($unmanaged in @(@('hooks\desktop.mjs', 'hooks\steering.mjs') | Where-Object { $_ -notin $recordFiles })) {
+        foreach ($unmanaged in @(@('hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\desktop-tools.mjs') | Where-Object { $_ -notin $recordFiles })) {
             if ($null -ne $snapshots[(Join-Path $root $unmanaged)]) {
                 throw 'An unmanaged Claude module already exists; existing files were preserved'
             }
@@ -199,7 +201,7 @@ function Install-FiloClaudeComponents {
             worker=$Plan.Worker; pluginRoot=$Plan.Root; files=$fileRecords
         })
         # Publish the manifest last so a fresh session never discovers an incomplete new plugin.
-        foreach ($relative in @('filo-config.json', 'hooks\hooks.json', 'hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\register.js', '.claude-plugin\plugin.json')) {
+        foreach ($relative in @('filo-config.json', 'hooks\hooks.json', 'hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\desktop-tools.mjs', 'hooks\register.js', '.claude-plugin\plugin.json')) {
             $path = Join-Path $Plan.Root $relative
             Write-FiloClaudeComponentBytes $Plan $path $Plan.Payload[$relative]
         }

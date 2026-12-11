@@ -78,7 +78,7 @@ function Get-FiloBundle {
         'scripts\windows\Uninstall-Transaction.ps1','scripts\windows\Service-State.ps1','scripts\windows\Install-UI.ps1',
         'scripts\windows\Run-Standalone.ps1','scripts\windows\Worker-Update.ps1','tools\nssm.exe','tools\FiloBackground.exe','tools\filo-codex-shim.exe',
         'scripts\windows\Source-Selection.ps1','internal\claude\mod\.claude-plugin\plugin.json',
-        'internal\claude\mod\hooks\hooks.json','internal\claude\mod\hooks\register.js','internal\claude\mod\hooks\desktop.mjs','internal\claude\mod\hooks\steering.mjs')) {
+        'internal\claude\mod\hooks\hooks.json','internal\claude\mod\hooks\register.js','internal\claude\mod\hooks\desktop.mjs','internal\claude\mod\hooks\steering.mjs','internal\claude\mod\hooks\desktop-tools.mjs')) {
         if (-not $seen.ContainsKey([IO.Path]::GetFullPath((Join-Path $base $required)))) { throw "Incomplete bundle: $required" }
     }
     return $manifest
