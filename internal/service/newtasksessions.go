@@ -77,9 +77,10 @@ type TaskSessionsFactory interface {
 // notifications to its consumers and protects shared maps from concurrent HTTP
 // handlers. Operations use the caller's context where supported by native ports.
 type TaskSessions struct {
-	metadata TaskSessionsMetadata
-	history  TaskSessionsHistory
-	factory  TaskSessionsFactory
+	metadata  TaskSessionsMetadata
+	history   TaskSessionsHistory
+	factory   TaskSessionsFactory
+	workspace func(context.Context) (string, error)
 
 	mu           sync.Mutex
 	entries      map[string]*taskSessionsEntry
@@ -201,11 +202,7 @@ func (s *TaskSessions) Models(context.Context) ([]protocol.Model, error) {
 	return s.metadata.Models()
 }
 
-// Create starts one native task on a brand new admitted connection, applies the
-// optional drafted settings, and runs its first turn in the same mutation, so a
-// created task is never left empty and never has a window where it is
-// unpersisted. It is a mutation: browsing never creates a writer.
-func (s *TaskSessions) Create(ctx context.Context, text, clientID string,
+func (s *TaskSessions) create(ctx context.Context, input []any, clientID string,
 	settings protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	var created protocol.Session
 	var receipt protocol.SendReceipt
@@ -238,7 +235,11 @@ func (s *TaskSessions) Create(ctx context.Context, text, clientID string,
 			return err
 		}
 		recordCreateStage(ctx, createStageHelperNativeStartStarted, nil)
-		session, err := sessions.Create()
+		var workspace string
+		if s.workspace != nil {
+			workspace, _ = s.workspace(ctx)
+		}
+		session, err := sessions.Create(workspace)
 		if err != nil {
 			recordCreateStage(ctx, createStageHelperNativeStartFailed, err)
 			connection.Close()
@@ -293,7 +294,6 @@ func (s *TaskSessions) Create(ctx context.Context, text, clientID string,
 		// The first turn runs on the same admitted connection right after the
 		// native task was created, so the thread is materialized before this
 		// mutation returns and no empty, unpersisted window remains.
-		input := []any{map[string]any{"type": "text", "text": protocol.Text(text), "text_elements": []any{}}}
 		if err := protocol.ValidateScope(ctx); err != nil {
 			connection.Close()
 			return err
@@ -376,11 +376,7 @@ func (s *TaskSessions) Read(ctx context.Context, id, cursor string, activity boo
 	return page, nil
 }
 
-// Send accepts one user message on an admitted task: it steers the active turn
-// when the native runtime reports one, and otherwise starts the next turn. An
-// unconfirmed native outcome is reported as such and is never replayed onto
-// another writer.
-func (s *TaskSessions) Send(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
+func (s *TaskSessions) send(ctx context.Context, id string, input []any, clientID string) (protocol.SendReceipt, error) {
 	var receipt protocol.SendReceipt
 	err := s.mutation(func() error {
 		entry, err := s.acquire(ctx, id, true)
@@ -404,7 +400,6 @@ func (s *TaskSessions) Send(ctx context.Context, id, text, clientID string) (pro
 			// A missing runtime cannot prove that the native task is ready.
 			return notReady()
 		}
-		input := []any{map[string]any{"type": "text", "text": protocol.Text(text), "text_elements": []any{}}}
 		if runtime.Status == "active" && runtime.ActiveTurnID != nil {
 			value, err := entry.native.Request("turn/steer", map[string]any{
 				"threadId": id, "input": input, "clientUserMessageId": clientID,

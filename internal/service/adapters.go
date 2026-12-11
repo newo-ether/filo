@@ -362,7 +362,12 @@ func (s *Server) routeAdapter(w *tracking, r *http.Request) error {
 	if a.Sessions == nil {
 		return s.respond(w, http.StatusServiceUnavailable, errorResponse{Error: "Configured adapter is unavailable"})
 	}
-	v, err := a.view(r.Context())
+	// view() captures the native scope and capabilities from one private
+	// discovery snapshot, so the two descriptor reads share a single helper
+	// /v1/info round trip instead of paying for it twice. The snapshot dies
+	// with this call; the scope fences inside route() still read fresh
+	// authority from the request context, never from this capture.
+	v, err := a.view(withSourceInfoSnapshot(r.Context()))
 	if err != nil {
 		return s.respond(w, http.StatusServiceUnavailable, errorResponse{Error: "Native source identity is unavailable"})
 	}

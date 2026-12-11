@@ -13,6 +13,7 @@ import (
 	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/history"
 	"github.com/newo-ether/filo/internal/protocol"
+	"github.com/newo-ether/filo/internal/sessions"
 )
 
 // Stable task identities shared by the scoped-session fixtures.
@@ -274,6 +275,10 @@ func (connection *taskSessionsTestConnection) Close()                { connectio
 type taskSessionsTestFactory struct {
 	peer       *taskSessionsNative
 	connection TaskSessionsConnection
+	// allowNativeIdle admits opens for a task the peer does not own when the
+	// request carries the exact-task idle recovery the production factory
+	// requires before allocating a replacement writer.
+	allowNativeIdle bool
 
 	mu          sync.Mutex
 	owns        *bool
@@ -331,7 +336,7 @@ func (factory *taskSessionsTestFactory) setOwns(owned bool, err error) {
 	factory.mu.Unlock()
 }
 
-func (factory *taskSessionsTestFactory) Open(_ context.Context, taskID *string) (TaskSessionsConnection, error) {
+func (factory *taskSessionsTestFactory) Open(ctx context.Context, taskID *string) (TaskSessionsConnection, error) {
 	factory.mu.Lock()
 	hold, entered, once := factory.hold, factory.entered, &factory.enteredOnce
 	factory.mu.Unlock()
@@ -339,13 +344,23 @@ func (factory *taskSessionsTestFactory) Open(_ context.Context, taskID *string) 
 		once.Do(func() { close(entered) })
 		<-hold
 	}
-	if taskID != nil && (!factory.peer.isOwned() || *taskID != taskSessionsTaskID) {
+	if taskID != nil && !factory.admitsOpen(ctx, *taskID) {
 		return nil, errors.New("Task is outside Filo creation scope")
 	}
 	factory.mu.Lock()
 	factory.opens++
 	factory.mu.Unlock()
 	return factory.connection, nil
+}
+
+// admitsOpen mirrors the production writer admission: a Filo-created task opens
+// on its provenance, and a task the peer does not own opens only under the
+// exact-task idle recovery this fixture explicitly enabled.
+func (factory *taskSessionsTestFactory) admitsOpen(ctx context.Context, taskID string) bool {
+	if factory.peer.isOwned() && taskID == taskSessionsTaskID {
+		return true
+	}
+	return factory.allowNativeIdle && sessions.IdleRecoveryAllowed(ctx, taskID)
 }
 
 func (factory *taskSessionsTestFactory) Follow(_ context.Context, taskID string) (TaskSessionsConnection, error) {
@@ -386,6 +401,15 @@ type taskSessionsTestHistory struct {
 	replaced    bool
 	catalog     []protocol.Session
 	catalogNext *string
+	runtime     *protocol.Runtime
+}
+
+// setRuntime scripts the native runtime one history page reports. Idle recovery
+// admission reads exactly this projection, so tests name the evidence directly.
+func (reader *taskSessionsTestHistory) setRuntime(runtime *protocol.Runtime) {
+	reader.mu.Lock()
+	reader.runtime = runtime
+	reader.mu.Unlock()
 }
 
 func (reader *taskSessionsTestHistory) List(context.Context, string) (protocol.SessionPage, error) {
@@ -427,6 +451,9 @@ func (reader *taskSessionsTestHistory) Read(_ context.Context, id, cursor string
 	if pending {
 		return protocol.ConversationPage{}, &history.NativeTaskNotIndexed{TaskID: id}
 	}
+	reader.mu.Lock()
+	runtime := reader.runtime
+	reader.mu.Unlock()
 	messages := []protocol.Message{{
 		MessageIdentity: protocol.MessageIdentity{ID: "u", TurnID: taskSessionsTurnID,
 			ClientID: pointerTo("client"), Role: "user", Timestamp: protocol.Number(1000)},
@@ -436,7 +463,7 @@ func (reader *taskSessionsTestHistory) Read(_ context.Context, id, cursor string
 		messages = replacement
 	}
 	return protocol.ConversationPage{Messages: messages, Queued: []protocol.QueuedInput{},
-		NextCursor: pointerTo("native-cursor")}, nil
+		Runtime: runtime, NextCursor: pointerTo("native-cursor")}, nil
 }
 
 func (reader *taskSessionsTestHistory) history() []taskSessionsRead {

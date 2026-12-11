@@ -43,9 +43,10 @@ func TestSystemServiceEntryRejectsMalformedPrivateConfigWithoutChangingIt(t *tes
 
 // TestSystemServiceGatewayStaysReachableWithoutTheOriginalDesktop pins the
 // service contract when the original desktop is absent: the gateway admits its
-// endpoint, reports the missing identity on one authenticated request, keeps
-// answering every later request, and still shuts down on request. Neither the
-// private configuration nor the unprepared helper credential is rewritten.
+// endpoint, reports the unavailable private desktop source on one authenticated
+// request, keeps answering every later request, and still shuts down on request.
+// Neither the private configuration nor the unprepared helper credential is
+// rewritten.
 func TestSystemServiceGatewayStaysReachableWithoutTheOriginalDesktop(t *testing.T) {
 	for _, bind := range []string{"127.0.0.1", "0.0.0.0"} {
 		t.Run(bind, func(t *testing.T) { testSystemServiceGatewayWithoutDesktop(t, bind) })
@@ -65,14 +66,13 @@ func testSystemServiceGatewayWithoutDesktop(t *testing.T, bind string) {
 	writeEntryFixtureFile(t, filepath.Join(directory, entryConfigName), string(config))
 	writeEntryFixtureFile(t, filepath.Join(directory, entryTokenName), testToken)
 
-	// A pipe nobody listens on keeps this gateway away from the original
-	// desktop of the machine that runs the test.
+	// The unreachable worker credential keeps this gateway away from any real
+	// private desktop source on the machine that runs the test.
 	var output strings.Builder
 	done := make(chan int, 1)
 	go func() {
 		done <- runSystemService(systemServiceOptions{
 			Directory: directory,
-			PipePath:  `\\.\pipe\filo-absent-` + strconv.Itoa(port),
 			Output:    &output,
 			Error:     io.Discard,
 		})
@@ -96,7 +96,7 @@ func testSystemServiceGatewayWithoutDesktop(t *testing.T, bind string) {
 	if desktopState(info) != "unavailable" {
 		t.Fatalf("desktop = %v", info["desktop"])
 	}
-	if message := desktopError(info); !strings.Contains(message, "identity could not be verified") {
+	if message := desktopError(info); !strings.Contains(message, "private_source_unavailable") {
 		t.Fatalf("desktop error = %q", message)
 	}
 	if response := get(t, base+"/v1/info", nil); response.StatusCode != http.StatusUnauthorized {

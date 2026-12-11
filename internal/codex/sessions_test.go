@@ -107,7 +107,7 @@ func TestNativeTaskSessionCreationInheritsHostDefaultsAndSettingsNeverStartATurn
 		return map[string]any{"threadId": params["threadId"], "threadSettings": map[string]any{"model": params["model"]}}, nil
 	}
 	sessions := NewNativeTaskSession(host)
-	session, err := sessions.Create()
+	session, err := sessions.Create("")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -138,6 +138,28 @@ func TestNativeTaskSessionCreationInheritsHostDefaultsAndSettingsNeverStartATurn
 	if err := sessions.UpdateSettings("new", protocol.SessionSettings{Model: protocol.Known("unknown")}); err == nil ||
 		!strings.Contains(err.Error(), "unavailable") {
 		t.Fatalf("an unknown model was accepted: %v", err)
+	}
+}
+
+// TestNativeTaskSessionCreationNamesOneWorkspace pins the one workspace a
+// creation may hand the native side: a non-empty cwd travels as thread/start's
+// cwd, and an empty one leaves the request exactly as bare as before.
+func TestNativeTaskSessionCreationNamesOneWorkspace(t *testing.T) {
+	host := newSessionHost()
+	host.replies["thread/start"] = sessionReply(map[string]any{"thread": map[string]any{
+		"id": "new", "cwd": "/workspace", "updatedAt": 1.0, "preview": ""}})
+	sessions := NewNativeTaskSession(host)
+	session, err := sessions.Create("/workspace")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	created := host.calls[0]
+	if created.method != "thread/start" || len(created.params) != 1 ||
+		created.params["cwd"] != "/workspace" || !created.bounded {
+		t.Fatalf("the creation call = %+v", created)
+	}
+	if session.ID != "new" || session.Cwd != "/workspace" {
+		t.Fatalf("the created session = %+v", session)
 	}
 }
 
@@ -315,7 +337,7 @@ func TestNativeTaskSessionForgetsAClosedThreadAndReportsConnectionLoss(t *testin
 	host.replies["thread/read"] = sessionReply(map[string]any{"thread": map[string]any{"id": "task", "model": "host-model"}})
 	host.replies["filo/task/state"] = sessionReply(map[string]any{"hasUser": false, "materialized": true})
 	sessions := NewNativeTaskSession(host)
-	if _, err := sessions.Create(); err != nil {
+	if _, err := sessions.Create(""); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	sessions.Receive("thread/tokenUsage/updated", map[string]any{"threadId": "task",

@@ -9,14 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/newo-ether/filo/internal/codex"
+	"github.com/newo-ether/filo/internal/codexshim"
 	"github.com/newo-ether/filo/internal/history"
-	"github.com/newo-ether/filo/internal/nativejson"
 	"github.com/newo-ether/filo/internal/protocol"
+	"github.com/newo-ether/filo/internal/uploads"
 )
 
 // The standalone gateway is a private user helper that connects to one native
@@ -68,6 +69,10 @@ type standaloneOptions struct {
 	Output io.Writer
 	// Error receives the one startup failure line. Nil selects standard error.
 	Error io.Writer
+	// ShimProbe joins the Codex Desktop shim published on this machine. Nil
+	// selects the default discovery; tests running on a machine with a live
+	// shim name a scripted probe so the entry point stays hermetic.
+	ShimProbe func(context.Context, time.Duration) (*codexshim.Rendezvous, error)
 }
 
 // RunStandalone runs the standalone gateway entry point. It returns the process
@@ -132,6 +137,19 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 	if err := validateSourceEndpoints(config, ids, port); err != nil {
 		return err
 	}
+	// The pump is the elevated-terminal attach path. It fails startup like
+	// every other entry step, so a broken relay configuration is never silent.
+	pumpSocket, err := standalonePumpSocket(config, sid)
+	if err != nil {
+		return err
+	}
+	if pumpSocket != "" {
+		pump, err := startCodexWSPump(pumpSocket)
+		if err != nil {
+			return err
+		}
+		defer pump.Close()
+	}
 	token, err := readEntryText(filepath.Join(directory, entryTokenName))
 	if err != nil {
 		return err
@@ -152,19 +170,23 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 		return err
 	}
 	defer assembly.close()
-	var connection *codex.CodexHost
+	var transport *shimTransport
 	var surface *TaskSessions
 	var usage func(context.Context) (protocol.AccountUsage, error)
 	if desktopEnabled {
-		connection, err = codex.ConnectCodexHost(context.Background(), appServerURL, codex.HostOptions{PacketLimit: nativejson.MaxRetainedBytes})
-		if err != nil {
+		// The Codex Desktop shim publishes its rendezvous while Desktop runs:
+		// the supervisor prefers that endpoint and keeps the configured
+		// auxiliary app-server URL as the ordinary fallback.
+		transport = newShimTransport(options.ShimProbe, appServerURL, 0)
+		if err = transport.acquire(context.Background()); err != nil {
 			return err
 		}
-		gateway.setHost(connection)
+		gateway.setTransport(transport)
 		if latch.stopping() {
-			connection.Close()
+			transport.close()
 			return errors.New(standaloneCancelledRefusal)
 		}
+		go transport.run()
 		factory, err := NewTaskExecutorFactory(TaskExecutorFactoryOptions{
 			Directory: filepath.Join(directory, serviceTaskDirectoryName),
 			Workspace: processWorkingDirectory(),
@@ -172,27 +194,29 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 		if err != nil {
 			return err
 		}
-		metadata := codex.NewNativeMetadata(connection.Rpc)
+		metadata := shimTransportMetadata{transport: transport}
 		home := codexHome
 		if sid != "" {
 			home = nativeHome(sid)
 		}
 		surface = NewTaskSessions(metadata,
-			history.NewNativeHistory(home, nativeHistoryReader(connection)), factory)
+			history.NewNativeHistory(home, transport.historyReader()), factory)
+		surface.SetDefaultWorkspace(newDefaultWorkspace(home))
+		// The desktop source resolves attachment identities against the very
+		// upload directory the gateway owns, so both stores see one budget.
+		uploadsStore, uploadErr := uploads.New(filepath.Join(directory, "uploads"))
+		if uploadErr != nil {
+			return uploadErr
+		}
+		defer uploadsStore.Close()
 		gateway.setSessions(surface)
-		usage = func(context.Context) (protocol.AccountUsage, error) { return metadata.Usage() }
+		usage = transport.usage
 		if sid != "" {
-			desktop := privateDesktopAdapter(surface, codexSourceScope(sid, home, StaticUserWorkerToken(token)), usage)
+			desktop := privateDesktopAdapter(surface,
+				codexSourceScope(sid, home, StaticUserWorkerToken(token)), usage, transport.adapterStatus,
+				transport.isShim, uploadsStore)
 			assembly.adapters = orderedPrivateAdapters(ids, assembly.adapters, desktop)
 		}
-		connection.Rpc.SetHandlers(func(packet map[string]any) {
-			_ = connection.Rpc.RejectRequest(packet["id"], standaloneApprovalRefusal)
-		}, nil)
-		connection.Rpc.SetClosedHandler(func(error) {
-			if !latch.stopping() {
-				latch.stop(1, gateway.shutdown)
-			}
-		})
 	}
 	if latch.stopping() {
 		return errors.New(standaloneCancelledRefusal)
@@ -264,17 +288,17 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 }
 
 // standaloneGateway owns the resources of one standalone entry point, which the
-// cancellation poller, the native close handler and the HTTP shutdown request
+// cancellation poller, the transport supervisor and the HTTP shutdown request
 // release together. Every field is created after the poller starts, so each read
 // goes through the holder.
 type standaloneGateway struct {
-	mu       sync.RWMutex
-	server   *http.Server
-	sessions *TaskSessions
-	host     *codex.CodexHost
-	lease    string
-	polling  chan struct{}
-	polled   bool
+	mu        sync.RWMutex
+	server    *http.Server
+	sessions  *TaskSessions
+	transport *shimTransport
+	lease     string
+	polling   chan struct{}
+	polled    bool
 	// checking prevents overlapping cancellation request reads.
 	checking atomic.Bool
 }
@@ -291,10 +315,10 @@ func (gateway *standaloneGateway) claimLease(lease string) {
 	gateway.mu.Unlock()
 }
 
-// setHost records the admitted native connection.
-func (gateway *standaloneGateway) setHost(host *codex.CodexHost) {
+// setTransport records the supervised desktop native transport.
+func (gateway *standaloneGateway) setTransport(transport *shimTransport) {
 	gateway.mu.Lock()
-	gateway.host = host
+	gateway.transport = transport
 	gateway.mu.Unlock()
 }
 
@@ -328,7 +352,7 @@ func (gateway *standaloneGateway) shutdown() {
 		gateway.polled = true
 		close(gateway.polling)
 	}
-	server, sessions, host, lease := gateway.server, gateway.sessions, gateway.host, gateway.lease
+	server, sessions, transport, lease := gateway.server, gateway.sessions, gateway.transport, gateway.lease
 	gateway.mu.Unlock()
 	if server != nil {
 		_ = server.Close()
@@ -336,8 +360,8 @@ func (gateway *standaloneGateway) shutdown() {
 	if sessions != nil {
 		sessions.Close()
 	}
-	if host != nil {
-		host.Close()
+	if transport != nil {
+		transport.close()
 	}
 	if lease != "" {
 		_ = os.Remove(lease)
@@ -419,7 +443,7 @@ func claimStandaloneLease(path string) error {
 // entryLeaseNumber reads the recorded owner of one standalone lease. Only the
 // decimal process identifier format written by this gateway is admitted.
 func entryLeaseNumber(text string) (int64, bool) {
-	trimmed := codex.TrimJSWhitespace(text)
+	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return 0, false
 	}

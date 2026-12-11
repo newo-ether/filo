@@ -79,6 +79,22 @@ func DialWebSocket(ctx context.Context, rawURL string, headers http.Header, time
 	return handshakeWebSocket(ctx, conn, endpoint, headers)
 }
 
+// DialWebSocketOver performs the client side of one WebSocket handshake on an
+// already connected socket, such as a local daemon AF_UNIX pipe. A failed
+// handshake closes the connection, so the caller owns it only on success.
+func DialWebSocketOver(ctx context.Context, conn net.Conn, rawURL string, headers http.Header) (*WebSocket, error) {
+	endpoint, err := url.Parse(rawURL)
+	if err != nil {
+		_ = conn.Close()
+		return nil, errors.New("Invalid WebSocket URL")
+	}
+	if !strings.EqualFold(endpoint.Scheme, "ws") && !strings.EqualFold(endpoint.Scheme, "wss") {
+		_ = conn.Close()
+		return nil, errors.New("Invalid WebSocket URL")
+	}
+	return handshakeWebSocket(ctx, conn, endpoint, headers)
+}
+
 // handshakeWebSocket upgrades a disposable, already authenticated connection.
 // TCP and verified local daemon sockets use the same framing and handshake.
 func handshakeWebSocket(ctx context.Context, conn net.Conn, endpoint *url.URL, headers http.Header) (*WebSocket, error) {

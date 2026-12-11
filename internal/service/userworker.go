@@ -206,7 +206,11 @@ func (worker *UserWorker) call(ctx context.Context, path string, input any) (jso
 	if input != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
+	start := time.Now()
 	response, err := worker.client.Do(request)
+	if err == nil {
+		requestTimingFrom(ctx).add("helper", method+" "+path, time.Since(start))
+	}
 	if err != nil {
 		return nil, err
 	}

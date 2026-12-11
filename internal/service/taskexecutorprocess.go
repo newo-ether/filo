@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/newo-ether/filo/internal/codex"
+	"github.com/newo-ether/filo/internal/codexshim"
 )
 
 const (
@@ -72,13 +73,21 @@ type ExecutorProcessOptions struct {
 	ReleaseGrace time.Duration
 	// ReconnectDelay separates reconnect attempts. Zero selects 500ms.
 	ReconnectDelay time.Duration
+	// ShimConnect joins the Codex Desktop shim published on this machine. It
+	// is consulted only for codex-desktop sources, before any native child is
+	// launched. A missing rendezvous (codexshim.ErrNoRuntimeFile) keeps the
+	// ordinary lifecycle. Nil disables the shim path entirely.
+	ShimConnect func(context.Context, time.Duration) (*codexshim.Rendezvous, error)
 }
 
 // RunTaskExecutor runs the complete lifecycle of one private native task
 // executor in its own ordinary-user process, outside the gateway supervisor's
 // child lifetime.
 func RunTaskExecutor(directory string) error {
-	return RunTaskExecutorWith(ExecutorProcessOptions{Directory: directory})
+	return RunTaskExecutorWith(ExecutorProcessOptions{
+		Directory:   directory,
+		ShimConnect: codexshim.JoinDefault,
+	})
 }
 
 // RunTaskExecutorWith runs one executor lifecycle with explicit ports.
@@ -94,6 +103,19 @@ func RunTaskExecutorWith(options ExecutorProcessOptions) error {
 	config, err := ParseExecutorConfig(value)
 	if err != nil {
 		return err
+	}
+	// When the Codex Desktop shim publishes its rendezvous, the native writer
+	// already exists and Desktop owns it: the keeper joins that endpoint
+	// instead of spawning a competing child. A missing rendezvous keeps the
+	// ordinary native-child lifecycle untouched.
+	if options.ShimConnect != nil && executorSource(config.Source) == codexDesktopSource {
+		shimErr := runShimBackedExecutor(directory, config, options)
+		if !errors.Is(shimErr, codexshim.ErrNoRuntimeFile) {
+			return shimErr
+		}
+		// Remove the claim the shim attempt wrote before falling through, so
+		// the ordinary admission below can claim this directory again.
+		_ = os.Remove(filepath.Join(directory, executorClaimName))
 	}
 	// Exclusive admission before native launch. A stale record is investigated,
 	// never silently overwritten.

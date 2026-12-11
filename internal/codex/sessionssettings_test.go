@@ -86,7 +86,7 @@ func TestNativeSettingsRejectForeignReadbackAndMutationError(t *testing.T) {
 	host.replies["thread/start"] = sessionReply(map[string]any{"thread": map[string]any{"id": "task"}})
 	host.replies["model/list"] = sessionReply(map[string]any{"data": []any{map[string]any{"model": "m"}}})
 	session := NewNativeTaskSession(host)
-	if _, err := session.Create(); err != nil {
+	if _, err := session.Create(""); err != nil {
 		t.Fatal(err)
 	}
 	host.replies["thread/settings/update"] = sessionReply(map[string]any{"threadId": "foreign", "threadSettings": map[string]any{"model": "m"}})
@@ -111,7 +111,7 @@ func TestNativeSettingsCanonicalDefaultReadback(t *testing.T) {
 	host.replies["thread/read"] = sessionReply(map[string]any{"thread": map[string]any{"id": "task", "model": "m"}})
 	host.replies["model/list"] = sessionReply(map[string]any{"data": []any{map[string]any{"model": "m"}}})
 	session := NewNativeTaskSession(host)
-	if _, err := session.Create(); err != nil {
+	if _, err := session.Create(""); err != nil {
 		t.Fatal(err)
 	}
 	host.replies["thread/settings/update"] = func(params map[string]any) (any, error) {

@@ -115,6 +115,7 @@ func (s *TaskSessions) taskEntryAccess(ctx context.Context, id string, entry *ta
 		if idle || active {
 			caps.Settings = []string{"model", "effort", "serviceTier"}
 			caps.Uploads = true
+			caps.Models = true
 			// The shared native metadata surface renames and archives any admitted
 			// task without a writer, so a live task exposes both immediately.
 			caps.Rename, caps.Archive = true, true

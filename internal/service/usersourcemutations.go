@@ -11,11 +11,22 @@ import (
 
 func (source *userSource) Create(ctx context.Context, text, clientID string,
 	settings protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
+	return source.create(ctx, text, nil, clientID, settings)
+}
+
+// create forwards one creation draft. A non-nil ids list carries the raw
+// upload identities to the helper on the worker wire key instead of folding
+// them into text the native turn would only read as prose.
+func (source *userSource) create(ctx context.Context, text string, ids []string, clientID string,
+	settings protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	scope := protocol.NativeScopeID(ctx)
 	if clientID == "" || protocol.AccessBinding(ctx) != "" {
 		return protocol.Session{}, protocol.SendReceipt{}, errors.New("Invalid private source creation")
 	}
 	payload := map[string]any{"text": text, "clientId": clientID, "nativeScopeId": scope}
+	if ids != nil {
+		payload["uploadIds"] = ids
+	}
 	if object := createSettingsObject(settings); object != nil {
 		payload["settings"] = object
 	}
@@ -59,10 +70,20 @@ func (source *userSource) callMutation(ctx context.Context, id, action string,
 }
 
 func (source *userSource) Send(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
+	return source.send(ctx, id, text, nil, clientID)
+}
+
+// send forwards one message. A non-nil ids list carries the raw upload
+// identities to the helper on the worker wire key exactly like a creation does.
+func (source *userSource) send(ctx context.Context, id, text string, ids []string, clientID string) (protocol.SendReceipt, error) {
 	if clientID == "" {
 		return protocol.SendReceipt{}, errors.New("Invalid private source client identity")
 	}
-	raw, err := source.callMutation(ctx, id, "messages", map[string]any{"text": text, "clientId": clientID})
+	payload := map[string]any{"text": text, "clientId": clientID}
+	if ids != nil {
+		payload["uploadIds"] = ids
+	}
+	raw, err := source.callMutation(ctx, id, "messages", payload)
 	if err != nil {
 		return protocol.SendReceipt{}, err
 	}
@@ -144,6 +165,24 @@ func (source *userSource) Archive(ctx context.Context, id string) (string, error
 	}
 	if !receipt.Archived || receipt.Cwd == nil {
 		return "", errors.New("Unconfirmed private source archive")
+	}
+	return *receipt.Cwd, nil
+}
+
+func (source *userSource) Unarchive(ctx context.Context, id string) (string, error) {
+	raw, err := source.callMutation(ctx, id, "unarchive", map[string]any{})
+	if err != nil {
+		return "", err
+	}
+	var receipt struct {
+		Unarchived bool    `json:"unarchived"`
+		Cwd        *string `json:"cwd"`
+	}
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		return "", err
+	}
+	if !receipt.Unarchived || receipt.Cwd == nil {
+		return "", errors.New("Unconfirmed private source unarchive")
 	}
 	return *receipt.Cwd, nil
 }

@@ -87,7 +87,10 @@ func cliSharedLease(ctx context.Context, record cliSharedRecord) bool {
 }
 
 type cliSharedFactory struct {
-	daemon    func(context.Context) (*codex.CodexHost, error)
+	daemon func(context.Context) (*codex.CodexHost, error)
+	// tui lists the live interactive codex terminals. nil keeps the legacy
+	// catalog behaviour for test fixtures; production always supplies it.
+	tui       func(context.Context) ([]cliTUIProcess, error)
 	root      string
 	home      func(context.Context) (string, error)
 	mu        sync.Mutex

@@ -121,6 +121,9 @@ try {
     $buildFlags = "-X github.com/newo-ether/filo/internal/service.buildRevision=$revision -X github.com/newo-ether/filo/internal/service.buildModified=$modified"
     & $go build -trimpath -buildvcs=false -ldflags $buildFlags -o $binary ./cmd/filo
     if ($LASTEXITCODE -ne 0) { throw 'Go build failed' }
+    # The Desktop integration needs the shim beside the service binary.
+    & $go build -trimpath -buildvcs=false -o (Join-Path $target 'tools\filo-codex-shim.exe') ./cmd/filo-codex-shim
+    if ($LASTEXITCODE -ne 0) { throw 'The Codex shim build failed' }
 } finally {
     Pop-Location
     foreach ($name in $buildEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $buildEnvironment[$name], 'Process') }

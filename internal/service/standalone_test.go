@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/newo-ether/filo/internal/codex"
+	"github.com/newo-ether/filo/internal/codexshim"
 )
 
 // The standalone entry point is the private gateway for one user helper.
@@ -191,6 +193,13 @@ func awaitEntryInfo(t *testing.T, base string, headers map[string]string, accept
 	return nil
 }
 
+// noShimProbe keeps the entry point hermetic while a real Codex Desktop shim
+// publishes its rendezvous on the development machine: the helper then keeps
+// its configured auxiliary endpoint as the one native transport.
+func noShimProbe(context.Context, time.Duration) (*codexshim.Rendezvous, error) {
+	return nil, codexshim.ErrNoRuntimeFile
+}
+
 // TestStandaloneHelperValidatesItsCredentialAndStopsOnlyItsGateway pins the
 // whole lifecycle of the standalone gateway: a credential that is not 256 bits of
 // hexadecimal refuses the start before any native client is opened, a prepared
@@ -227,7 +236,8 @@ func TestStandaloneHelperValidatesItsCredentialAndStopsOnlyItsGateway(t *testing
 	var output strings.Builder
 	done := make(chan int, 1)
 	go func() {
-		done <- runStandalone(standaloneOptions{Arguments: []string{directory}, Output: &output, Error: io.Discard})
+		done <- runStandalone(standaloneOptions{Arguments: []string{directory}, Output: &output, Error: io.Discard,
+			ShimProbe: noShimProbe})
 	}()
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	headers := entryBearerHeaders(token)
@@ -296,7 +306,8 @@ func TestStandaloneGatewayWithdrawsBeforeAdmissionWhenStartupIsCancelled(t *test
 
 	done := make(chan int, 1)
 	go func() {
-		done <- runStandalone(standaloneOptions{Arguments: []string{directory}, Output: io.Discard, Error: io.Discard})
+		done <- runStandalone(standaloneOptions{Arguments: []string{directory}, Output: io.Discard, Error: io.Discard,
+			ShimProbe: noShimProbe})
 	}()
 	native.awaitInitialize(t)
 	writeEntryFixtureFile(t, filepath.Join(directory, standaloneCancellationName), "qualification cancellation")

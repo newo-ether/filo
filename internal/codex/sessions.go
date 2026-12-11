@@ -272,10 +272,15 @@ func sharedResumeUnavailable(err error, threadID string) bool {
 }
 
 // Create starts one native task on this admitted connection and records it as
-// attached. An omitted cwd inherits this admitted native executor default, never
-// the viewed task or plugin directory.
-func (s *NativeTaskSession) Create() (protocol.Session, error) {
-	result, err := s.rpc.RequestTimeout("thread/start", map[string]any{},
+// attached. An empty cwd inherits this admitted native executor default, never
+// the viewed task or plugin directory; a non-empty cwd is the only workspace a
+// creation may name.
+func (s *NativeTaskSession) Create(cwd string) (protocol.Session, error) {
+	params := map[string]any{}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	result, err := s.rpc.RequestTimeout("thread/start", params,
 		protocol.DefaultTaskRequestTimeouts.Create)
 	if err != nil {
 		return protocol.Session{}, err

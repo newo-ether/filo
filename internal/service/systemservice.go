@@ -14,10 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/newo-ether/filo/internal/desktop"
 	"github.com/newo-ether/filo/internal/history"
 	"github.com/newo-ether/filo/internal/protocol"
-	"github.com/newo-ether/filo/internal/sessions"
 	"github.com/newo-ether/filo/internal/uploads"
 	"github.com/newo-ether/filo/internal/windowsapp"
 )
@@ -38,13 +36,8 @@ const (
 	// systemServiceCredentialRefusal rejects a helper credential path that is
 	// missing or not absolute.
 	systemServiceCredentialRefusal = "Invalid Filo helper credential path"
-	// systemServiceDesktopUnavailable reports a missing pipe or an unverified
-	// account/application identity; both refuse the desktop bridge.
-	systemServiceDesktopUnavailable = "Original Codex desktop is unavailable or its Windows account/application identity could not be verified"
 	// systemServiceDiagnosticPrefix leads the one startup failure line.
 	systemServiceDiagnosticPrefix = "Filo system service failed: "
-	// systemServiceDesktopTimeout bounds one desktop pipe dial.
-	systemServiceDesktopTimeout = 5 * time.Second
 )
 
 // systemServiceSIDPattern admits local/domain and cloud account SID families.
@@ -54,9 +47,6 @@ var systemServiceSIDPattern = regexp.MustCompile(`^S-1-(?:5-21|12-1)-[0-9-]+$`)
 type systemServiceOptions struct {
 	// Directory is the private service directory holding config.json and token.
 	Directory string
-	// PipePath overrides the desktop IPC pipe. Empty selects the production pipe
-	// a deployment uses; a test names one of its own.
-	PipePath string
 	// Output receives the ready record. Nil selects standard output.
 	Output io.Writer
 	// Error receives the one startup failure line. Nil selects standard error.
@@ -153,81 +143,39 @@ func serveSystemService(options systemServiceOptions) error {
 	}
 	hub := NewHub()
 	changes := &sourceChanges{}
-	var surface *sessions.DesktopSessions
-	var client *desktop.Client
 	var desktopAdapter Adapter
 	var legacy SessionAPI
 	var usage func(context.Context) (protocol.AccountUsage, error)
 	var status func() DesktopStatus
 	if desktopEnabled {
-		holder := &desktopSurface{}
-		pipePath := options.PipePath
-		if pipePath == "" {
-			pipePath = desktop.DefaultPipePath
-		}
-		client = desktop.NewClient(desktop.Options{
-			Dial: func(ctx context.Context) (io.ReadWriteCloser, error) {
-				connection, err := desktop.DialPipe(ctx, pipePath, func(verify context.Context, pid uint32) error {
-					if _, err := windowsapp.Inspect(verify, pid, sid); err != nil {
-						return errors.New(systemServiceDesktopUnavailable)
-					}
-					return nil
-				})
-				if err != nil {
-					return nil, errors.New(systemServiceDesktopUnavailable)
-				}
-				return connection, nil
-			},
-			Timeout: systemServiceDesktopTimeout,
-			OnBroadcast: func(message desktop.Message) {
-				if surface := holder.get(); surface != nil {
-					surface.Receive(message)
-				}
-			},
-			OnClosed: func() {
-				if surface := holder.get(); surface != nil {
-					surface.Disconnected()
-				}
-			},
+		// The selected user's helper owns the desktop native transport now: it
+		// joins the Codex Desktop shim endpoint when Desktop runs and keeps the
+		// auxiliary app-server as its fallback. The gateway forwards this one
+		// source and never dials a second native transport of its own.
+		proxy := newUserSource(worker, codexDesktopSource, func(session string) {
+			hub.Changed(session)
+			changes.changed(codexDesktopSource, session)
 		})
-		var created sessions.CreatedReader
-		if tasks := worker.NewTasks(); tasks != nil {
-			created = createdScope{tasks: tasks}
-		}
-		scope := codexSourceScope(sid, nativeHome(sid), workerCredential)
-		surface = sessions.New(sessions.Options{
-			IPC:     client,
-			History: worker,
-			Base:    worker,
-			Created: created,
-			Hooks: sessions.Hooks{Changed: func(id string) {
-				hub.Changed(id)
-				changes.changed(codexDesktopSource, id)
-			}, Closed: hub.Reset},
-			AccessScope:       scope,
-			AccessBinding:     protocol.AccessBinding,
-			WithAccessBinding: protocol.WithAccessBinding,
+		worker.SetChangedHandler(func(id string) {
+			hub.Changed(id)
+			changes.changed(codexDesktopSource, id)
 		})
-		holder.set(surface)
-		worker.SetChangedHandler(surface.SourceChanged)
-		legacy, usage = surface, worker.Usage
+		usage = worker.Usage
+		legacy = proxy
 		status = func() DesktopStatus {
-			go func() { _ = client.Connect(context.Background()) }()
-			return desktopStatusOf(client.ConnectionStatus())
+			value := proxy.status(context.Background())
+			return DesktopStatus{State: value.State, Error: value.Error}
 		}
-		desktopAdapter = desktopSourceAdapter(surface, scope, status, usage, attachments)
+		desktopAdapter = Adapter{ID: codexDesktopSource, Family: "codex", Origin: "desktop",
+			Scope: proxy.scope, Sessions: &desktopUserSource{proxy}, StatusSource: proxy.status,
+			CapabilitySource: proxy.capabilities, Usage: usage, Uploads: attachments,
+			Capabilities: desktopSourceCapabilities(true)}
 	}
 	adapters := gatewaySourceAdapters(ids, worker, changes.changed, desktopAdapter, attachments)
 	var httpServer *http.Server
 	shutdown := func() {
 		hub.Close()
-		if surface != nil {
-			surface.Close()
-		}
 		worker.Close()
-		if client != nil {
-			client.Close()
-		}
 		if httpServer != nil {
 			closeContext, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -283,26 +231,6 @@ func serveSystemService(options systemServiceOptions) error {
 	return nil
 }
 
-// desktopSurface lets the desktop client keep the callbacks it copies at
-// construction while the session surface they report to is created afterwards,
-// which is the one ordering these two types force.
-type desktopSurface struct {
-	mu      sync.RWMutex
-	current *sessions.DesktopSessions
-}
-
-func (holder *desktopSurface) set(surface *sessions.DesktopSessions) {
-	holder.mu.Lock()
-	holder.current = surface
-	holder.mu.Unlock()
-}
-
-func (holder *desktopSurface) get() *sessions.DesktopSessions {
-	holder.mu.RLock()
-	defer holder.mu.RUnlock()
-	return holder.current
-}
-
 // nativeHome resolves and caches one original account home. Failed resolutions
 // are not cached so a subsequent read can try again.
 func nativeHome(sid string) func(context.Context) (string, error) {
@@ -323,15 +251,3 @@ func nativeHome(sid string) func(context.Context) (string, error) {
 		return value, nil
 	}
 }
-
-// desktopStatusOf reports one desktop IPC status in the /v1/info shape.
-func desktopStatusOf(status desktop.Status) DesktopStatus {
-	value := DesktopStatus{State: status.State}
-	if status.Error != "" {
-		message := status.Error
-		value.Error = &message
-	}
-	return value
-}
-
-var _ SessionAPI = (*sessions.DesktopSessions)(nil)

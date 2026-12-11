@@ -11,7 +11,7 @@ clients are outside this Windows integration.
 | `codex-desktop` | Native task control and bounded history through Codex Desktop |
 | `codex-cli` | Live-only catalog and control through the existing native daemon; existing Filo-owned execution and task-free metadata reads; no new conversations |
 | `claude-code` | Native Mod observation, submitted/observed input, next-request effort and exact-turn Stop; existing Filo-owned execution; no new conversations |
-| `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop and bound native Rename; no external model catalog or model switching; no Chat or Cowork support |
+| `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop, bound native Rename, plus an anchor-backed full session catalog with cross-session send, stop, rename, archive and unarchive; requires at least one live Desktop Code session and is unavailable with all Desktop windows closed; no external model catalog or model switching; no Chat or Cowork support |
 
 A Desktop-only installation needs no separate CLI. CLI-only or Claude-only workers
 do not register the Desktop auxiliary Host or allocate Desktop task executors.
@@ -249,33 +249,31 @@ Closing an observer never signals that native owner.
 
 Original terminal Send and running Insert use the explicit `submitted_observed`
 contract. The public receipt does not claim exact native input linkage. An accepted
-native command yields only `submitted`. Timeout yields `unconfirmed`, preserves the
-draft and blocks any resend; no network recovery or navigation replays input.
+native command yields `submitted` while the prompt waits in the native queue.
+Timeout yields `unconfirmed`. Only a repeated client identity is refused; a new
+user send is never a replay and no uncertain command is resent.
 
-Idle Send uses native `prompt.submit({text, asUser:true})`. With an unknown native
-runtime and no exact observed active turn, the same call queues until the native
-session is idle; Filo keeps runtime unknown until native lifecycle evidence arrives.
-A new same-registration native user item or turn after submission, with fully equal
+Idle Send and running Insert both call the same native entry point,
+`prompt.submit({text, asUser:true, wait:false})`, the path the terminal itself
+uses when the user types while Claude works. With an unknown native runtime and
+no exact observed active turn, the same call queues until the native session is
+idle; Filo keeps runtime unknown until native lifecycle evidence arrives. A new
+same-registration native user item or turn after submission, with fully equal
 content and the bound command observation, yields `observed` with the available
 message or turn ID.
 
-Running Insert binds the command to the current main-loop native turn and one
-pending input. After an eligible engine/core `tool.call` returns, the Mod preserves
-the native result and appends the command text to `result.context`. It refuses
-subagents, aborts, non-engine origins, denied/error results, missing native refs,
-stale turns and registration changes. Parallel tool calls can consume the command
-only once. This context joins the next model request in the same loop; it cannot
-change an already dispatched request or force another request after completion.
-
-A running input becomes `observed` only after a settled engine/core `turn.step`
-request with usage and exact `tool_result.tool_use_id` readback of the full context.
-The receipt carries the native turn ID and no message UUID because this path does
-not create a native user row. Current engines read the latest 12 API messages;
-older Desktop engines explicitly reject `last`, so the Mod uses their `{as:'api'}`
-form and selects the same bounded tail locally. Target expiry before attachment is
-`rejected`. Missing trace, readback or identity after dispatch stays `unconfirmed`.
-Completion may race a pending readback without discarding later valid evidence.
-`session.send` is inter-session messaging and is not used for self-steering.
+Running Insert no longer touches tool results. When the running turn still has
+further steps, the engine absorbs the prompt into the current turn; Filo marks
+the receipt `observed` with the running turn ID and projects the prompt once as
+the user's message under Filo's own command identity, without inventing a native
+row UUID. When the running turn has no further step, the engine starts the
+prompt as the next turn and the later submit outcome yields `observed` with that
+new turn ID. An engine drop is an immediate refusal carried by the command
+result. A prompt the engine has not dequeued stays `submitted`, appears in the
+queued view, and the control pump never waits for it. An absorbed or next-turn
+prompt cannot change an already dispatched request or force another request
+after completion. `session.send` is inter-session messaging and is not used for
+self-steering.
 
 `turn.abort({turnId})` is implemented independently of Send. A Stop command is bound
 to the live registration and exact active turn, delivered once, and succeeds only
@@ -334,7 +332,7 @@ public input receipt. Filo must not invent message identity from text, ordering,
 notification IDs or a successful submit. Desktop Code uses the same registration-
 bound non-exact submitted/observed input, pending request settings and exact Stop
 implementation. The terminal stream-json path does not qualify running Insert.
-Desktop must qualify the tool-result context execution path independently.
+Desktop must qualify the native prompt-queue execution path independently.
 
 Qualifying Desktop Send requires a live embedded-engine/Mod handshake, correctly
 labeled submitted/observed input with no exact-linkage claim, same-turn terminal and
@@ -346,13 +344,15 @@ request. Its accepted turns and native tool calls continued to final output whil
 the SYSTEM gateway or private worker was stopped, with original native process
 identities intact.
 
-The new running-context path has separately passed the shipped Mod and real Go
-adapter against Desktop's installed 2.1.309 embedded-engine executable. A disposable
-native home and loopback fake Messages API verified one exact-turn model delivery,
-an `observed` receipt with no message UUID, native completion and no synthetic user
-row. This does not qualify the running Desktop host's new context path. Earlier
+The previous tool-result context path has separately passed the shipped Mod and
+real Go adapter against Desktop's installed 2.1.309 embedded-engine executable. A
+disposable native home and loopback fake Messages API verified one exact-turn model
+delivery, an `observed` receipt with no message UUID, native completion and no
+synthetic user row. That qualification is historical evidence for the removed
+implementation; the native prompt-queue path that replaced it needs fresh
+qualification, and this does not qualify the running Desktop host. Earlier
 in-app evidence for the removed user-note append implementation is historical and
-is not reused as evidence for this implementation. Fresh in-app and mobile acceptance
+is not reused as evidence for it. Fresh in-app and mobile acceptance
 remain separate gates. Installing new helper bytes alone does not prove an existing
 native session has reloaded them.
 
@@ -381,13 +381,26 @@ the requested model. The rejected input was not replayed, and no implementation
 was substituted. Manual Desktop `/model` and direct native `command.run` remain
 separate, untested paths.
 
-The official Mod session API exposes no archive/delete method. The inspected
-Desktop host also includes a built-in `ccd_session` archive tool, which stops its
-process and normally cleans the worktree. Its scope and effects do not implement
-Filo's preserve-history archive contract. An admitted external path is still
-unqualified; see [the native capability evidence](claude-desktop-native-capabilities.md).
-Filo leaves the fixture's native records intact; cleanup requires the owner's
-native Desktop action.
+The Desktop catalog rides on one anchor registration: the newest live desktop
+registration carries a single catalog command slot, refreshed at most every 10
+seconds from the native `list_sessions` listing merged with the persisted ccd
+record files. Listing-only rows expose bounded transcript history and route send,
+stop, rename, archive and unarchive through whitelisted `$.tool.call` commands to
+fixed `mcp__ccd_session_mgmt__*` names; the dispatch whitelist never includes
+start, delete or model tools. One catalog command is pending at a time, a lost or
+timed-out outcome stays unknown and is never replayed, and rename/archive apply
+only after an exact native readback. When every Desktop window closes, no anchor
+exists: catalog rows retire after a 30 s read-only grace window and the
+claude-desktop source reports unavailable. This is the accepted product boundary
+for Desktop multi-session control.
+
+The official Mod session API exposes no archive/delete method. The built-in
+session MCP surface qualified on 2026-12-11 provides `archive_session` and
+`unarchive_session` instead: archive terminates the session engine while its
+transcript stays on disk, and unarchive fully restores the listing. Filo exposes
+exactly these semantics through the anchor catalog, with the native guards
+untouched; `delete_session` and `start_session` remain unexposed. See [the native
+capability evidence](claude-desktop-native-capabilities.md).
 
 ## Ownership and failure
 
@@ -426,8 +439,9 @@ mutation forwarding preserves that binding and sends one same-source request,
 without retries or Desktop fallback. Sharing a listener or canonical session
 identity grants no control or attachment capability on another access path.
 
-Native records are read-only. Desktop rename and archive use native APIs; archive
-preserves history. Images are authorized by native message identity and revision,
+Native records are read-only. Desktop rename, archive and unarchive use native
+APIs; archive terminates the session engine but preserves its transcript history.
+Images are authorized by native message identity and revision,
 not an arbitrary client-supplied filesystem path.
 
 The integration contracts are [Codex connection](codex-connection-contract.md),

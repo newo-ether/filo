@@ -15,7 +15,7 @@ func TestTaskExecutorSnapshotDoesNotReadAnUnpublishedRollout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newExecutorFixture(t, executorFixtureOptions{finishBeforeReceipt: completed})
 			session := NewNativeTaskSession(f.client.Rpc)
-			created, err := session.Create()
+			created, err := session.Create("")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,7 +48,7 @@ func TestTaskExecutorSnapshotDoesNotReadAnUnpublishedRollout(t *testing.T) {
 func TestTaskExecutorSnapshotRetainsFailedTurnIdentity(t *testing.T) {
 	f := newExecutorFixture(t, executorFixtureOptions{})
 	session := NewNativeTaskSession(f.client.Rpc)
-	created, err := session.Create()
+	created, err := session.Create("")
 	if err != nil {
 		t.Fatal(err)
 	}

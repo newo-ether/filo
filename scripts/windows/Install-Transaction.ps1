@@ -107,6 +107,12 @@ function Invoke-FiloInstall {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
         }
         Update-FiloMachinePath $program
+        if ($hasDesktop) {
+            Set-FiloUserCodexCliPath $Client.Sid (Join-Path $runtime 'bin\filo-codex-shim.exe') $State
+            Write-FiloUiOk 'Codex Desktop now starts its CLI through the Filo shim'
+        } else {
+            Restore-FiloUserCodexCliPath $Client.Sid $State
+        }
         Write-FiloUiOk "Runtime installed: $runtime"
         Write-FiloUiOk "Added to system PATH: $(Join-Path $program 'bin')"
         Write-FiloUiRail

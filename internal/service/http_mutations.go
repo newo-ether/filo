@@ -65,6 +65,18 @@ func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string
 			return err
 		}
 		return s.respond(w, http.StatusOK, archiveResponse{Archived: true, Cwd: cwd})
+	case "unarchive":
+		provider, ok := s.sessions.(interface {
+			Unarchive(context.Context, string) (string, error)
+		})
+		if !ok {
+			return s.respond(w, http.StatusNotFound, errorResponse{Error: "Not found"})
+		}
+		cwd, err := provider.Unarchive(ctx, id)
+		if err != nil {
+			return err
+		}
+		return s.respond(w, http.StatusOK, unarchiveResponse{Unarchived: true, Cwd: cwd})
 	case "settings":
 		settings, err := codex.ParseSettings(input)
 		if err != nil {
@@ -93,6 +105,29 @@ func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string
 		}
 		return s.respond(w, http.StatusOK, stoppedResponse{Stopped: true})
 	case "messages":
+		ids, wire, err := attachmentIDs(input)
+		if err != nil {
+			return s.respond(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		}
+		if len(ids) > 0 {
+			if carrier, ok := s.sessions.(AttachmentSource); ok {
+				text, clientID, serr := structuredText(input)
+				if serr != nil {
+					return s.respond(w, http.StatusBadRequest, errorResponse{Error: serr.Error()})
+				}
+				receipt, serr := carrier.SendWithAttachments(ctx, id, text, ids, clientID)
+				if serr != nil {
+					return serr
+				}
+				return s.respond(w, http.StatusAccepted, receipt)
+			}
+			// Without a native carrier the wire key must never be dropped
+			// silently, and identities without a local store have nowhere to
+			// resolve: both meet the upload wall.
+			if wire || s.uploads == nil {
+				return CodexRpcError("Attachments are unsupported by this source/session", -32602)
+			}
+		}
 		text, clientID, err := s.messageText(input)
 		if err != nil {
 			return s.respond(w, http.StatusBadRequest, errorResponse{Error: err.Error()})

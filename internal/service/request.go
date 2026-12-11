@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
@@ -30,6 +32,7 @@ func RunRequest(arguments []string, output, diagnostic io.Writer) int {
 	path := flags.String("path", "/v1/info", "Application path")
 	bodyFile := flags.String("body-file", "", "Optional raw request file")
 	timeout := flags.Duration("timeout", 30*time.Second, "Request deadline")
+	showTiming := flags.Bool("timing", false, "Print per-request timing diagnostics to the diagnostic writer")
 	if flags.Parse(arguments) != nil {
 		return 2
 	}
@@ -64,8 +67,21 @@ func RunRequest(arguments []string, output, diagnostic io.Writer) int {
 		return 2
 	}
 	request.Header.Set("Content-Type", "application/json")
+	var reused bool
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }}
+	request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
 	client := &http.Client{Transport: &encryptedhttp.Transport{Key: []byte(token)}}
+	start := time.Now()
 	response, err := client.Do(request)
+	if *showTiming {
+		value, status := "", 0
+		if response != nil {
+			value = response.Header.Get("Server-Timing")
+			status = response.StatusCode
+		}
+		fmt.Fprintf(diagnostic, "timing: client-total=%v status=%d connection-reused=%v server-timing=%q\n",
+			time.Since(start), status, reused, value)
+	}
 	if err != nil {
 		writeEntryDiagnostic(diagnostic, "Filo request failed: ", err.Error())
 		return 1

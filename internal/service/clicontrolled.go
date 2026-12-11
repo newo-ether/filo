@@ -31,6 +31,9 @@ type CLIControlledOptions struct {
 	NativeHome func(context.Context) (string, error)
 	// Daemon connects only to an already-running verified native daemon.
 	Daemon func(context.Context) (*codex.CodexHost, error)
+	// TUILiveness lists the live interactive codex terminals backing daemon
+	// threads. nil keeps the legacy catalog behaviour.
+	TUILiveness func(context.Context) ([]cliTUIProcess, error)
 }
 
 // CLIControlledSessions controls admitted executors and explicitly shared native
@@ -63,7 +66,8 @@ func NewCLIControlledSessions(options CLIControlledOptions) (*CLIControlledSessi
 	surface := &CLIControlledSessions{TaskSessions: tasks, reader: options.Reader, metadata: options.Metadata,
 		factory: factory, scope: options.Scope}
 	if options.NativeHome != nil && options.Daemon != nil {
-		surface.sharedFactory = &cliSharedFactory{home: options.NativeHome, daemon: options.Daemon, tasks: map[string]cliSharedRecord{}}
+		surface.sharedFactory = &cliSharedFactory{home: options.NativeHome, daemon: options.Daemon,
+			tui: options.TUILiveness, tasks: map[string]cliSharedRecord{}}
 		surface.shared = NewTaskSessionsWith(metadata, options.History, surface.sharedFactory)
 		surface.shared.SetChangedHandler(options.OnChange)
 	}

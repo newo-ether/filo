@@ -121,7 +121,7 @@ try {
         '[pscustomobject]@{Clients=$Clients;ListClients=[bool]$ListClients;ValidateOnly=[bool]$ValidateOnly;Uninstall=[bool]$Uninstall;Bind=$Bind;Port=$Port;ExplicitOptions=@($PSBoundParameters.Keys)}|ConvertTo-Json|Set-Content -LiteralPath ''' + $capture + ''''
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\install-entry.ps1') -Destination (Join-Path $payload 'Install-Filo.ps1')
     [IO.File]::WriteAllText((Join-Path $payload 'scripts/install.ps1'),$entryText)
-    foreach ($relative in @('tools/filo.exe','tools/nssm.exe','tools/FiloBackground.exe')) {
+    foreach ($relative in @('tools/filo.exe','tools/filo-codex-shim.exe','tools/nssm.exe','tools/FiloBackground.exe')) {
         [IO.File]::WriteAllText((Join-Path $payload $relative),'not executable')
     }
     $files = @(Get-ChildItem -LiteralPath $payload -Recurse -File | ForEach-Object {

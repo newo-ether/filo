@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/newo-ether/filo/internal/apierror"
 	"github.com/newo-ether/filo/internal/codex"
@@ -180,10 +181,19 @@ func (s *Server) Events() *Hub { return s.events }
 
 type tracking struct {
 	http.ResponseWriter
-	wrote bool
+	wrote  bool
+	status int
+	timing *requestTiming
 }
 
 func (t *tracking) WriteHeader(status int) {
+	if !t.wrote && t.timing != nil {
+		t.status = status
+		t.timing.add(t.timing.layer+"-total", "entry-to-headers", time.Since(t.timing.start))
+		if value := t.timing.header(); value != "" {
+			t.Header().Set("Server-Timing", value)
+		}
+	}
 	t.wrote = true
 	t.ResponseWriter.WriteHeader(status)
 }
@@ -225,6 +235,11 @@ type statusesResponse struct {
 type archiveResponse struct {
 	Archived bool   `json:"archived"`
 	Cwd      string `json:"cwd"`
+}
+
+type unarchiveResponse struct {
+	Unarchived bool   `json:"unarchived"`
+	Cwd        string `json:"cwd"`
 }
 
 type updatedResponse struct {
@@ -282,9 +297,12 @@ func (s *Server) fail(w *tracking, err error) {
 }
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	ctx, timing := withRequestTiming(request.Context(), s.layer)
+	request = request.WithContext(ctx)
 	bounded := newDeadlineResponseWriter(writer, responseWriteTimeout)
 	defer bounded.finish()
-	w := &tracking{ResponseWriter: bounded}
+	w := &tracking{ResponseWriter: bounded, timing: timing}
+	defer func() { timing.log(s.layer, request.Method, request.URL.Path, w.status) }()
 	if request.Header.Get("Origin") != "" || !s.authorized(request.Header.Get("Authorization")) {
 		_ = s.respond(w, http.StatusUnauthorized, errorResponse{Error: "Unauthorized"})
 		return
@@ -652,7 +670,7 @@ func sessionRoute(path string) (id, action string, ok bool) {
 		return "", "", false
 	}
 	switch action {
-	case "", "access", "messages", "events", "model", "settings", "stop", "topology", "payloads", "image", "rename", "archive":
+	case "", "access", "messages", "events", "model", "settings", "stop", "topology", "payloads", "image", "rename", "archive", "unarchive":
 		return id, action, true
 	}
 	return "", "", false
@@ -718,7 +736,9 @@ func readBody(request *http.Request) (map[string]any, error) {
 // both use it, so a create accepts exactly the same input a send does.
 func (s *Server) messageText(input map[string]any) (string, string, error) {
 	text, ok := input["text"].(string)
-	if value, exists := input["attachments"]; exists {
+	// A JSON null means "no attachments" exactly like an omitted key; the
+	// legacy routes fold the same way the adapter routes drop the empty form.
+	if value, exists := input["attachments"]; exists && value != nil {
 		var err error
 		text, err = s.attachments(text, value)
 		if err != nil {

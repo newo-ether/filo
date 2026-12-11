@@ -218,7 +218,27 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	if err := v.attachments(input, v.Capabilities); err != nil {
 		return err
 	}
-	text, clientID, err := v.server.messageText(input)
+	ids, wire, err := attachmentIDs(input)
+	if err != nil {
+		return err
+	}
+	if wire && v.root.layer != "worker" {
+		return CodexRpcError("Attachment identities are invalid for this boundary", -32602)
+	}
+	carrier, structured := v.Sessions.(AttachmentSource)
+	structured = structured && len(ids) > 0
+	if structured && !v.Capabilities.Uploads {
+		return CodexRpcError("Attachments are unsupported by this source/session", -32602)
+	}
+	var text, clientID string
+	if structured {
+		text, clientID, err = structuredText(input)
+	} else {
+		if wire {
+			return CodexRpcError("Attachment identities are invalid for this boundary", -32602)
+		}
+		text, clientID, err = v.server.messageText(input)
+	}
 	if err != nil {
 		return err
 	}
@@ -239,7 +259,13 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	if err := v.check(ctx); err != nil {
 		return err
 	}
-	session, receipt, err := v.Sessions.Create(ctx, text, clientID, settings)
+	var session protocol.Session
+	var receipt protocol.SendReceipt
+	if structured {
+		session, receipt, err = carrier.CreateWithAttachments(ctx, text, ids, clientID, settings)
+	} else {
+		session, receipt, err = v.Sessions.Create(ctx, text, clientID, settings)
+	}
 	if err != nil {
 		return err
 	}
@@ -270,7 +296,7 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	var access *protocol.SessionAccess
 	if provider, ok := v.Sessions.(interface {
 		CatalogAccess(context.Context, string) (protocol.SessionAccess, error)
-	}); ok && (action == "rename" || action == "archive") {
+	}); ok && (action == "rename" || action == "archive" || action == "unarchive") {
 		catalog, readErr := provider.CatalogAccess(r.Context(), id)
 		if readErr != nil {
 			return readErr
@@ -280,7 +306,8 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 			return projectErr
 		}
 		management := action == "rename" && catalogAccess.Capabilities.Rename ||
-			action == "archive" && catalogAccess.Capabilities.Archive
+			action == "archive" && catalogAccess.Capabilities.Archive ||
+			action == "unarchive" && catalogAccess.Capabilities.Archive
 		if management && catalogAccess.Binding == token {
 			access = catalogAccess
 		}
@@ -292,6 +319,16 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 		return err
 	}
 	if access == nil || access.Binding != token {
+		// A refused desktop-idle grant names its own reason: the generic
+		// "binding changed" rejection would hide whether the session moved on
+		// or its idle evidence failed.
+		if provider, ok := v.Sessions.(interface {
+			IdleBindingMismatch(context.Context, string, string) error
+		}); ok {
+			if err := provider.IdleBindingMismatch(r.Context(), id, binding); err != nil {
+				return err
+			}
+		}
 		return CodexRpcError("Native access binding changed", -32600)
 	}
 	caps := access.Capabilities
@@ -304,6 +341,8 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	case "rename":
 		allowed = caps.Rename
 	case "archive":
+		allowed = caps.Archive
+	case "unarchive":
 		allowed = caps.Archive
 	case "model":
 		allowed = settingsAllowed(map[string]any{"model": true}, caps) == nil
@@ -320,6 +359,13 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	if err := v.attachments(input, caps); err != nil {
 		return err
+	}
+	// The worker wire key never belongs to a public client, and a session that
+	// cannot carry attachments must refuse it before the native dispatch.
+	if action == "messages" {
+		if _, present := input["uploadIds"]; present && (v.root.layer != "worker" || !caps.Uploads) {
+			return CodexRpcError("Attachment identities are invalid for this boundary", -32602)
+		}
 	}
 	ctx := protocol.WithNativeScopeID(protocol.WithAccessBinding(protocol.WithScopeValidation(r.Context(), v.check), binding), v.scope)
 	if err := v.check(ctx); err != nil {
@@ -349,16 +395,33 @@ func settingsAllowed(input map[string]any, caps protocol.AdapterCapabilities) er
 	return nil
 }
 
+// attachments folds the optional upload identities of one payload. A missing
+// key, a JSON null and an empty array all carry no attachment: clients that
+// always send the field (or serialize null for "none") must not meet the
+// upload wall, so the key is dropped before the payload travels further and
+// no empty array reaches the native layer. Only a non-empty array is an
+// actual attachment request and only then does the source capability gate it.
 func (v *adapterView) attachments(input map[string]any, caps protocol.AdapterCapabilities) error {
 	raw, present := input["attachments"]
 	if !present {
 		return nil
 	}
+	items, ok := raw.([]any)
+	if !ok {
+		if raw == nil {
+			delete(input, "attachments")
+			return nil
+		}
+		return errors.New("Invalid attachment identities")
+	}
+	if len(items) == 0 {
+		delete(input, "attachments")
+		return nil
+	}
 	if !caps.Uploads {
 		return CodexRpcError("Attachments are unsupported by this source/session", -32602)
 	}
-	items, ok := raw.([]any)
-	if !ok || len(items) > 16 {
+	if len(items) > 16 {
 		return errors.New("Invalid attachment identities")
 	}
 	ids := make([]any, 0, len(items))

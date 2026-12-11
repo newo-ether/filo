@@ -31,8 +31,16 @@ func (s *CLIControlledSessions) nativeStatus(ctx context.Context, runtime func()
 		}
 	}
 	if !connected && s.sharedFactory != nil {
-		page, err := s.liveCatalog(ctx, "")
-		connected = err == nil && len(page.Sessions) > 0
+		if s.sharedFactory.tui != nil {
+			// With the terminal liveness source wired, an online adapter needs
+			// at least one live interactive process; loaded threads alone prove
+			// nothing because they outlive their terminals.
+			processes, err := s.sharedFactory.tui(ctx)
+			connected = err == nil && len(processes) > 0
+		} else {
+			page, err := s.liveCatalog(ctx, "")
+			connected = err == nil && len(page.Sessions) > 0
+		}
 	}
 	after, err := s.scope(ctx)
 	if err != nil || before != after {

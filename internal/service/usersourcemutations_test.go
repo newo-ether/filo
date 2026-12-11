@@ -14,7 +14,52 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
-type sourceMutationNative struct{ *adapterFixture }
+type sourceMutationNative struct {
+	*adapterFixture
+	mu          sync.Mutex
+	attachments []structuredAttachmentCall
+}
+
+// structuredAttachmentCall records one structured attachment delivery that
+// reached the private helper, so a test can prove the identities arrived raw
+// and the text stayed unfolded.
+type structuredAttachmentCall struct {
+	create   bool
+	id       string
+	text     string
+	ids      []string
+	clientID string
+}
+
+func (f *sourceMutationNative) recordAttachment(call structuredAttachmentCall) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.attachments = append(f.attachments, call)
+}
+
+func (f *sourceMutationNative) attachmentCalls() []structuredAttachmentCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]structuredAttachmentCall(nil), f.attachments...)
+}
+
+// CreateWithAttachments and SendWithAttachments make the private double a
+// structured carrier exactly like the production private task source: the
+// identities arrive raw, and the native dispatch still runs through the
+// fixture's counted create/send path.
+func (f *sourceMutationNative) CreateWithAttachments(ctx context.Context, text string, ids []string,
+	clientID string, settings protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
+	f.recordAttachment(structuredAttachmentCall{create: true, text: text, ids: ids, clientID: clientID})
+	return f.Create(ctx, text, clientID, settings)
+}
+
+func (f *sourceMutationNative) SendWithAttachments(ctx context.Context, id, text string, ids []string,
+	clientID string) (protocol.SendReceipt, error) {
+	f.recordAttachment(structuredAttachmentCall{id: id, text: text, ids: ids, clientID: clientID})
+	return f.Send(ctx, id, text, clientID)
+}
+
+var _ AttachmentSource = (*sourceMutationNative)(nil)
 
 // Statuses is the private source's live status answer: the source adapter's own
 // status route is what the gateway must forward, never invent.
@@ -74,7 +119,7 @@ type sourceMutationChain struct {
 
 func newSourceMutationChain(t *testing.T, id string) *sourceMutationChain {
 	t.Helper()
-	chain := &sourceMutationChain{native: &sourceMutationNative{newAdapterFixture()}, other: newAdapterFixture()}
+	chain := &sourceMutationChain{native: &sourceMutationNative{adapterFixture: newAdapterFixture()}, other: newAdapterFixture()}
 	chain.native.cwd = "fixture-workspace"
 	adapter := fixtureAdapter(id, chain.native.adapterFixture, nil)
 	adapter.Sessions = chain.native

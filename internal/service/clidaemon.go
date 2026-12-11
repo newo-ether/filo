@@ -45,8 +45,8 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 	if err != nil {
 		return nil, err
 	}
-	rows := []protocol.Session{}
-	tasks := map[string]cliSharedRecord{}
+	threads := make([]cliDaemonThread, 0, len(ids))
+	rows := make([]protocol.Session, 0, len(ids))
 	for _, id := range ids {
 		if err := protocol.ValidateScope(ctx); err != nil {
 			return nil, err
@@ -64,8 +64,38 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		if err != nil {
 			continue
 		}
-		tasks[id] = cliSharedRecord{}
+		threads = append(threads, cliDaemonThread{ID: id, Cwd: nativejson.Text(thread["cwd"]),
+			CreatedAt: cliThreadUnixTime(thread["createdAt"]), UpdatedAt: cliThreadUnixTime(thread["updatedAt"])})
 		rows = append(rows, row)
+	}
+	if f.tui != nil {
+		// A loaded thread outlives its terminal, so the catalog only keeps the
+		// threads one live interactive process can own. A failed probe keeps
+		// nothing rather than guessing.
+		processes, probeErr := f.tui(ctx)
+		if probeErr != nil || ctx.Err() != nil {
+			processes = nil
+		}
+		daemonWorkdir := ""
+		if f.home != nil {
+			if home, homeErr := f.home(ctx); homeErr == nil {
+				daemonWorkdir = filepath.Join(home, "app-server-daemon", "workdir")
+			}
+		}
+		kept := cliTUIRetainThreads(threads, processes, daemonWorkdir)
+		keptThreads := threads[:0]
+		keptRows := rows[:0]
+		for index, thread := range threads {
+			if kept[thread.ID] {
+				keptThreads = append(keptThreads, thread)
+				keptRows = append(keptRows, rows[index])
+			}
+		}
+		threads, rows = keptThreads, keptRows
+	}
+	tasks := make(map[string]cliSharedRecord, len(rows))
+	for _, row := range rows {
+		tasks[row.ID] = cliSharedRecord{}
 	}
 	if err := protocol.ValidateScope(ctx); err != nil {
 		return nil, err

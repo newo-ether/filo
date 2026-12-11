@@ -25,6 +25,7 @@ function Invoke-FiloUninstall {
     }
     Remove-FiloFirewallRules
     Update-FiloMachinePath $program -Remove
+    Restore-FiloUserCodexCliPath $Sid $State
     Write-FiloUiOk 'Services, firewall rules, Mod components and PATH cleaned up'
     Write-FiloUiRail
     Write-FiloUiStep 2 2 'Removing program and private data directories'

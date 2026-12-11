@@ -207,3 +207,72 @@ function Update-FiloMachinePath {
     $processEntries=@($env:Path.Split(';') | Where-Object { $_.Trim().Trim('"').TrimEnd('\') -ine $bin.TrimEnd('\') })
     $env:Path=(@($processEntries) + @($bin | Where-Object { -not $Remove })) -join ';'
 }
+function Get-FiloUserEnvironmentKey {
+    param([string]$Sid)
+    if ($Sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { throw 'Invalid desktop account SID' }
+    $users=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::Users,[Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $account=$users.OpenSubKey($Sid,[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+        if (-not $account) { throw 'The selected user profile is not loaded; its environment cannot be changed' }
+        try {
+            $environment=$account.OpenSubKey('Environment',[Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+            if (-not $environment) { $environment=$account.CreateSubKey('Environment') }
+            if (-not $environment) { throw 'Cannot open the user Environment registry key' }
+            return $environment
+        } finally { $account.Dispose() }
+    } finally { $users.Dispose() }
+}
+function Set-FiloUserCodexCliPath {
+    param([string]$Sid,[string]$ShimPath,[string]$StateDirectory)
+    $shim=[IO.Path]::GetFullPath($ShimPath)
+    if (-not (Test-Path -LiteralPath $shim -PathType Leaf)) { throw 'The Codex shim entrypoint is missing' }
+    if (-not (Test-FiloPathInside $shim (Get-FiloProgramRoot))) { throw 'The Codex shim must stay inside the Filo program directory' }
+    $recordPath=Join-Path $StateDirectory 'codex-cli-path.json'
+    $key=Get-FiloUserEnvironmentKey $Sid
+    $changed=$false
+    try {
+        $current=$key.GetValue('CODEX_CLI_PATH',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        # The first Filo install that claims the variable records the user's previous
+        # value once; updates and retries never overwrite that record.
+        if (-not (Test-Path -LiteralPath $recordPath)) {
+            $record=@{shim=$shim;original=$null;originalKind=$null}
+            if ($null -ne $current) {
+                $record.original=[string]$current
+                $record.originalKind=[string]$key.GetValueKind('CODEX_CLI_PATH')
+            }
+            Write-FiloJson $recordPath $record
+        }
+        if ($current -ine $shim) {
+            $key.SetValue('CODEX_CLI_PATH',$shim,[Microsoft.Win32.RegistryValueKind]::ExpandString)
+            $changed=$true
+        }
+    } finally { $key.Dispose() }
+    if ($changed) { Send-FiloEnvironmentChange }
+}
+function Restore-FiloUserCodexCliPath {
+    param([string]$Sid,[string]$StateDirectory)
+    if (-not $Sid -or $Sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { return }
+    $recordPath=Join-Path $StateDirectory 'codex-cli-path.json'
+    if (-not (Test-Path -LiteralPath $recordPath)) { return }
+    $record=Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
+    if (-not $record.PSObject.Properties['shim']) { return }
+    $key=Get-FiloUserEnvironmentKey $Sid
+    try {
+        $current=$key.GetValue('CODEX_CLI_PATH',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        # Only restore while the value still points at the recorded shim; a value the
+        # user replaced afterwards belongs to them.
+        if ($null -eq $current -or $current -ine [string]$record.shim) { return }
+        $original=[string]$record.original
+        # A recorded original that points inside Filo is a stale claim from an earlier
+        # install; removing the variable is the correct restoration.
+        if ($original -and (Test-FiloPathInside $original (Get-FiloProgramRoot))) { $original='' }
+        if (-not $original) {
+            $key.DeleteValue('CODEX_CLI_PATH')
+        } else {
+            $kind=[Microsoft.Win32.RegistryValueKind]::ExpandString
+            if ($record.PSObject.Properties['originalKind'] -and [string]$record.originalKind -eq 'String') { $kind=[Microsoft.Win32.RegistryValueKind]::String }
+            $key.SetValue('CODEX_CLI_PATH',$original,$kind)
+        }
+    } finally { $key.Dispose() }
+    Send-FiloEnvironmentChange
+}

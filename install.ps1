@@ -206,7 +206,7 @@ function Assert-FiloReleaseContents {
     }
     $actual = @(Get-ChildItem -LiteralPath $base -Recurse -File)
     if ($actual.Count -ne $seen.Count + 1) { throw 'Release contains unverified files.' }
-    foreach ($required in @('Install-Filo.ps1','scripts\install.ps1','tools\filo.exe','tools\nssm.exe','tools\FiloBackground.exe')) {
+    foreach ($required in @('Install-Filo.ps1','scripts\install.ps1','tools\filo.exe','tools\filo-codex-shim.exe','tools\nssm.exe','tools\FiloBackground.exe')) {
         if (-not $seen.ContainsKey((Join-Path $base $required))) { throw "Incomplete release: $required" }
     }
     return $manifest.revision

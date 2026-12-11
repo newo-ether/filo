@@ -24,6 +24,18 @@ function New-FiloTaskAction { param($Runtime,$State,$Role,$Workspace) Assert (Te
 function Register-FiloUserTask { param($Name,$Action,$Sid,$Options) $events.Add('register-'+$Name) }
 function Start-ScheduledTask { param($TaskName) $events.Add('start-'+$TaskName) }
 function Update-FiloMachinePath { param($ProgramRoot) Assert ($ProgramRoot -eq $program) 'PATH uses Program Files'; $events.Add('path') }
+function Set-FiloUserCodexCliPath {
+    param($Sid,$ShimPath,$StateDirectory)
+    Assert ($Sid -eq $client.Sid) 'Desktop override targets the selected account'
+    Assert ($ShimPath -eq (Join-Path $program 'bin\filo-codex-shim.exe')) 'Desktop override uses the installed fixed shim path'
+    Assert (Test-Path -LiteralPath $ShimPath -PathType Leaf) 'Desktop override points at the installed shim binary'
+    $events.Add('shim-path')
+}
+function Restore-FiloUserCodexCliPath {
+    param($Sid,$StateDirectory)
+    Assert ($Sid -eq $client.Sid) 'Desktop override restore targets the selected account'
+    $events.Add('shim-restore')
+}
 function New-NetFirewallRule {
     param($Name,$DisplayName,$Group,$Direction,$Action,$Protocol,$LocalAddress,$LocalPort,$RemoteAddress,$Program,$Profile)
     Assert ($LocalAddress -eq 'Any' -and $RemoteAddress -eq '100.64.0.0/10') 'Wildcard listening retains the tailnet firewall scope'
@@ -47,7 +59,7 @@ function New-FiloClaudeComponentPlan {
 function Install-FiloClaudeComponents { param($Plan) $events.Add('components') }
 try {
     New-Item -ItemType Directory -Path (Join-Path $bundle 'tools'),(Join-Path $bundle 'scripts'),$client.Profile -Force | Out-Null
-    foreach ($name in @('filo.exe','nssm.exe','FiloBackground.exe')) { [IO.File]::WriteAllText((Join-Path $bundle ('tools\'+$name)),'fixture v1') }
+    foreach ($name in @('filo.exe','filo-codex-shim.exe','nssm.exe','FiloBackground.exe')) { [IO.File]::WriteAllText((Join-Path $bundle ('tools\'+$name)),'fixture v1') }
     [IO.File]::WriteAllText((Join-Path $bundle 'scripts\system-service.ps1'), 'param($Action,$RuntimeDirectory,$StateDirectory,$FiloPath,$WrapperPath); if ($Action -ne ''Install'') {throw ''Wrong service action''}')
     $files=@(Get-ChildItem $bundle -Recurse -File | ForEach-Object { @{path=$_.FullName.Substring($bundle.Length+1);sha256=(Get-FileHash $_.FullName).Hash} })
     $manifest=@{revision=('a'*40);files=$files}
@@ -97,6 +109,7 @@ try {
         $launch=Get-Content (Join-Path $worker 'launch.json') -Raw | ConvertFrom-Json
         Assert ($launch.runtimeDirectory -eq $program -and $launch.sources.Count -eq 2) 'Runtime and source selection survive publication'
         Assert ($events.Contains('start-Filo-Standalone-Host') -and $events.Contains('start-Filo-User-Agent')) 'Both selected user tasks start'
+        Assert ($events.Contains('shim-path')) 'Desktop install claims the Codex CLI path for the shim'
         Assert ($events.Contains('health-standalone') -and $events.Contains('health-existing')) 'Worker and public authentication are verified'
         $token=[IO.File]::ReadAllText((Join-Path $state 'token'))
         Assert ($saved.bind -eq '0.0.0.0' -and $events.Contains('firewall-add')) 'Wildcard bind is published and firewall installed'
@@ -121,6 +134,7 @@ try {
     Invoke-FiloInstall @arguments | Out-Null
     Assert (-not $events.Contains('register-Filo-Standalone-Host')) 'CLI-only install creates no Desktop host'
     Assert ($events.Contains('health-multi-source')) 'Non-Desktop health checks use multi-source mode'
+    Assert ($events.Contains('shim-restore') -and -not $events.Contains('shim-path')) 'CLI-only install releases the Codex CLI path'
     Assert (-not (Test-Path (Join-Path $worker 'claude-mod.json'))) 'Deselection removes obsolete observer settings'
     $newRoot=Join-Path $fixture 'new-data'
     $arguments.Root=$newRoot; $arguments.State=Join-Path $newRoot 'service'
