@@ -303,6 +303,10 @@ goal with objective and status. Only a matching turn plan is shown. New turns
 replace the checklist, while the goal persists until cleared. Both are optional
 and read-only. The initial goal read uses the existing loaded Desktop owner.
 
+Codex imageGeneration and image_gen.generation extension events expose a generated
+image through the revision-bound tool image endpoint when the native item has a
+successful savedPath. Embedded result bytes and input image paths stay private.
+
 Codex assistant Markdown previews support workspace-relative PNG, JPEG,
 GIF and WebP images. Plain inline links to those images can supply a preview
 when there is no explicit image for the same destination. The selected worker

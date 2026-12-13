@@ -97,6 +97,9 @@ func textContent(value any) (string, bool) {
 // binary data or raw reasoning. Native fields determine failure and result presence.
 func toolActivity(item map[string]any) (*protocol.Activity, bool) {
 	typeName, _ := nativejson.AsText(item["type"])
+	if typeName == "extension" && nativejson.Text(item["kind"]) == "image_gen.generation" {
+		typeName = "imageGeneration"
+	}
 	var toolName string
 	var args any
 	var result any
@@ -237,6 +240,14 @@ func toolActivity(item map[string]any) (*protocol.Activity, bool) {
 	if typeName == "imageView" {
 		if path, isStr := nativejson.AsText(item["path"]); isStr {
 			activity.ImagePath = protocol.Known(path)
+		}
+	}
+	// The authenticated image reader resolves only the native output path.
+	// Never expose result bytes, input image references or a failed generation.
+	if typeName == "imageGeneration" && (state == "succeeded" || state == "" && status == "") {
+		if path, ok := nativejson.AsText(item["savedPath"]); ok && path != "" {
+			activity.ImagePath = protocol.Known(path)
+			activity.State = "succeeded"
 		}
 	}
 	return activity, true

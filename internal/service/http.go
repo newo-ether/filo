@@ -627,7 +627,7 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 }
 
 // inlineImageIndex reads the optional inline selector from the first request
-// object. An absent or null selector keeps the native imageView reference.
+// object. An absent or null selector keeps the native tool image reference.
 func inlineImageIndex(item any) (*int, error) {
 	object, ok := item.(map[string]any)
 	if !ok {

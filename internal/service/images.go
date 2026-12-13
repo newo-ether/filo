@@ -64,7 +64,7 @@ func imageLinks(markdown string, workspace bool) []string {
 }
 
 // LocalImagePath resolves the local file path a Markdown destination or a URI
-// native imageView reference may authorize. URI destinations are decoded as
+// native tool image reference may authorize. URI destinations are decoded as
 // file URLs, literal paths keep their percent characters, and any non-local,
 // UNC or malformed target refuses the read.
 //
@@ -137,7 +137,7 @@ func absoluteLocal(path string) bool {
 }
 
 // ImageIndex mirrors the request-side selector: only a safe non-negative
-// integer addresses an inline image link. Absent selects the native imageView
+// integer addresses an inline image link. Absent selects the native tool image
 // reference instead.
 func ImageIndex(raw any) (*int, bool) {
 	value, isNumber := raw.(float64)
@@ -152,7 +152,7 @@ func isSafeInteger(value float64) bool {
 	return value == float64(int(value)) && value >= -9007199254740991 && value <= 9007199254740991
 }
 
-// ServeConversationImage authorizes bytes only through a native imageView
+// ServeConversationImage authorizes bytes only through a native tool image
 // reference or a parsed image destination on the exact message, then streams a
 // bounded, sniffed image. Every refusal uses the same unavailable error so a
 // missing or oversized file cannot make the task itself unenterable.

@@ -27,7 +27,7 @@ func MessageNode(message protocol.Message, serialized []byte) protocol.MessageNo
 		node.ImageCount = protocol.Known(len(message.ImageLinks))
 	}
 	if message.Activity != nil {
-		// Present activities always report hasImage. Only native imageView
+		// Present activities always report hasImage. Only native tool image
 		// references count; the private path never leaves this projection.
 		activity := &protocol.ActivityNode{
 			Type:       message.Activity.Type,
