@@ -2,6 +2,9 @@ package service
 
 import (
 	"bytes"
+	"encoding/json"
+	"github.com/newo-ether/filo/internal/protocol"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -30,4 +33,35 @@ func TestUserImageFromTypedNativeItem(t *testing.T) {
 	index = 1
 	_, err = serveImage(t, msg, &index)
 	assertUnavailable(t, err)
+}
+
+func TestEncryptedDesktopImageUsesPrivateWorker(t *testing.T) {
+	chain := newSourceMutationChain(t, codexCLISource)
+	file := writeFile(t, "mobile.png", pngBytes(t))
+	msg := &chain.other.page.Messages[0]
+	msg.Role = "user"
+	msg.AttachmentNames = []string{"mobile.png"}
+	msg.ImageLinks = []string{"attachment:0:opaque"}
+	msg.UserImagePaths = []string{file}
+	proxy := newUserSource(chain.source.worker, codexDesktopSource, nil)
+	adapter := Adapter{ID: codexDesktopSource, Family: "codex", Origin: "desktop", Scope: proxy.scope,
+		Sessions: &desktopUserSource{proxy}, Capabilities: fixtureCaps(), CapabilitySource: proxy.capabilities}
+	_, base, client := encryptedAdapterServer(t, []Adapter{adapter}, nil)
+	path := base + "/v1/adapters/" + codexDesktopSource + "/sessions/" + payloadSession
+	status, body := adapterRequest(t, client, "GET", path+"?includeMetadata=true", nil, nil)
+	var page protocol.ConversationPage
+	if status != 200 || json.Unmarshal(body, &page) != nil || len(page.Nodes) == 0 || bytes.Contains(body, Marshal(file)) {
+		t.Fatalf("metadata failed %d", status)
+	}
+	var node protocol.MessageNode
+	for _, n := range page.Nodes {
+		if n.ID == msg.ID {
+			node = n
+		}
+	}
+	request := Marshal([]any{map[string]any{"id": node.ID, "revision": node.Revision, "imageIndex": 0}})
+	status, body = adapterRequest(t, client, "GET", path+"/image?messages="+url.QueryEscape(string(request)), nil, nil)
+	if status != 200 || !bytes.Equal(body, pngBytes(t)) {
+		t.Fatalf("expected exact image, got status %d, %d bytes", status, len(body))
+	}
 }

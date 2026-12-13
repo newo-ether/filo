@@ -8,6 +8,12 @@ import (
 	"strconv"
 )
 
+type userImageSource interface {
+	serveUserImage(http.ResponseWriter, context.Context, string, PayloadRequest, int, func(context.Context) error) error
+}
+
+var _ userImageSource = (*desktopUserSource)(nil)
+
 // A native user attachment is read by the selected user's worker, never by
 // SYSTEM. Only forward the message identity already validated by the gateway.
 // Neither the caller nor the serialized page supplies a filesystem path.
