@@ -175,8 +175,9 @@ function Install-FiloRuntime {
     param([string]$Bundle, $Manifest, [string]$Root, [string]$Sid)
     $target = Get-FiloProgramRoot
     $safe = Assert-FiloPrivatePath $target (Split-Path -Parent $target)
-    # Restart sources and all owned processes have stopped before this point.
-    if (Test-Path -LiteralPath $safe) { Remove-Item -LiteralPath $safe -Recurse -Force }
+    # Update only manifest entries. Desktop owns its stdio proxy for the
+    # lifetime of the native connection, including during gateway upgrades.
+    $shim = Join-Path $safe 'bin\filo-codex-shim.exe'
     New-Item -ItemType Directory -Path $safe -Force | Out-Null
     foreach ($file in $Manifest.files) {
         $relative = if ($file.path.StartsWith('tools\',[StringComparison]::OrdinalIgnoreCase)) {
@@ -184,11 +185,19 @@ function Install-FiloRuntime {
         } else { $file.path }
         $destination = Assert-FiloPrivatePath (Join-Path $target $relative) $target
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $Bundle $file.path) -Destination $destination
+        if ($destination -ieq $shim -and (Test-Path -LiteralPath $shim -PathType Leaf)) {
+            if ((Get-FileHash -LiteralPath $shim).Hash -ine $file.sha256) {
+                $prefix = Join-Path (Split-Path -Parent $shim) ('filo-codex-shim.' + [guid]::NewGuid().ToString('N'))
+                [IO.File]::Copy((Join-Path $Bundle $file.path), "$prefix.new")
+                [IO.File]::Replace("$prefix.new", $shim, "$prefix.old")
+            }
+        } else {
+            Copy-Item -LiteralPath (Join-Path $Bundle $file.path) -Destination $destination -Force
+        }
         if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ine $file.sha256) {
             throw "Installed file checksum mismatch: $relative"
         }
     }
-    Copy-Item -LiteralPath (Join-Path $Bundle 'manifest.json') -Destination $target
+    Copy-Item -LiteralPath (Join-Path $Bundle 'manifest.json') -Destination $target -Force
     return $target
 }

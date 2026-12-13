@@ -36,7 +36,7 @@ function Invoke-FiloInstall {
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
     Write-FiloUiStep 1 4 'Stopping Filo services, tasks and supervisors'
-    Stop-FiloInstalledResources $Root $program $profiles
+    Stop-FiloInstalledResources $Root $program $profiles -Upgrade
     Remove-FiloFirewallRules
     Write-FiloUiOk 'Previous services and tasks stopped'
     Write-FiloUiRail
@@ -161,7 +161,7 @@ function Invoke-FiloInstall {
         Write-FiloUiErr $failure.Exception.Message
         # An in-place replacement cannot roll back to a hash directory. Leave one
         # stopped installation and a precise nonzero error, never mixed versions.
-        try { Stop-FiloInstalledResources $Root $program $profiles }
+        try { Stop-FiloInstalledResources $Root $program $profiles -Upgrade }
         catch {
             Write-FiloUiCard -Title 'Installation Failed' -Tone err -Rows @(
                 [pscustomobject]@{ Label='Error';   Value=$failure.Exception.Message }

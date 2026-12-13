@@ -80,6 +80,21 @@ try {
         Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Upgrade rollback restores exact owned bytes'
     }
     $module = Join-Path $root 'hooks\register.js'
+    $legacy = [IO.File]::ReadAllText($plan.Receipt) | ConvertFrom-Json
+    $legacy.files = @($legacy.files | Select-Object -First 6)
+    $legacy.files[2].sha256 = '0' * 64
+    foreach ($path in @($plan.Receipt, $plan.Marker)) {
+        [IO.File]::WriteAllBytes($path, (ConvertTo-FiloClaudeComponentBytes $legacy))
+    }
+    $migration = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code')
+    Install-FiloClaudeComponents $migration
+    Assert (([IO.File]::ReadAllText($plan.Receipt) | ConvertFrom-Json).files.Count -eq 7) 'Reconcile exact staged module pair'
+    Restore-FiloClaudeComponents $migration
+    Rejects { Remove-FiloClaudeComponents $worker $owner }
+    $tools = Join-Path $root 'hooks\desktop-tools.mjs'
+    [IO.File]::WriteAllText($tools, 'unrelated file')
+    Rejects { New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code') }
+    foreach ($path in $before.Keys) { [IO.File]::WriteAllBytes($path, $before[$path]) }
     [IO.File]::WriteAllText($module, 'user modified the module')
     Rejects { New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code') }
     Rejects { Remove-FiloClaudeComponents $worker $owner }

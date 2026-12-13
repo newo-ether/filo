@@ -96,7 +96,9 @@ function Stop-FiloProcessIdentity {
     Stop-Process -Id $current.ProcessId -Force -ErrorAction Stop
 }
 function Stop-FiloInstalledResources {
-    param([string]$Root,[string]$ProgramRoot,[string[]]$Profiles)
+    param([string]$Root,[string]$ProgramRoot,[string[]]$Profiles,[switch]$Upgrade)
+    # Desktop keeps its stdio proxy alive across gateway upgrades.
+    $liveShim = if ($Upgrade) { Join-Path $ProgramRoot 'bin\filo-codex-shim.exe' } else { '' }
     $directories=@($ProgramRoot,$Root) + @(Get-FiloLegacyDirectories $Root $Profiles)
     # Stop restart sources first. Names are exact Filo-owned registrations.
     foreach ($name in @('Filo-Standalone-Host','Filo-User-Agent')) {
@@ -130,11 +132,11 @@ function Stop-FiloInstalledResources {
         })
         foreach ($process in @($launchers) + @($supervisors)) { Stop-FiloProcessIdentity $process }
         $children=@($processes | Where-Object {
-            (Test-FiloOwnedProcess $_ $directories) -and $_.Name -ine 'FiloBackground.exe'
+            $_.ExecutablePath -ine $liveShim -and (Test-FiloOwnedProcess $_ $directories) -and $_.Name -ine 'FiloBackground.exe'
         })
         foreach ($process in $children) { Stop-FiloProcessIdentity $process }
         $remaining=@(Get-CimInstance Win32_Process | Where-Object {
-            (Test-FiloOwnedProcess $_ $directories) -or (Test-FiloSupervisorProcess $_ $directories)
+            ($_.ExecutablePath -ine $liveShim -and (Test-FiloOwnedProcess $_ $directories)) -or (Test-FiloSupervisorProcess $_ $directories)
         })
         if (-not $remaining.Count) { return }
         Start-Sleep -Milliseconds 150

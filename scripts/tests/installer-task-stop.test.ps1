@@ -42,6 +42,10 @@ Assert ($events.IndexOf('task-remove-Filo-User-Agent') -lt $events.IndexOf('proc
 $before=$events.Count
 Stop-FiloInstalledResources $root $program $profiles
 Assert ($events.Count -eq $before) 'Repeated cleanup is idempotent'
+$shim=Process 710 'C:\Program Files\Filo\bin\filo-codex-shim.exe' 'app-server'
+$script:processes=@($shim)
+Stop-FiloInstalledResources $root $program $profiles -Upgrade
+Assert ($events.Count -eq $before) 'Upgrade preserves the running Desktop proxy'
 $reused=Process 702 $child.ExecutablePath 'standalone'; $reused.CreationDate='reused'; $script:processes=@($reused)
 $rejected=$false
 try { Stop-FiloProcessIdentity $child } catch { $rejected=$_.Exception.Message -match 'identity changed' }

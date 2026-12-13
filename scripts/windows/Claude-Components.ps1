@@ -88,14 +88,30 @@ function New-FiloClaudeComponentPlan {
             $record.profile -ine $profilePath -or -not $workerMatches -or $record.pluginRoot -ine $root -or
             -not (Test-FiloClaudeComponentBytes $recordBytes $markerBytes) -or
             @($record.files).Count -ne $recordFiles.Count) { throw 'Claude component ownership receipt does not match; existing files were preserved' }
+        # A six-file installation can already have the exact new registration pair.
+        # Only reconcile on upgrade, after both ownership receipts have matched.
+        $stagedPair = $false
+        if ($selected.Count -and $recordFiles.Count -eq 6) {
+            $moduleRoot = Join-Path (Assert-FiloClaudeComponentPath $Bundle) 'internal\claude\mod\hooks'
+            $stagedPair = $true
+            foreach ($name in @('register.js', 'desktop-tools.mjs')) {
+                $installed = $snapshots[(Join-Path $root "hooks\$name")]
+                $incoming = Read-FiloClaudeComponentBytes (Join-Path $moduleRoot $name)
+                if ($null -eq $installed -or -not (Test-FiloClaudeComponentBytes $installed $incoming)) {
+                    $stagedPair = $false
+                }
+            }
+        }
         for ($i = 0; $i -lt $recordFiles.Count; $i++) {
             $bytes = $snapshots[(Join-Path $root $recordFiles[$i])]
             if ($record.files[$i].path -cne $recordFiles[$i] -or $null -eq $bytes -or
-                $record.files[$i].sha256 -cne (Get-FiloClaudeComponentHash $bytes)) {
+                ($record.files[$i].sha256 -cne (Get-FiloClaudeComponentHash $bytes) -and
+                    -not ($stagedPair -and $recordFiles[$i] -ceq 'hooks\register.js'))) {
                 throw 'A managed Claude component was changed; existing files were preserved'
             }
         }
         foreach ($unmanaged in @(@('hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\desktop-tools.mjs') | Where-Object { $_ -notin $recordFiles })) {
+            if ($stagedPair -and $unmanaged -ceq 'hooks\desktop-tools.mjs') { continue }
             if ($null -ne $snapshots[(Join-Path $root $unmanaged)]) {
                 throw 'An unmanaged Claude module already exists; existing files were preserved'
             }
