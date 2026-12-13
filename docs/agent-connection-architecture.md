@@ -445,8 +445,20 @@ identity grants no control or attachment capability on another access path.
 
 Native records are read-only. Desktop rename, archive and unarchive use native
 APIs; archive terminates the session engine but preserves its transcript history.
-Images are authorized by native message identity and revision,
-not an arbitrary client-supplied filesystem path.
+The runtime snapshot carries independent optional fields. A plan belongs to a turn
+and a goal belongs to a thread. Never derive a checklist from an objective or prose.
+The native question ID and active turn identify a pending answer. Historical reply
+records are display data and cannot reopen a question.
+
+Codex image output crosses three boundaries:
+
+1. The native adapter recognizes `imageGeneration` and the `image_gen.generation`
+   extension. It retains a successful saved output as the tool image reference.
+2. History nodes advertise image availability and a revision. The projection omits
+   embedded generation bytes and input image references.
+3. A client requests the image by session, native message ID and revision. The
+   authenticated reader resolves the native reference. Markdown previews also
+   supply an image index. A client cannot select an arbitrary filesystem path.
 
 The integration contracts are [Codex connection](codex-connection-contract.md),
 [auxiliary execution](windows-auxiliary.md) and

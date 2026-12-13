@@ -29,8 +29,13 @@ one Windows account. Their Filo components install automatically.
 | New tasks | Create on the first explicit Send, using the unmodified runtime supplied by Desktop when IPC cannot provide creation. Immediate Desktop sidebar visibility is not guaranteed. |
 | Task management | Rename and archive through native APIs. Archive preserves the original records. |
 | Model settings | Read supported models, thinking levels and service tiers; apply them to subsequent turns. |
-| Images and files | Read authorized inline/tool images and upload photos or files to the target computer as unchanged bytes. |
+| Progress and questions | Follow a thread goal and the current turn's plan independently. Answer pending questions while the original owner admits replies. |
+| Images and files | Preview inline images and saved Codex generations. Upload photos or files as unchanged bytes. |
 | Usage | Show native usage information when the connected account provides it. |
+
+If only Goal appears, the current turn may have no structured plan. A list written
+in a chat message stays in the transcript. For generated image previews, use Filo
+0.5.1 or later with Agora 2.3.6 or later and keep the original output on the host.
 
 The adapter checks application identity, account ownership and actual protocol
 capabilities. It does not pin a Codex version or take over another writer.
