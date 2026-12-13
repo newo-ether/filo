@@ -43,9 +43,13 @@ $before=$events.Count
 Stop-FiloInstalledResources $root $program $profiles
 Assert ($events.Count -eq $before) 'Repeated cleanup is idempotent'
 $shim=Process 710 'C:\Program Files\Filo\bin\filo-codex-shim.exe' 'app-server'
-$script:processes=@($shim)
+$runner=Process 711 'C:\Program Files\Filo\bin\filo.exe' '"C:\Program Files\Filo\bin\filo.exe" executor-runner "some directory"'
+$claude=Process 712 $runner.ExecutablePath 'filo.exe claude-executor-runner directory'
+$gateway=Process 713 $runner.ExecutablePath 'filo.exe standalone executor-runner'
+Assert (-not (Test-FiloNativeOwner $gateway $program)) 'Only the actual command selects the runner'
+$script:processes=@($shim,$runner,$claude)
 Stop-FiloInstalledResources $root $program $profiles -Upgrade
-Assert ($events.Count -eq $before) 'Upgrade preserves the running Desktop proxy'
+Assert ($events.Count -eq $before) 'Upgrade preserves the Desktop proxy and both native executors'
 $reused=Process 702 $child.ExecutablePath 'standalone'; $reused.CreationDate='reused'; $script:processes=@($reused)
 $rejected=$false
 try { Stop-FiloProcessIdentity $child } catch { $rejected=$_.Exception.Message -match 'identity changed' }

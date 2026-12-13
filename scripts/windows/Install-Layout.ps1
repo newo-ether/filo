@@ -95,10 +95,17 @@ function Stop-FiloProcessIdentity {
     }
     Stop-Process -Id $current.ProcessId -Force -ErrorAction Stop
 }
+# The gateway can be replaced while a native turn is still in progress.
+# Its dedicated runner owns the transport until the native process exits.
+function Test-FiloNativeOwner {
+    param($Process,[string]$ProgramRoot)
+    if ($Process.ExecutablePath -ieq (Join-Path $ProgramRoot 'bin\filo-codex-shim.exe')) { return $true }
+    if ($Process.ExecutablePath -ine (Join-Path $ProgramRoot 'bin\filo.exe')) { return $false }
+    $arguments = @(Get-FiloProcessArguments $Process.CommandLine)
+    return $arguments.Count -ge 3 -and $arguments[1] -in @('executor-runner','claude-executor-runner')
+}
 function Stop-FiloInstalledResources {
     param([string]$Root,[string]$ProgramRoot,[string[]]$Profiles,[switch]$Upgrade)
-    # Desktop keeps its stdio proxy alive across gateway upgrades.
-    $liveShim = if ($Upgrade) { Join-Path $ProgramRoot 'bin\filo-codex-shim.exe' } else { '' }
     $directories=@($ProgramRoot,$Root) + @(Get-FiloLegacyDirectories $Root $Profiles)
     # Stop restart sources first. Names are exact Filo-owned registrations.
     foreach ($name in @('Filo-Standalone-Host','Filo-User-Agent')) {
@@ -132,11 +139,15 @@ function Stop-FiloInstalledResources {
         })
         foreach ($process in @($launchers) + @($supervisors)) { Stop-FiloProcessIdentity $process }
         $children=@($processes | Where-Object {
-            $_.ExecutablePath -ine $liveShim -and (Test-FiloOwnedProcess $_ $directories) -and $_.Name -ine 'FiloBackground.exe'
+            $_.Name -ine 'FiloBackground.exe' -and
+                (Test-FiloOwnedProcess $_ $directories) -and
+                -not ($Upgrade -and (Test-FiloNativeOwner $_ $ProgramRoot))
         })
         foreach ($process in $children) { Stop-FiloProcessIdentity $process }
         $remaining=@(Get-CimInstance Win32_Process | Where-Object {
-            ($_.ExecutablePath -ine $liveShim -and (Test-FiloOwnedProcess $_ $directories)) -or (Test-FiloSupervisorProcess $_ $directories)
+            (Test-FiloSupervisorProcess $_ $directories) -or
+                ((Test-FiloOwnedProcess $_ $directories) -and
+                    -not ($Upgrade -and (Test-FiloNativeOwner $_ $ProgramRoot)))
         })
         if (-not $remaining.Count) { return }
         Start-Sleep -Milliseconds 150

@@ -177,7 +177,7 @@ function Install-FiloRuntime {
     $safe = Assert-FiloPrivatePath $target (Split-Path -Parent $target)
     # Update only manifest entries. Desktop owns its stdio proxy for the
     # lifetime of the native connection, including during gateway upgrades.
-    $shim = Join-Path $safe 'bin\filo-codex-shim.exe'
+    $nativeOwners = @('bin\filo-codex-shim.exe','bin\filo.exe')
     New-Item -ItemType Directory -Path $safe -Force | Out-Null
     foreach ($file in $Manifest.files) {
         $relative = if ($file.path.StartsWith('tools\',[StringComparison]::OrdinalIgnoreCase)) {
@@ -185,11 +185,11 @@ function Install-FiloRuntime {
         } else { $file.path }
         $destination = Assert-FiloPrivatePath (Join-Path $target $relative) $target
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-        if ($destination -ieq $shim -and (Test-Path -LiteralPath $shim -PathType Leaf)) {
-            if ((Get-FileHash -LiteralPath $shim).Hash -ine $file.sha256) {
-                $prefix = Join-Path (Split-Path -Parent $shim) ('filo-codex-shim.' + [guid]::NewGuid().ToString('N'))
+        if ($relative -in $nativeOwners -and (Test-Path -LiteralPath $destination -PathType Leaf)) {
+            if ((Get-FileHash -LiteralPath $destination).Hash -ine $file.sha256) {
+                $prefix = $destination + '.' + [guid]::NewGuid().ToString('N')
                 [IO.File]::Copy((Join-Path $Bundle $file.path), "$prefix.new")
-                [IO.File]::Replace("$prefix.new", $shim, "$prefix.old")
+                [IO.File]::Replace("$prefix.new", $destination, "$prefix.old")
             }
         } else {
             Copy-Item -LiteralPath (Join-Path $Bundle $file.path) -Destination $destination -Force

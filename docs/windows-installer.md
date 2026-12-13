@@ -47,6 +47,10 @@ is rejected. Use complete IDs when the same source is detected in several accoun
 `claude-desktop:<SID>`. The older `codex:<SID>` and `codex` aliases still select
 Codex Desktop only.
 
+Fixed-layout upgrades leave the Desktop proxy and dedicated Codex and Claude
+executor runners alive. New launches use the replacement binaries while an
+existing native turn keeps its process and connection.
+
 Run the same command to upgrade. When `-Clients` is omitted, a fixed-layout
 installation retains its configured sources and account even when a native client
 is temporarily unavailable. Pass an explicit `-Clients` list to change sources.
