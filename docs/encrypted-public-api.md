@@ -109,6 +109,14 @@ requested title. Native title consent remains in Claude. The new public Go route
 has separate worker/encrypted-gateway tests and awaits installation of its new
 candidate. See [the capability evidence](claude-desktop-native-capabilities.md).
 
+Codex Desktop catalog rows can report `active` or `idle` before a native
+connection is attached. A loaded thread wins. Otherwise the newest indexed
+turn supplies the hint, with an open turn accepted only within ten minutes of
+its start or latest matching item. Missing or stale evidence stays unknown.
+An active hint suppresses optimistic idle controls. Only a live binding can
+authorize live operations. User history can include `attachmentNames` for
+display without exposing a local path or granting access to file contents.
+
 Existing-session mutations carry `accessBinding` in the encrypted JSON body. The
 server removes it before parsing settings and validates the exact native scope and
 operation-specific binding again at dispatch. Execution bindings also include the

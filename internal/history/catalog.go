@@ -81,5 +81,9 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 		page.Sessions = append(page.Sessions, session)
 		lastAt = at
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	populateCatalogStatus(ctx, home, page.Sessions)
+	return page, ctx.Err()
 }

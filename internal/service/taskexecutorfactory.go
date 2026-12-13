@@ -406,7 +406,13 @@ func (f *TaskExecutorFactory) existingFor(ctx context.Context, taskID string, ma
 	if state.TaskID == nil || *state.TaskID != taskID {
 		return "", false, errors.New("Executor task identity does not match")
 	}
-	if state.Phase == "retired" || state.Phase == "exited" || executorWriterEnded(state) && sessions.IdleRecoveryAllowed(ctx, taskID) {
+	// Browsing a proven dead owner falls through to durable history. Only an
+	// admitted idle recovery may replace that writer, never a catalog read.
+	ended := executorWriterEnded(state)
+	if !mayLaunch && ended {
+		return "", false, nil
+	}
+	if state.Phase == "retired" || state.Phase == "exited" || ended && sessions.IdleRecoveryAllowed(ctx, taskID) {
 		if !mayAllocate {
 			return "", false, nil
 		}

@@ -29,6 +29,7 @@ func TestTaskExecutorFactoryDeadWriterNeedsExactIdleRecovery(t *testing.T) {
 			entry := f.runningExecutor(0)
 			f.mutate(entry, func(state *ExecutorState) {
 				state.Phase = phase
+				state.KeeperPid = missingPID
 				state.NativePid = new(int(missingPID))
 				state.GuardianPid = new(int(missingPID))
 				state.URL = factoryTextPointer("ws://127.0.0.1:1")
