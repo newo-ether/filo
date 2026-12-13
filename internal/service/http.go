@@ -614,7 +614,7 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 	if err != nil {
 		return err
 	}
-	if index != nil && page.Messages[0].Role == "user" && s.scoped != nil {
+	if index != nil && s.scoped != nil {
 		if source, ok := s.scoped.Sessions.(userImageSource); ok {
 			native, err := s.scoped.nativeID(id)
 			if err != nil {

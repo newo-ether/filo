@@ -14,7 +14,7 @@ type userImageSource interface {
 
 var _ userImageSource = (*desktopUserSource)(nil)
 
-// A native user attachment is read by the selected user's worker, never by
+// An indexed user or assistant image is read by the selected user's worker, never by
 // SYSTEM. Only forward the message identity already validated by the gateway.
 // Neither the caller nor the serialized page supplies a filesystem path.
 func (source *userSource) serveUserImage(w http.ResponseWriter, ctx context.Context, id string, ref PayloadRequest, index int, check func(context.Context) error) error {

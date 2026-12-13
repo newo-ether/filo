@@ -302,3 +302,10 @@ A runtime can include a structured plan of content/status rows and a thread
 goal with objective and status. Only a matching turn plan is shown. New turns
 replace the checklist, while the goal persists until cleared. Both are optional
 and read-only. The initial goal read uses the existing loaded Desktop owner.
+
+Codex assistant Markdown previews support workspace-relative PNG, JPEG,
+GIF and WebP images. Plain inline links to those images can supply a preview
+when there is no explicit image for the same destination. The selected worker
+resolves the reference within the thread's catalog working directory using
+a confined open. The gateway sends only the message identity, revision and
+image index to the worker. The working directory stays out of message payloads.

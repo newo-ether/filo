@@ -163,7 +163,11 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 	}
 	start := end
 	for start > 0 && len(messages) < maxMessages {
-		message := presentationMessage(page.Messages[start-1])
+		sourceMessage := page.Messages[start-1]
+		if page.ImageRoot != "" {
+			sourceMessage.ImageRoot = workspaceRoot(page.ImageRoot)
+		}
+		message := presentationMessage(sourceMessage)
 		messageBytes := Size(message) + 1
 		var node *protocol.MessageNode
 		if options.IncludeMetadata {
@@ -420,7 +424,14 @@ func isWTF8Unit(value string, position int) bool {
 // bounds tool payload previews. Stored history is never modified.
 func presentationMessage(message protocol.Message) protocol.Message {
 	if message.Role == "assistant" && message.Activity == nil && !(message.Error.Known && message.Error.Value) {
-		if links := NativeImageLinks(string(message.Text)); len(links) > 0 {
+		// The gateway receives a worker-projected message without its private root.
+		if len(message.ImageLinks) != 0 {
+			return message
+		}
+		if absoluteLocal(message.ImageRoot) {
+			message.Text = protocol.Text(previewWorkspaceLinks(string(message.Text)))
+		}
+		if links := imageLinks(string(message.Text), absoluteLocal(message.ImageRoot)); len(links) > 0 {
 			message.ImageLinks = links
 			return message
 		}

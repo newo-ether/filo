@@ -34,6 +34,10 @@ func unavailableImage() error {
 // image syntax in document order. Code samples, ordinary links, relative paths
 // and external or UNC origins grant no file access.
 func NativeImageLinks(markdown string) []string {
+	return imageLinks(markdown, false)
+}
+
+func imageLinks(markdown string, workspace bool) []string {
 	document := markdownParser.Parser().Parse(text.NewReader([]byte(markdown)))
 	links := make([]string, 0, 1)
 	seen := make(map[string]bool)
@@ -48,7 +52,8 @@ func NativeImageLinks(markdown string) []string {
 		// Normalize the parser destination exactly as rendered CommonMark links.
 		// The mobile image map uses this encoded key, not the decoded disk path.
 		link := string(util.URLEscape(image.Destination, true))
-		if _, local := LocalImagePath(link); !local || seen[link] {
+		_, relative := workspaceImagePath(link)
+		if _, local := LocalImagePath(link); (!local && !(workspace && relative)) || seen[link] {
 			return ast.WalkContinue, nil
 		}
 		seen[link] = true
@@ -177,6 +182,16 @@ func ServeConversationImage(response http.ResponseWriter, message protocol.Messa
 			reference = message.ImageLinks[*imageIndex]
 		}
 	}
+	if relative, ok := workspaceImagePath(reference); ok && !literal && imageIndex != nil {
+		if !absoluteLocal(message.ImageRoot) {
+			return unavailableImage()
+		}
+		file, err := os.OpenInRoot(message.ImageRoot, relative)
+		if err != nil {
+			return unavailableImage()
+		}
+		return serveOpenedImage(response, file)
+	}
 	path := reference
 	if !literal {
 		local, ok := LocalImagePath(reference)
@@ -192,6 +207,10 @@ func ServeConversationImage(response http.ResponseWriter, message protocol.Messa
 	if err != nil {
 		return unavailableImage()
 	}
+	return serveOpenedImage(response, file)
+}
+
+func serveOpenedImage(response http.ResponseWriter, file *os.File) error {
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > MaxImageBytes {

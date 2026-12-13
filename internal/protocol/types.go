@@ -56,6 +56,7 @@ type Activity struct {
 }
 
 type Message struct {
+	ImageRoot string `json:"-"`
 	MessageIdentity
 	Text Text `json:"text"`
 	// Native paths remain in the ordinary-user process. The gateway receives
@@ -141,6 +142,7 @@ type InputReceipt struct {
 }
 
 type ConversationPage struct {
+	ImageRoot     string           `json:"-"`
 	Access        *SessionAccess   `json:"access,omitempty"`
 	PageCursor    Optional[string] `json:"pageCursor,omitzero"`
 	Nodes         []MessageNode    `json:"nodes,omitempty"`

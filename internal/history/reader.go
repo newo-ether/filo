@@ -27,7 +27,7 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 	}
 	var threadID, path, title string
 	var model, effort *string
-	err = catalog.QueryRowContext(ctx, "SELECT id,rollout_path,model,reasoning_effort,COALESCE(NULLIF(name,''),title,'') FROM threads WHERE id=?", id).Scan(&threadID, &path, &model, &effort, &title)
+	err = catalog.QueryRowContext(ctx, "SELECT id,rollout_path,model,reasoning_effort,COALESCE(cwd,''),COALESCE(NULLIF(name,''),title,'') FROM threads WHERE id=?", id).Scan(&threadID, &path, &model, &effort, &result.ImageRoot, &title)
 	catalog.Close()
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, &NativeTaskNotIndexed{TaskID: id}
@@ -39,7 +39,9 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 		if history.native == nil {
 			return result, errors.New("Native history reader is unavailable")
 		}
-		return history.native(ctx, home, id, cursor, activity, excludedTurns)
+		native, err := history.native(ctx, home, id, cursor, activity, excludedTurns)
+		native.ImageRoot = result.ImageRoot
+		return native, err
 	}
 	if cursor == "" || strings.HasSuffix(path, ".jsonl.zst") {
 		file, openErr := os.Open(path)
@@ -53,7 +55,9 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 			if history.native == nil {
 				return result, errors.New("Native history reader is unavailable")
 			}
-			return history.native(ctx, home, id, cursor, activity, excludedTurns)
+			native, err := history.native(ctx, home, id, cursor, activity, excludedTurns)
+			native.ImageRoot = result.ImageRoot
+			return native, err
 		}
 		if openErr != nil {
 			return result, openErr
