@@ -97,10 +97,11 @@ type TaskExecutor struct {
 	idle              time.Duration
 	completed         time.Duration
 
-	mu    sync.Mutex
-	id    string
-	turn  *executorTurn
-	timer *time.Timer
+	mu        sync.Mutex
+	id        string
+	turn      *executorTurn
+	questions questionInbox
+	timer     *time.Timer
 
 	hasUser      bool
 	materialized bool
@@ -335,12 +336,18 @@ func (e *TaskExecutor) request(method string, params any) (any, error) {
 	}
 	fields, _ := nativejson.Fields(params)
 	threadID := executorText(fields["threadId"])
+	if method == "filo/task/answer" {
+		return e.answerQuestion(fields)
+	}
 	if method == "filo/task/state" {
 		e.mu.Lock()
 		owned := e.id
 		turn := e.turn
 		nativeClosed := e.nativeClosed
 		state := map[string]any{"hasUser": e.hasUser, "materialized": e.materialized}
+		if !nativeClosed && turn != nil && turn.status == "inProgress" && len(e.questions) > 0 && e.questions[0].prompt.TurnID == turn.id {
+			state["question"] = e.questions[0].prompt
+		}
 		e.mu.Unlock()
 		if owned == "" || threadID != owned {
 			return nil, rejectExecutor("Task is outside this executor")
@@ -452,6 +459,13 @@ func (e *TaskExecutor) handleRequest(packet map[string]any) {
 	if !hasID {
 		return
 	}
+	if packet["method"] == NativeQuestionMethod {
+		switch id.(type) {
+		case float64, string, json.Number:
+			e.receiveQuestion(id, packet["params"])
+		}
+		return
+	}
 	_ = e.rpc.RejectRequest(id, "Remote approval/input is unavailable")
 }
 
@@ -499,7 +513,11 @@ func (e *TaskExecutor) handleNotification(packet map[string]any) {
 		e.active = false
 		e.settled = true
 	}
+	changed := e.questions.settle(method, params)
 	e.mu.Unlock()
+	if changed {
+		e.questionChanged(id)
+	}
 	for _, socket := range e.socketList() {
 		e.write(socket, packet)
 	}

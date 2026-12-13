@@ -58,6 +58,9 @@ func (s *privateTaskSource) admitIdle(ctx context.Context, id string, access *pr
 	if s.shim == nil || !s.shim() {
 		return
 	}
+	if factory, ok := s.TaskSessions.factory.(*desktopConnections); ok && factory.idleBlocked(ctx, id) {
+		return
+	}
 	page, err := s.TaskSessions.history.Read(ctx, id, "", false, nil)
 	if err != nil || !sessions.RecoverableRuntime(page.Runtime) {
 		return

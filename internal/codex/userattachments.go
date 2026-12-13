@@ -1,15 +1,24 @@
 package codex
 
 import (
+	"crypto/sha256"
 	"encoding/json"
-	"github.com/newo-ether/filo/internal/nativejson"
+	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
+
+	"github.com/newo-ether/filo/internal/nativejson"
 )
 
-// User attachment history is display-only. Never open a path supplied by a native turn.
+// Text attachment references give display names only. Only typed native image
+// items can produce a private image reference for the selected user worker.
 func userAttachmentNames(content any, text string) []string {
-	var names []string
+	names, _, _ := userAttachments(content, text)
+	return names
+}
+
+func userAttachments(content any, text string) (names, links, paths []string) {
 	add := func(name string) {
 		name = path.Base(strings.ReplaceAll(name, "\\", "/"))
 		if name != "." && name != ".." && name != "/" && len(name) <= 512 && len(names) < 64 {
@@ -34,10 +43,16 @@ func userAttachmentNames(content any, text string) []string {
 		}
 		switch nativejson.Text(p["type"]) {
 		case "localImage", "local_image":
-			add(nativejson.Text(p["path"]))
+			file := nativejson.Text(p["path"])
+			slot := len(names)
+			add(file)
+			if len(names) > slot && filepath.IsAbs(file) && !strings.HasPrefix(file, `\`) && !strings.HasPrefix(file, "//") {
+				links = append(links, fmt.Sprintf("attachment:%d:%x", slot, sha256.Sum256([]byte(file))))
+				paths = append(paths, file)
+			}
 		case "image", "input_image":
 			add("image")
 		}
 	}
-	return names
+	return names, links, paths
 }

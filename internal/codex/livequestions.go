@@ -1,0 +1,59 @@
+package codex
+
+import "github.com/newo-ether/filo/internal/nativejson"
+
+// The Desktop connection receives requests directly from the loaded owner.
+// Approval requests and secrets remain on Desktop.
+func (s *NativeLiveState) ReceiveQuestion(packet map[string]any) bool {
+	if packet["method"] != NativeQuestionMethod {
+		return false
+	}
+	params, _ := nativejson.Fields(packet["params"])
+	if nativejson.Text(params["threadId"]) != s.ID {
+		return false
+	}
+	prompt := readQuestion(params)
+	if prompt == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turn != nil && (nativejson.Text(s.turn["id"]) != prompt.TurnID || nativejson.Text(s.turn["status"]) != "inProgress") {
+		return false
+	}
+	return s.questions.add(packet["id"], prompt)
+}
+
+func (s *NativeLiveState) WithQuestion(id string) (any, error) {
+	value, err := s.State(id)
+	if err != nil {
+		return nil, err
+	}
+	state, _ := nativejson.Fields(value)
+	turn, _ := nativejson.Fields(state["turn"])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.questions) > 0 && s.questions[0].prompt.TurnID == nativejson.Text(turn["id"]) &&
+		nativejson.Text(turn["status"]) == "inProgress" {
+		state["question"] = s.questions[0].prompt
+	}
+	return state, nil
+}
+
+func (s *NativeLiveState) AnswerQuestion(params any) (any, error) {
+	fields, _ := nativejson.Fields(params)
+	s.mu.Lock()
+	if nativejson.Text(s.turn["status"]) != "inProgress" {
+		s.mu.Unlock()
+		return nil, rejectExecutor("Native question is no longer active")
+	}
+	reply, err := s.questions.take(fields, s.ID, nativejson.Text(s.turn["id"]))
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if err = reply(s.Rpc); err != nil {
+		return nil, err
+	}
+	return map[string]any{"answered": true}, nil
+}

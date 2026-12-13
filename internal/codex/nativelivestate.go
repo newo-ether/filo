@@ -12,12 +12,13 @@ import (
 // NativeLiveState projects one already-loaded native thread. It never resumes,
 // launches or scans history. Notifications bridge concurrent native reads.
 type NativeLiveState struct {
-	Rpc     *Rpc
-	ID      string
-	mu      sync.Mutex
-	turn    map[string]any
-	hasUser bool
-	version uint64
+	Rpc       *Rpc
+	ID        string
+	mu        sync.Mutex
+	turn      map[string]any
+	hasUser   bool
+	version   uint64
+	questions questionInbox
 }
 
 func (s *NativeLiveState) Receive(method string, params any) {
@@ -27,6 +28,7 @@ func (s *NativeLiveState) Receive(method string, params any) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.questions.settle(method, fields)
 	switch method {
 	case "turn/started", "turn/completed":
 		turn, ok := nativejson.Fields(fields["turn"])

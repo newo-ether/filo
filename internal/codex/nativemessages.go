@@ -383,7 +383,7 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 		for _, item := range turn.Items {
 			var activity *protocol.Activity
 			var text string
-			var names []string
+			var names, links, paths []string
 			typeName, _ := nativejson.AsText(item["type"])
 			switch {
 			case typeName == "userMessage":
@@ -392,7 +392,7 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 					content = []any{}
 				}
 				text = inputText(content)
-				names = userAttachmentNames(content, text)
+				names, links, paths = userAttachments(content, text)
 			case typeName == "agentMessage":
 				text, _ = nativejson.AsText(item["text"]) // item.text ?? ''
 			case includeActivity && typeName == "reasoning":
@@ -434,9 +434,9 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 					Role:      role,
 					Timestamp: protocol.Number(timestamp * 1000),
 				},
-				AttachmentNames: names,
-				Text:            protocol.Text(text),
-				Activity:        activity,
+				AttachmentNames: names, ImageLinks: links, UserImagePaths: paths,
+				Text:     protocol.Text(text),
+				Activity: activity,
 			})
 		}
 		messages = append(messages, turnError(turn)...)

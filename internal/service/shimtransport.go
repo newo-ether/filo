@@ -276,7 +276,9 @@ func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
 	t.host, t.source = host, source
 	t.mu.Unlock()
 	host.Rpc.SetHandlers(func(packet map[string]any) {
-		_ = host.Rpc.RejectRequest(packet["id"], standaloneApprovalRefusal)
+		if packet["method"] != codex.NativeQuestionMethod {
+			_ = host.Rpc.RejectRequest(packet["id"], standaloneApprovalRefusal)
+		}
 	}, nil)
 	host.Rpc.SetClosedHandler(func(error) {
 		t.mu.Lock()

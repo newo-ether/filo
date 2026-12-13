@@ -412,6 +412,11 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 	}
 	if status == "active" && turnStatus == "inProgress" {
 		runtime.ActiveTurnID = &turnID
+		if value := state["question"]; value != nil {
+			if prompt := readQuestion(value); prompt != nil && prompt.ID != "" && prompt.TurnID == turnID {
+				runtime.Question = prompt
+			}
+		}
 	}
 	if turnStatus == "completed" || turnStatus == "failed" || turnStatus == "interrupted" {
 		runtime.CompletedTurnID = protocol.Known(&turnID)

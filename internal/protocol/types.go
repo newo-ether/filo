@@ -57,7 +57,10 @@ type Activity struct {
 
 type Message struct {
 	MessageIdentity
-	Text            Text      `json:"text"`
+	Text Text `json:"text"`
+	// Native paths remain in the ordinary-user process. The gateway receives
+	// opaque image slots and reuses the worker's authenticated image route.
+	UserImagePaths  []string  `json:"-"`
 	AttachmentNames []string  `json:"attachmentNames,omitempty"`
 	ImageLinks      []string  `json:"imageLinks,omitempty"`
 	Activity        *Activity `json:"activity,omitempty"`
@@ -100,6 +103,7 @@ type QueuedInput struct {
 }
 
 type Runtime struct {
+	Question                 *Question         `json:"question,omitempty"`
 	Title                    *Text             `json:"title,omitempty"`
 	SettingsChange           *SettingsChange   `json:"settingsChange,omitempty"`
 	Status                   string            `json:"status"`

@@ -614,6 +614,15 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 	if err != nil {
 		return err
 	}
+	if index != nil && page.Messages[0].Role == "user" && s.scoped != nil {
+		if source, ok := s.scoped.Sessions.(*userSource); ok {
+			native, err := s.scoped.nativeID(id)
+			if err != nil {
+				return err
+			}
+			return source.serveUserImage(w, request.Context(), native, requests[0], *index, s.scoped.check)
+		}
+	}
 	return ServeConversationImage(w, page.Messages[0], index)
 }
 
@@ -670,7 +679,7 @@ func sessionRoute(path string) (id, action string, ok bool) {
 		return "", "", false
 	}
 	switch action {
-	case "", "access", "messages", "events", "model", "settings", "stop", "topology", "payloads", "image", "rename", "archive", "unarchive":
+	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "topology", "payloads", "image", "rename", "archive", "unarchive":
 		return id, action, true
 	}
 	return "", "", false

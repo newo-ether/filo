@@ -199,8 +199,9 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 		if sid != "" {
 			home = nativeHome(sid)
 		}
-		surface = NewTaskSessions(metadata,
-			history.NewNativeHistory(home, transport.historyReader()), factory)
+		connections := &desktopConnections{TaskSessionsFactory: ExecutorConnections(factory), transport: transport, home: home}
+		surface = NewTaskSessionsWith(metadata,
+			history.NewNativeHistory(home, transport.historyReader()), connections)
 		surface.SetDefaultWorkspace(newDefaultWorkspace(home))
 		// The desktop source resolves attachment identities against the very
 		// upload directory the gateway owns, so both stores see one budget.

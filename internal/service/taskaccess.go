@@ -92,10 +92,10 @@ func (s *TaskSessions) taskEntryAccess(ctx context.Context, id string, entry *ta
 		status, activeTurn = runtime.Status, runtime.ActiveTurnID
 		completedKnown, completedTurn = runtime.CompletedTurnID.Known, runtime.CompletedTurnID.Value
 	}
-	if method == "turn/steer" || method == "turn/interrupt" {
+	if method == "turn/steer" || method == "turn/interrupt" || method == "filo/task/answer" {
 		fields, _ := nativejson.Fields(params)
 		turnField := "expectedTurnId"
-		if method == "turn/interrupt" {
+		if method == "turn/interrupt" || method == "filo/task/answer" {
 			turnField = "turnId"
 		}
 		if activeTurn == nil || nativejson.Text(fields[turnField]) != *activeTurn {
@@ -138,6 +138,7 @@ type nativeTaskSessionsConnection struct {
 	validate    func(context.Context, string, string, any) error
 	state       func(string) (any, error)
 	observeTurn func(any)
+	answer      func(any) (any, error)
 }
 
 func (c *nativeTaskSessionsConnection) Request(method string, params any) (any, error) {
@@ -150,7 +151,7 @@ func (c *nativeTaskSessionsConnection) RequestTimeout(method string, params any,
 	c.mu.Unlock()
 	if ctx != nil && protocol.AccessBinding(ctx) != "" {
 		switch method {
-		case "thread/resume", "turn/start", "turn/steer", "turn/interrupt", "thread/settings/update":
+		case "thread/resume", "turn/start", "turn/steer", "turn/interrupt", "filo/task/answer", "thread/settings/update":
 			if c.validate == nil {
 				return nil, taskAccessChanged()
 			}
@@ -163,6 +164,9 @@ func (c *nativeTaskSessionsConnection) RequestTimeout(method string, params any,
 		if err := protocol.ValidateScope(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if method == "filo/task/answer" && c.answer != nil {
+		return c.answer(params)
 	}
 	if method == "filo/task/state" && c.state != nil {
 		fields, _ := nativejson.Fields(params)
@@ -205,6 +209,9 @@ func (s *TaskSessions) bindTaskMutation(ctx context.Context, id string, entry *t
 
 func (s *TaskSessions) taskNative(connection TaskSessionsConnection) *nativeTaskSessionsConnection {
 	native := &nativeTaskSessionsConnection{rpc: connection.Transport()}
+	if owner, ok := connection.(*desktopOwner); ok {
+		native.answer = owner.answer
+	}
 	if state, ok := connection.(interface{ TaskState(string) (any, error) }); ok {
 		native.state = state.TaskState
 	}
@@ -229,7 +236,7 @@ func (s *TaskSessions) registerTaskAccess(id string, entry *taskSessionsEntry) {
 		}
 		caps := access.Capabilities
 		allowed := method == "turn/start" && caps.IdleSend ||
-			method == "turn/steer" && caps.ActiveSend == "native-steer" ||
+			(method == "turn/steer" || method == "filo/task/answer") && caps.ActiveSend == "native-steer" ||
 			method == "turn/interrupt" && caps.Stop ||
 			method == "thread/settings/update" && len(caps.Settings) > 0
 		if !allowed {

@@ -171,6 +171,9 @@ func (source *userSource) Read(ctx context.Context, id, cursor string, activity 
 	}
 	if activity {
 		query.Set("includeActivity", "true")
+		if source.id == codexDesktopSource {
+			query.Set("includeMetadata", "true")
+		}
 	}
 	path := source.path("sessions/" + url.PathEscape(id))
 	if encoded := query.Encode(); encoded != "" {

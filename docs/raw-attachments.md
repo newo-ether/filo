@@ -37,3 +37,13 @@ Prefer native named buckets and retain unknown windows as null, not zero.
 The isolated source checkpoint passed 364 Go tests and vet. This proves these
 subsystems with the current base; it does not prove final public runtime assembly,
 real native attachment consumption, service fault isolation, or two-device delivery.
+
+## Desktop history previews
+
+A native user message keeps ordered `attachmentNames`. A typed local image
+may additionally have an opaque `attachment:<slot>:<digest>` key in
+`imageLinks`. The slot indexes the attachment names. The image request uses
+its position in `imageLinks`, together with the message ID and scoped revision.
+The authenticated user worker resolves the original typed image and checks
+its signature and size. A name copied from message text cannot authorize file
+access. Keep the file tile if a preview is unavailable.

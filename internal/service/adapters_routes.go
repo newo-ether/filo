@@ -336,6 +336,8 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	switch action {
 	case "messages":
 		allowed = caps.IdleSend || caps.ActiveSend == "native-steer"
+	case "answer":
+		allowed = v.ID == codexDesktopSource && caps.Live && caps.ActiveSend == "native-steer"
 	case "stop":
 		allowed = caps.Stop
 	case "rename":
@@ -373,6 +375,9 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	if err := v.Sessions.(SessionAccessProvider).ValidateAccess(ctx, id, binding); err != nil {
 		return err
+	}
+	if action == "answer" {
+		return v.answer(w, ctx, id, input)
 	}
 	// mutateInput uses the original native surface. No source is selected again.
 	native := &Server{sessions: v.Sessions, uploads: v.Uploads, expected: v.root.expected}

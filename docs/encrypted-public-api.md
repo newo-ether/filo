@@ -275,3 +275,18 @@ when their adapter client closes. Client `Close` does not stop native execution.
 This does not qualify killed gateway/worker isolation or promise broker process
 death recovery. Fixtures, builds and client-close checks do not by themselves
 qualify native runtime equivalence, installation or full failure isolation.
+
+## Pending Desktop questions
+
+An active Codex Desktop runtime can include a `question` with an opaque `id`,
+the current `turnId` and ordered `questions`. Each item carries an `id`, a
+`question`, an optional `header` and optional label/description pairs in
+`options`. Only the current authenticated native owner may publish this card.
+Historical tool text, permission prompts and secret input are excluded.
+
+Use `POST /v1/adapters/codex-desktop/sessions/{id}/answer` with the current
+`accessBinding`, the opaque `requestId`, the exact `turnId` and an `answers`
+object keyed by all question IDs. Each value is a string array. An empty
+array skips that item. The server rechecks the owner and turn before replying
+to the original native request. Discard a resolved or superseded card and
+refresh on an uncertain outcome. Never replay an answer as a chat message.

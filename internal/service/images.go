@@ -167,7 +167,15 @@ func ServeConversationImage(response http.ResponseWriter, message protocol.Messa
 		if *imageIndex < 0 || *imageIndex >= len(message.ImageLinks) {
 			return unavailableImage()
 		}
-		reference = message.ImageLinks[*imageIndex]
+		if message.Role == "user" {
+			if *imageIndex >= len(message.UserImagePaths) {
+				return unavailableImage()
+			}
+			reference = message.UserImagePaths[*imageIndex]
+			literal = true
+		} else {
+			reference = message.ImageLinks[*imageIndex]
+		}
 	}
 	path := reference
 	if !literal {

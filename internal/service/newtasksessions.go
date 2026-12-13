@@ -334,7 +334,7 @@ func (s *TaskSessions) Attach(ctx context.Context, id string) (func(), error) {
 func (s *TaskSessions) Read(ctx context.Context, id, cursor string, activity bool,
 	excludedTurns []string) (protocol.ConversationPage, error) {
 	entry, err := s.acquire(ctx, id, false)
-	if err != nil {
+	if err != nil && !nativeWriterConflict(err) {
 		return protocol.ConversationPage{}, err
 	}
 	if entry == nil {
@@ -618,12 +618,15 @@ func (s *TaskSessions) register(id string, connection TaskSessionsConnection,
 		native: native, accessID: accessID, executionOwner: connection.Transport()}
 	s.registerTaskAccess(id, entry)
 	// Dispatch the single notification slot to sessions, then activity.
-	connection.Transport().SetHandlers(nil, func(packet map[string]any) {
+	connection.Transport().SetHandlers(s.questionHandler(id, connection), func(packet map[string]any) {
 		method, _ := packet["method"].(string)
 		if observer, ok := connection.(interface{ Observe(string, any) }); ok {
 			observer.Observe(method, packet["params"])
 		}
 		s.observeTaskAccess(id, entry, method, packet["params"])
+		if method == "filo/questions/changed" || method == "serverRequest/resolved" {
+			s.notifyChanged(id)
+		}
 		sessions.Receive(method, packet["params"])
 		activity.Receive(method, packet["params"])
 	})

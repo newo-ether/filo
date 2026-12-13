@@ -4,10 +4,17 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 
 	"github.com/newo-ether/filo/internal/history"
 	"github.com/newo-ether/filo/internal/protocol"
 )
+
+// A rejected resume must not prevent read-only paging. Mutations still return
+// the original conflict. Never release a lock or retry a failed send here.
+func nativeWriterConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "already has an active writer")
+}
 
 // liveThreadMetadata is the optional live catalog of one native connection. A
 // connection that cannot read live threads (an auxiliary pipe bridge or a CLI
