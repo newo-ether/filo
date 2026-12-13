@@ -66,3 +66,9 @@ registration stays valid. They are current auxiliary launchers, not a desktop ba
 redirect or an alternate public Agora connection. Their old history-execution
 implementation has been removed. Historical deployment instructions and evidence
 remain available in Git history.
+
+The shared runtime publication belongs to the Desktop stdio bridge.
+Plain app-server probes and standalone listener invocations pass through
+without publishing. On Windows a publisher holds an exclusive handle next
+to the Filo runtime record through cleanup. This prevents concurrent bridges
+from replacing or deleting another bridge's endpoint or credential.

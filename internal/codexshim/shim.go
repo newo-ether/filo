@@ -78,7 +78,8 @@ func run(options Options) int {
 	// Desktop places global flags (for example -c key=value) before the
 	// app-server subcommand, so the subcommand is not necessarily Args[0].
 	index := appServerIndex(options.Args)
-	if index < 0 || nativeSubcommand(options.Args, index) || startupModeInvocation(options.Args) {
+	if index < 0 || nativeSubcommand(options.Args, index) || startupModeInvocation(options.Args) ||
+		!desktopBridgeInvocation(options.Args, index) {
 		return runPassthrough(options)
 	}
 	return runAppServer(options, index)
@@ -98,6 +99,18 @@ func startupModeInvocation(args []string) bool {
 	for _, argument := range args {
 		switch argument {
 		case "--print-startup-config", "--startup-oauth", "--startup-sign-out", "--startup-client-info":
+			return true
+		}
+	}
+	return false
+}
+
+// The CLI override is inherited by helper processes too. A plain
+// app-server probe or a caller providing its own listener must run natively,
+// without publishing over Desktop or deleting its record on exit.
+func desktopBridgeInvocation(args []string, index int) bool {
+	for _, arg := range args[index+1:] {
+		if arg == "--analytics-default-enabled" || arg == "--stdio" {
 			return true
 		}
 	}
@@ -220,6 +233,14 @@ func bridgeAppServer(options Options, index int, real string) (int, bool) {
 		reportDiag(options.Stderr, "cannot create the runtime directory")
 		return 1, false
 	}
+	// Keep the record and token paired for the entire lifetime of this bridge.
+	// Other invocations retain their ordinary native stdio path.
+	release, err := claimPublication(runtimePath)
+	if err != nil {
+		logDiagnostic("shared runtime publication unavailable")
+		return 1, false
+	}
+	defer release()
 	port, err := ReservePort()
 	if err != nil {
 		reportDiag(options.Stderr, "cannot allocate a loopback port")

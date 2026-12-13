@@ -377,6 +377,9 @@ func TestRunBridgesAppServerBehindGlobalFlags(t *testing.T) {
 func TestRunPassthroughForwardsArgumentsAndExitCode(t *testing.T) {
 	helper := testHelperBinary(t)
 	cases := [][]string{
+		{"app-server"},
+		{"app-server", "--listen", "stdio://"},
+		{"app-server", "--listen", "ws://127.0.0.1:1234"},
 		{"app-server", "help"},
 		{"app-server", "daemon", "--verbose"},
 		{"exec", "hi"},
@@ -414,7 +417,7 @@ func TestRunReportsNativeExitBeforeEndpoint(t *testing.T) {
 	directory := t.TempDir()
 	runtimePath := filepath.Join(directory, RuntimeFileName)
 	code := Run(Options{
-		Args:         []string{"app-server"},
+		Args:         []string{"app-server", "--analytics-default-enabled"},
 		Environ:      []string{helperEnv + "=native-exit:3"},
 		ResolveReal:  func() (string, error) { return helper, nil },
 		RuntimePath:  runtimePath,
