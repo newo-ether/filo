@@ -13,6 +13,7 @@ import (
 const NativeQuestionMethod = "item/tool/requestUserInput"
 
 type pendingQuestion struct {
+	asyncID   string
 	requestID any
 	prompt    protocol.Question
 }
@@ -66,7 +67,7 @@ func (inbox *questionInbox) add(id any, prompt *protocol.Question) bool {
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	prompt.ID = hex.EncodeToString(nonce[:])
-	*inbox = append(*inbox, pendingQuestion{id, *prompt})
+	*inbox = append(*inbox, pendingQuestion{requestID: id, prompt: *prompt})
 	return true
 }
 
@@ -108,6 +109,14 @@ func (inbox *questionInbox) take(fields map[string]any, thread, turn string) (fu
 			return nil, invalid
 		}
 		result[item.ID] = map[string]any{"answers": values}
+	}
+	if q.asyncID != "" {
+		reply, err := asyncReply(thread, q, answers)
+		if err != nil {
+			return nil, err
+		}
+		*inbox = (*inbox)[1:]
+		return reply, nil
 	}
 	*inbox = (*inbox)[1:]
 	return func(rpc *Rpc) error { return rpc.Respond(q.requestID, map[string]any{"answers": result}) }, nil

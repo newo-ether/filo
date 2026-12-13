@@ -102,7 +102,19 @@ type QueuedInput struct {
 	Text     Text   `json:"text"`
 }
 
+type PlanStep struct {
+	Content string `json:"content"`
+	Status  string `json:"status"`
+}
+
+type ThreadGoal struct {
+	Objective string `json:"objective"`
+	Status    string `json:"status"`
+}
+
 type Runtime struct {
+	Plan                     []PlanStep        `json:"plan,omitempty"`
+	Goal                     *ThreadGoal       `json:"goal,omitempty"`
 	Question                 *Question         `json:"question,omitempty"`
 	Title                    *Text             `json:"title,omitempty"`
 	SettingsChange           *SettingsChange   `json:"settingsChange,omitempty"`

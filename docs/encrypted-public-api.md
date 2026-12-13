@@ -290,3 +290,15 @@ object keyed by all question IDs. Each value is a string array. An empty
 array skips that item. The server rechecks the owner and turn before replying
 to the original native request. Discard a resolved or superseded card and
 refresh on an uncertain outcome. Never replay an answer as a chat message.
+
+A structured async agent question arrives as a completed agentMessage with async
+delivery and typed questions. It has no waiting RPC. Project the same Ask User
+card and bind its nonce to the exact loaded turn. A submitted answer uses the
+native async question reply envelope in one turn/steer with expectedTurnId.
+Skipping all questions closes this card locally without a steer. Never interpret
+ordinary agent text or older history as a new pending question.
+
+A runtime can include a structured plan of content/status rows and a thread
+goal with objective and status. Only a matching turn plan is shown. New turns
+replace the checklist, while the goal persists until cleared. Both are optional
+and read-only. The initial goal read uses the existing loaded Desktop owner.

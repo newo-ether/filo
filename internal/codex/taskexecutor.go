@@ -514,6 +514,9 @@ func (e *TaskExecutor) handleNotification(packet map[string]any) {
 		e.settled = true
 	}
 	changed := e.questions.settle(method, params)
+	if method == "item/completed" && e.turn != nil && e.turn.status == "inProgress" {
+		changed = e.questions.observeAsync(params, e.turn.id) || changed
+	}
 	e.mu.Unlock()
 	if changed {
 		e.questionChanged(id)

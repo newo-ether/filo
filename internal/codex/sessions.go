@@ -37,8 +37,9 @@ type taskUsage struct {
 // taskAttachment is one attach attempt, shared by every caller that asked for
 // the same task while it was resuming.
 type taskAttachment struct {
-	done chan struct{}
-	err  error
+	progress threadProgress
+	done     chan struct{}
+	err      error
 }
 
 // NativeTaskSession keeps the attached-task bookkeeping of one admitted native
@@ -117,6 +118,7 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 		s.mu.Unlock()
 		return
 	}
+	s.attached[id].progress.receive(id, method, fields)
 	switch method {
 	case "thread/tokenUsage/updated":
 		s.usage[id] = readTaskUsage(fields["tokenUsage"])
@@ -399,6 +401,14 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 	receipts := append([]protocol.InputReceipt(nil), s.receipts[threadID]...)
 	s.mu.Unlock()
 	runtime := protocol.Runtime{Status: status}
+	s.mu.Lock()
+	if attached := s.attached[threadID]; attached != nil {
+		attached.progress.project(&runtime, turnID)
+		if !attached.progress.goalObserved && state["initialGoal"] != nil {
+			runtime.Goal = readGoal(threadID, state["initialGoal"])
+		}
+	}
+	s.mu.Unlock()
 	title := nativejson.Text(thread["name"])
 	if title == "" {
 		title = nativejson.Text(thread["preview"])
