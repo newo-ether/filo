@@ -415,6 +415,25 @@ func (t *shimTransport) historyReader() history.NativeReader {
 // metadata port of one session surface.
 type shimTransportMetadata struct{ transport *shimTransport }
 
+var _ liveThreadMetadata = shimTransportMetadata{}
+
+// Forward read-only catalog queries to the currently adopted Desktop host.
+func (port shimTransportMetadata) LoadedThreads() ([]protocol.Session, error) {
+	metadata, err := port.transport.metadata()
+	if err != nil {
+		return nil, err
+	}
+	return metadata.LoadedThreads()
+}
+
+func (port shimTransportMetadata) ThreadRuntime(id string) (*protocol.Runtime, error) {
+	metadata, err := port.transport.metadata()
+	if err != nil {
+		return nil, err
+	}
+	return metadata.ThreadRuntime(id)
+}
+
 func (port shimTransportMetadata) Models() ([]protocol.Model, error) {
 	return port.transport.models.get(context.Background())
 }

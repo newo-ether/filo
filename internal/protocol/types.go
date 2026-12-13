@@ -57,9 +57,10 @@ type Activity struct {
 
 type Message struct {
 	MessageIdentity
-	Text       Text      `json:"text"`
-	ImageLinks []string  `json:"imageLinks,omitempty"`
-	Activity   *Activity `json:"activity,omitempty"`
+	Text            Text      `json:"text"`
+	AttachmentNames []string  `json:"attachmentNames,omitempty"`
+	ImageLinks      []string  `json:"imageLinks,omitempty"`
+	Activity        *Activity `json:"activity,omitempty"`
 }
 
 type ActivityNode struct {
