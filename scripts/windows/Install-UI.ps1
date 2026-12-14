@@ -110,10 +110,14 @@ function Write-FiloUiStep {
         [string]$Text
     )
     $t = Get-FiloUiTheme
+    $filled = [int][Math]::Floor(8.0 * [int]$Current / [Math]::Max(1, [int]$Total))
+    $filled = [Math]::Min(8, [Math]::Max(0, $filled))
     if ($t.Ansi) {
-        Write-Host ("  {0}{1}{2} {3}[{4}/{5}]{2} {6}{7}{2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, $t.Dim, $Current, $Total, $t.Bold + $t.White, $Text)
+        $bar = ([string][char]0x2501 * $filled) + $t.Dim + ([string][char]0x2500 * (8 - $filled))
+        Write-Host ("  {0}{1}{2} [{3}/{4}] {5}{6}{7}" -f $t.BrightCyn, $bar, $t.Dim, $Current, $Total, ($t.Bold + $t.White), $Text, $t.Reset)
     } else {
-        Write-Host ("  {0} [{1}/{2}] {3}" -f $t.StepDot, $Current, $Total, $Text) -ForegroundColor Cyan
+        $bar = ('=' * $filled) + ('-' * (8 - $filled))
+        Write-Host ("  {0} [{1}/{2}] {3}" -f $bar, $Current, $Total, $Text) -ForegroundColor Cyan
     }
 }
 

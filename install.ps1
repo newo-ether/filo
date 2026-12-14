@@ -260,14 +260,14 @@ function Assert-FiloReleaseContents {
             Write-Host ("  {0}{1}{2}  Agent Bridge {0}{3} Windows Installer (x64){2}" -f $d, $vb, $r, $md)
             Write-Host ("  {0}{1}{2}{3}" -f $d, $bl, ($hb * 47), $r)
             Write-Host ''
-            Write-Host ("  {0}{1}{2} {3}[1/3]{2} {4}Finding the Windows release{2}" -f $bc, $dt, $r, $d, $bw)
+            Write-Host ("  {0}{1}{2} {3}[1/3]{2} {4}Finding the Windows release{2}" -f $bc, (([string][char]0x2501 * 2) + $d + ([string][char]0x2500 * 6)), $r, $d, $bw)
         } else {
             Write-Host ''
             Write-Host ('  +-- * Filo ' + ('-' * 37)) -ForegroundColor Cyan
             Write-Host '  |  Agent Bridge - Windows Installer (x64)'
             Write-Host ('  +' + ('-' * 47)) -ForegroundColor DarkGray
             Write-Host ''
-            Write-Host '  * [1/3] Finding the Windows release' -ForegroundColor Cyan
+            Write-Host '  ==------ [1/3] Finding the Windows release' -ForegroundColor Cyan
         }
         $tag = $Version
         if ($tag -eq 'latest') { $tag = Get-FiloLatestReleaseTag }
@@ -278,11 +278,11 @@ function Assert-FiloReleaseContents {
         if ($ansi) {
             Write-Host ("  {0}{1}{2}  {3}{4}{2} Release {5}" -f $d, $vb, $r, $g, $ok, $tag)
             Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
-            Write-Host ("  {0}{1}{2} {3}[2/3]{2} {4}Downloading and verifying {5}{2}" -f $bc, $dt, $r, $d, $bw, $tag)
+            Write-Host ("  {0}{1}{2} {3}[2/3]{2} {4}Downloading and verifying {5}{2}" -f $bc, (([string][char]0x2501 * 5) + $d + ([string][char]0x2500 * 3)), $r, $d, $bw, $tag)
         } else {
             Write-Host "  |  + Release $tag" -ForegroundColor Green
             Write-Host '  |' -ForegroundColor DarkGray
-            Write-Host "  * [2/3] Downloading and verifying $tag" -ForegroundColor Cyan
+            Write-Host "  =====--- [2/3] Downloading and verifying $tag" -ForegroundColor Cyan
         }
         Receive-FiloReleaseFile "$url/checksums.txt" $checksums 64KB
         $expected = Get-FiloReleaseHash $checksums $asset
@@ -295,12 +295,12 @@ function Assert-FiloReleaseContents {
         if ($ansi) {
             Write-Host ("  {0}{1}{2}  {3}{4}{2} Verified source {5}" -f $d, $vb, $r, $g, $ok, $revision)
             Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
-            Write-Host ("  {0}{1}{2} {3}[3/3]{2} {4}Starting Filo installer{2}" -f $bc, $dt, $r, $d, $bw)
+            Write-Host ("  {0}{1}{2} {3}[3/3]{2} {4}Starting Filo installer{2}" -f $bc, (([string][char]0x2501 * 8) + $d + ([string][char]0x2500 * 0)), $r, $d, $bw)
             Write-Host ("  {0}{1}{2}" -f $d, $vb, $r)
         } else {
             Write-Host "  |  + Verified source $revision" -ForegroundColor Green
             Write-Host '  |' -ForegroundColor DarkGray
-            Write-Host '  * [3/3] Starting Filo installer' -ForegroundColor Cyan
+            Write-Host '  ======== [3/3] Starting Filo installer' -ForegroundColor Cyan
             Write-Host '  |' -ForegroundColor DarkGray
         }
         $prevBanner = $env:FILO_BANNER_SHOWN
