@@ -16,6 +16,8 @@ artifacts/
 
 # Local agent instructions must never enter public source or bundles
 AGENTS.md
+agents.md
 CLAUDE.md
+claude.md
 HARNESS.md
 REDLINES.md
