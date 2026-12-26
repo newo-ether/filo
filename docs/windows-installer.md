@@ -38,7 +38,7 @@ auxiliary Host task.
 | Claude Desktop | Code only; native registration, catalog/model/request-effort observation, non-exact Send and running Insert with native consumption, live text/tool/state/title projection, exact-turn Stop, actual effort confirmation and gateway/private-worker isolation qualified; model selection remains unqualified; no Chat or Cowork support |
 | Agora Desktop | Provision the per-profile key watched by the running DesktopRuntime. Enable native controls, file exchange, pending prompts and message actions. |
 | OpenCode CLI and Desktop | Install the TUI plugin for the CLI selection. Detect the running application and its native service for Desktop. |
-| DeepSeek Harness CLI and Desktop | Install the Session Controller patch with independent keys for the selected host types. |
+| DeepSeek Harness | Choose `deepseek-harness` once for the app and web interface. Setup provisions one Session Controller plugin and one private key. |
 | Antigravity CLI and Desktop | Register the selected sources for independent discovery of the native local hubs. No provider credentials are copied. |
 
 See [native Remote sessions](session-providers.md) for the per-source operations and live CLI rules.
@@ -134,7 +134,10 @@ the single unchanged Desktop runtime copy live under
 `%LOCALAPPDATA%\Filo` / `FiloStandalone` are deleted, never migrated.
 
 Gateway configuration, worker configuration and `launch.json` contain the same
-bounded `sources` array with one to eleven entries. `desktopSid` retains its
+bounded `sources` array with one to ten entries. The loader also recognizes older
+configurations with eleven entries. Both historic Harness choices resolve to one
+selection, including account-qualified aliases. Setup retires the redundant managed
+key and keeps unrelated plugin entries intact. `desktopSid` retains its
 compatibility name and identifies the original account for every selected source.
 Worker and Desktop native defaults are loopback ports 7437 and 7436. Without
 Desktop, the worker has no `appServerUrl` and both public and worker info report

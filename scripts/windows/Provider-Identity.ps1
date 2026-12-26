@@ -28,10 +28,9 @@ function Get-FiloProviderClients {
           Detail='Install the native TUI plugin for open terminals only'}
         @{Id='opencode-desktop'; Name='OpenCode Desktop'; Paths=@("$local\Programs\ai.opencode.desktop\opencode-desktop.exe","$local\Filo\providers\opencode-desktop.json")
           Detail='Connect to the running desktop service and its sessions'}
-        @{Id='deepseek-harness'; Name='DeepSeek Harness CLI'; Paths=$dsh+@("$local\Filo\providers\deepseek-harness.json")
-          Detail='Install the native plugin for live CLI and web agents only'}
-        @{Id='deepseek-desktop'; Name='DeepSeek Harness Desktop'; Paths=@("$deep\DeepSeek Harness.exe","$local\Filo\providers\deepseek-desktop.json")
-          Detail='Install the native desktop session plugin'}
+        @{Id='deepseek-harness'; Source='deepseek-desktop'; Name='DeepSeek Harness'
+          Paths=$dsh+@("$deep\DeepSeek Harness.exe","$local\Filo\providers\deepseek-harness.json","$local\Filo\providers\deepseek-desktop.json")
+          Detail='Install one session plugin for the native app and web interface'}
         @{Id='antigravity-cli'; Name='Antigravity CLI'; Paths=@("$local\agy\bin\agy.exe","$Profile\.local\bin\agy.exe")
           Detail='Connect to open agy terminals only'}
         @{Id='antigravity-desktop'; Name='Antigravity Desktop'; Paths=@("$local\Programs\antigravity\Antigravity.exe")
@@ -40,7 +39,7 @@ function Get-FiloProviderClients {
         foreach ($path in $entry.Paths) {
             if (-not (Test-Path -LiteralPath $path -ErrorAction SilentlyContinue)) { continue }
             [pscustomobject]@{
-                Id=($entry.Id + ':' + $Sid); Source=$entry.Id; Name=($entry.Name + " ($Account)"); Supported=$true
+                Id=($entry.Id + ':' + $Sid); Source=if ($entry.ContainsKey('Source')) { $entry.Source } else { $entry.Id }; Name=($entry.Name + " ($Account)"); Supported=$true
                 RuntimeState='discovered'; Detail=$entry.Detail
                 Profile=$Profile; Sid=$Sid; Account=$Account; Desktop=$null; CliCandidates=@()
             }

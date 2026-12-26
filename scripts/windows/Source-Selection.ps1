@@ -19,9 +19,15 @@ function Get-FiloSavedClients {
     $sid = [string]$Config.desktopSid
     if ($sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { throw 'Invalid configured Windows account SID' }
     $profile = Get-ItemPropertyValue -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Name ProfileImagePath
-    foreach ($source in @(Get-FiloConfiguredSources $Config)) {
-        [pscustomobject]@{Id=($source + ':' + $sid);Source=$source;Sid=$sid;Profile=$profile;
-            Name=($source + ' (' + $sid + ')');Supported=$true;Detail='Previously installed integration; native availability is checked at runtime'}
+    # The native app and web UI share one profile. Keep the existing full-session wire ID.
+    $sources = @(Get-FiloConfiguredSources $Config | ForEach-Object {
+        if ($_ -eq 'deepseek-harness') { 'deepseek-desktop' } else { $_ }
+    } | Select-Object -Unique)
+    foreach ($source in $sources) {
+        $id = if ($source -eq 'deepseek-desktop') { 'deepseek-harness' } else { $source }
+        $name = if ($id -eq 'deepseek-harness') { 'DeepSeek Harness' } else { $id }
+        [pscustomobject]@{Id=($id + ':' + $sid);Source=$source;Sid=$sid;Profile=$profile;
+            Name=($name + ' (' + $sid + ')');Supported=$true;Detail='Previously installed integration; native availability is checked at runtime'}
     }
 }
 function Get-FiloSourceOptions {

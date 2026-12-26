@@ -102,9 +102,10 @@ function Resolve-FiloSelection {
     $Ids = @($Ids | ForEach-Object { "$_".Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     foreach ($requested in $Ids) {
         $id = if ($requested -eq 'codex') { 'codex-desktop' }
+            elseif ($requested -match '^deepseek-desktop(:|$)') { $requested -replace '^deepseek-desktop','deepseek-harness' }
             elseif ($requested.StartsWith('codex:')) { 'codex-desktop:' + $requested.Substring(6) } else { $requested }
         $matches = @($Clients | Where-Object {
-            $_.Id -eq $id -or (Get-FiloClientSource $_) -eq $id -or
+            $_.Id -eq $id -or $_.Id.Split(':')[0] -eq $id -or (Get-FiloClientSource $_) -eq $id -or
             ($_.Id -eq $requested -and (Get-FiloClientSource $_) -eq 'codex-desktop')
         })
         if (-not $matches.Count) { throw "Client '$requested' was not discovered. Run -ListClients to see available IDs." }

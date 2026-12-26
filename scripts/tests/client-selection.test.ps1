@@ -73,8 +73,21 @@ try {
         [IO.File]::WriteAllText($file,'native stub')
     }
     $detected=@(Get-FiloClients)
-    Assert ($detected.Count -eq 11) 'Installed clients are selectable even before the first integration is configured'
-    Assert (@(Resolve-FiloSelection $detected @('antigravity-cli,antigravity-desktop,opencode,opencode-desktop,deepseek-harness,deepseek-desktop,agora-desktop')).Count -eq 7) 'Desktop and live CLI clients are independent'
+    Assert ($detected.Count -eq 10) 'Installed clients are selectable even before the first integration is configured'
+    Assert (@(Resolve-FiloSelection $detected @('antigravity-cli,antigravity-desktop,opencode,opencode-desktop,deepseek-harness,deepseek-desktop,agora-desktop')).Count -eq 6) 'Separate only products with a distinct live terminal'
+    $harness=@($detected | Where-Object { $_.Name -like 'DeepSeek*' })
+    Assert ($harness.Count -eq 1 -and $harness[0].Name -match '^DeepSeek Harness \(') 'One native Harness entry regardless of launcher'
+    Assert ($harness[0].Id -eq ('deepseek-harness:'+$fixtureSid)) 'Client ID matches the native product'
+    $both=@(Resolve-FiloSelection $detected @("deepseek-harness:$fixtureSid","deepseek-desktop:$fixtureSid"))
+    Assert ($both.Count -eq 1 -and $both[0].Source -eq 'deepseek-desktop') 'Old installer aliases resolve to one compatible full-session source'
+    Rejects { Resolve-FiloSelection $detected @('deepseek-desktop:S-1-5-21-1-2-3-1002') }
+    . (Join-Path $PSScriptRoot '..\windows\Source-Selection.ps1')
+    function Get-ItemPropertyValue { param($LiteralPath,$Name,$ErrorAction) return "$fixture\cli" }
+    $legacy=[pscustomobject]@{desktopSid=$fixtureSid;sources=@('deepseek-harness','deepseek-desktop','opencode')}
+    $saved=@(Get-FiloSavedClients $legacy)
+    Assert ($saved.Count -eq 2 -and $saved[0].Id -eq $harness[0].Id -and $saved[0].Source -eq 'deepseek-desktop') 'Saved split selections migrate once'
+    Assert ($saved[0].Name -match '^DeepSeek Harness \(') 'Reinstallation keeps the same name'
+    Remove-Item Function:\Get-ItemPropertyValue
     $fixtureVersion='1.0.0.0'
     Assert (@(Get-FiloClients)[0].Supported) 'Versions are not admission criteria'
     [IO.File]::WriteAllText("$fixture\app\resources\app.asar", 'updated application content')

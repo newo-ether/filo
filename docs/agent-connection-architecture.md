@@ -1,7 +1,7 @@
 # Agent integration architecture
 
 Filo is an independent service between remote clients and local agent harnesses.
-The Windows installer discovers up to eleven native sources under one Windows account,
+The Windows installer discovers up to ten native sources under one Windows account,
 lets the user select them, and installs their required Filo components automatically.
 Selection identifies the native source and account, not a running process. WSL
 clients are outside this Windows integration.
@@ -15,8 +15,7 @@ clients are outside this Windows integration.
 | `agora-desktop` | Selected user's opt-in DesktopRuntime named pipe |
 | `opencode` | Selected live terminal route through the native TUI plugin |
 | `opencode-desktop` | Native OpenCode Desktop service and its session catalog |
-| `deepseek-harness` | Already loaded CLI agents through the Session Controller plugin |
-| `deepseek-desktop` | Desktop profile of the native Session Controller plugin |
+| `deepseek-desktop` | DeepSeek Harness app and web sessions through a shared Session Controller plugin |
 | `antigravity-cli` | CLI hub with a process-owned presence lock for each attached conversation |
 | `antigravity-desktop` | Antigravity application hub with its own catalog and model access |
 
@@ -64,7 +63,9 @@ configuration. Never write provider secrets to receipts or ship test overrides.
 ## CLI sources connect only to live sessions
 
 Offer the terminal and desktop clients as separate installation choices and
-Remote sources, including OpenCode and Antigravity. A shared native server
+Remote sources, including OpenCode and Antigravity. DeepSeek Harness has one
+product entry. Its launcher opens the app or web interface, both using the same
+Session Controller plugin. A shared native server
 or backing store may supply common code and data. It grants no cross-client
 authority. Select the source explicitly and bind it to the actual native owner.
 

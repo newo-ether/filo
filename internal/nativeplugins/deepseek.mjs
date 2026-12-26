@@ -125,25 +125,19 @@ export function apply(ctx) {
   const compacting = new Set()
   const viewers = new Map()
   const profile = ctx.profileContext
-  if (!profile?.home) return
-  const desktop = profile.name === 'desktop'
-  const source = desktop ? 'deepseek-desktop' : 'deepseek-harness'
+  // Both native interfaces use the same session store. Never offer SDK or headless profiles.
+  if (!profile?.home || !['desktop', 'web'].includes(profile.name)) return
+  const source = 'deepseek-desktop'
   const store = resolve(profile.home).toLowerCase()
   ctx.effect(() => {
     const close = registerPipe(source, store, async ({ op, request = {} }) => {
       const api = ctx.sessionController
       const signal = AbortSignal.timeout(30000)
-      const id = request?.sessionId ?? request?.address?.sessionId
-      // resolveAgent can resume stored sessions. A CLI request must never
-      // reach it after its natively owned Agent has gone away.
-      if (!desktop && !['info', 'session/list', 'models/catalog'].includes(op)) {
-        if (!id || ctx.agents.get(id)?.session?.id !== id) return { refused: true }
-      }
       switch (op) {
         case 'info': return { version: 1, profile: profile.name }
         case 'session/list': {
           const { items } = await api.list({}, signal)
-          const data = listView(desktop ? items : items.filter(s => s.agentAvailable && ctx.agents.get(s.sessionId)?.session?.id === s.sessionId), pending)
+          const data = listView(items, pending)
           for (const s of data.items) s.compacting = compacting.has(s.sessionId)
           return data
         }
@@ -155,7 +149,7 @@ export function apply(ctx) {
           return page
         }
         case 'session/prompt': return api.prompt(request, signal)
-        case 'session/create': return desktop ? api.create({}) : { refused: true }
+        case 'session/create': return api.create({})
         case 'session/selectModel': return api.selectModel(request)
         case 'session/rename': return api.rename(request)
         case 'session/cancel': {
@@ -172,7 +166,7 @@ export function apply(ctx) {
         case 'permission':
         case 'compact': {
           const id = request.sessionId
-          const agent = desktop ? (await api.resolveAgent(id)).agent : ctx.agents.get(id)
+          const agent = (await api.resolveAgent(id)).agent
           if (!agent || agent.session.id !== id) return { accepted: false }
           if (op === 'permission') {
             if (!['workspace-write', 'danger-full-access'].includes(request.preset)) return { accepted: false }
@@ -189,8 +183,7 @@ export function apply(ctx) {
         default: return { refused: true }
       }
     })
-    // A shared home can be enabled for only one client. The other must
-    // install no answerer and must never delay local permission handling.
+    // Without a registered pipe, leave native questions and approval handling untouched.
     if (!close) return () => {}
     const listeners = bindQuestions(ctx, pending, viewers, close.live)
     return () => {

@@ -10,7 +10,7 @@ not patch Codex, change its normal startup configuration, or automate the deskto
 
 ## Supported clients
 
-The Windows installer discovers up to eleven sources and lets you pick any of them under
+The Windows installer discovers up to ten sources and lets you pick any of them under
 one Windows account. Their Filo components install automatically.
 
 | Client | What Agora can do |
@@ -22,9 +22,8 @@ one Windows account. Their Filo components install automatically.
 | **Agora Desktop** | Use the native chat, queue, prompts, composer files, model controls, compact and per-message branch actions. |
 | **OpenCode CLI** | Follow the active TUI session, send or steer, stop, switch model and variant, reply to prompts, rename, compact and exchange files. |
 | **OpenCode Desktop** | Use the native service and desktop history with the controls above, plus create, archive and restore. |
-| **DeepSeek Harness CLI** | Follow loaded CLI and web sessions, send or steer, stop, select model, effort and permission mode, compact, rename, reply to prompts and exchange files. |
-| **DeepSeek Harness Desktop** | Open stored conversations and create sessions through the desktop Session Controller, with the same native controls. |
-| **Antigravity CLI** | Follow open agy sessions, send while idle, stop, select models, answer supported approvals and exchange files. |
+| **DeepSeek Harness** | Open or create conversations through the native app or web interface. Send, steer, stop, change model, effort and permissions, compact, rename, answer prompts and exchange files. |
+| **Antigravity CLI** | Follow open agy sessions, send while idle, stop, select model and effort, answer supported approvals and exchange files. |
 | **Antigravity Desktop** | Use the app hub's catalog and conversation creation in addition to the shared Antigravity controls. |
 
 See [provider capabilities and native requirements](docs/session-providers.md).
@@ -115,7 +114,7 @@ Behavior and limits:
 
 ### Configuration and status
 
-Private configuration selects one to eleven [sources](docs/agent-connection-architecture.md)
+The installer selects one to ten [sources](docs/agent-connection-architecture.md)
 in the `sources` array. Omitting the array selects only Codex Desktop. CLI-only or
 Claude-only setups do not start the Desktop auxiliary host. The selected account
 is still stored as `desktopSid` for compatibility. Optional `codexDaemonSocket`

@@ -11,8 +11,8 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
-// Desktop may browse stored history. The terminal source can see only agents
-// already loaded by their native owner.
+// The app and web interface publish a single Harness store. The older
+// live-only source remains restricted when reading a previous installation.
 type harnessProvider struct {
 	sessionAPI
 	pool *bridgePool

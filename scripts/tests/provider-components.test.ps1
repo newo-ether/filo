@@ -66,7 +66,7 @@ try {
     Assert ((Test-Path $agora) -and $stale.Written.Count -eq 0) 'Concurrent configuration edits fail before removal'
     $one=Plan @('deepseek-desktop')
     Install-FiloProviderComponents $one
-    Assert (-not (Test-Path $agora) -and -not (Test-Path $lost) -and -not (Test-Path (Join-Path $root 'deepseek-harness.key'))) 'Independent CLI and desktop revocation'
+    Assert (-not (Test-Path $agora) -and -not (Test-Path $lost) -and -not (Test-Path (Join-Path $root 'deepseek-harness.key'))) 'Revoke the old split key and unrelated integrations on upgrade'
     Assert ((Test-Path (Join-Path $root 'deepseek-desktop.key')) -and -not (Test-Path $context)) 'Unused plugin generation retired'
     Restore-FiloComponentFiles $one $one.PublishLast
     Assert ((Test-FiloComponentBytes $key (Snapshot $agora)) -and (Test-Path $context)) 'Exact rollback, including credentials'

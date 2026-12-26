@@ -32,6 +32,10 @@ Both service and private worker configuration use `sources`, an ordered array of
 one to eleven unique IDs. The registered IDs are `codex-desktop`, `codex-cli`,
 `claude-code`, `claude-desktop`, `agora-desktop`, `opencode`, `opencode-desktop`,
 `deepseek-harness`, `deepseek-desktop`, `antigravity-cli` and `antigravity-desktop`.
+New installs use up to ten IDs. DeepSeek Harness uses the full session route
+`deepseek-desktop` for both the app and web interface. The earlier live-only
+ID remains valid for reading old configurations. Setup merges the two
+choices on upgrade without altering the native session store.
 An absent field preserves Desktop-only behavior. An explicit
 empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;

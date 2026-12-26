@@ -13,9 +13,8 @@ provider login or API-key copy.
 | Agora Desktop | `agora-desktop` | DesktopRuntime in the user's open app | Send or queue, create, stop, rename, model, effort and tier where supported, compact, questions, approvals, file transfer and branch actions |
 | OpenCode CLI | `opencode` | Active TUI route | Send, steer, stop, model and variant, rename, compact, questions, approvals and files |
 | OpenCode Desktop | `opencode-desktop` | Running app and matching local service | CLI controls plus stored history, create, archive and restore |
-| DeepSeek Harness CLI | `deepseek-harness` | Loaded agents in the CLI or web process | Send, steer, stop, model and reasoning level, rename, compact, permission mode, prompts and files |
-| DeepSeek Harness Desktop | `deepseek-desktop` | Desktop Session Controller | CLI controls plus stored history and creation |
-| Antigravity CLI | `antigravity-cli` | Running agy session with live presence | Idle input, exact stop, model selection, supported approvals and files |
+| DeepSeek Harness | `deepseek-desktop` | Native Session Controller in the app or web interface | Stored history, create, send, steer, stop, model and reasoning level, rename, compact, permission mode, prompts and files |
+| Antigravity CLI | `antigravity-cli` | Running agy session with live presence | Idle input, exact stop, model and effort, supported approvals and files |
 | Antigravity Desktop | `antigravity-desktop` | Running Antigravity app hub | CLI controls plus desktop catalog and creation |
 
 This table describes the implemented upper bounds. Each session's effective
@@ -23,7 +22,7 @@ grant governs the UI. Model availability and native account eligibility still
 apply. See [the architecture](agent-connection-architecture.md) for the four
 original integrations and [wire compatibility](encrypted-public-api.md)
 for the versioned catalog. Use `GET /v1/info?sourceCatalog=2` to discover
-all eleven sources on an updated installation.
+all ten sources on an updated installation.
 
 ## CLI admission
 
@@ -85,13 +84,13 @@ no CLI or desktop access.
 
 ### DeepSeek Harness
 
-The installer adds its own entry to the user's `cordis.patch.yml` and
-provisions separate CLI and desktop keys. The [Session Controller](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/README.md)
-plugin runs in the native host. It keeps desktop and terminal registries
-separate and refuses requests after revocation. A running host can reload its
-patch. Keep existing unrelated entries, comments and line endings on upgrade
-and removal. Service processes owned by a different Windows account are outside
-the selected profile.
+Choose `deepseek-harness` once. The installer adds one entry to the user's
+`cordis.patch.yml` and provisions one key. The [Session Controller](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/README.md)
+plugin registers only the native app and web profiles. It can reload the patch
+while running. If both interfaces share a store, prefer the active owner of a
+conversation, then a loaded agent. With conflicting owners, omit the row.
+Preserve unrelated entries, comments and line endings during upgrades and
+removal. Ignore service processes owned by a different Windows account.
 
 ### Antigravity
 
@@ -101,6 +100,13 @@ active conversation lease. These sources use the running app's own model
 access. Filo neither signs the user in nor transfers Google credentials.
 A failed eligibility check can leave the catalog readable while generation
 returns a provider error. Report that separately from local connectivity.
+
+Both catalogs fold recognized trailing effort labels into the model's
+`reasoningEfforts`. Keep unrelated parenthetical text. Expose only the
+available ticks per model. Setting a tick selects its exact native plan alias
+on the next Remote turn. Read the last user plan for the active settings and
+project a pending selection separately until it is consumed. A legacy client
+can still send a previously cached variant ID.
 
 ### Compatibility
 
