@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,11 +72,18 @@ func testSystemServiceGatewayWithoutDesktop(t *testing.T, bind string) {
 	var output strings.Builder
 	done := make(chan int, 1)
 	go func() {
-		done <- runSystemService(systemServiceOptions{
-			Directory: directory,
-			Output:    &output,
-			Error:     io.Discard,
-		})
+		options := systemServiceOptions{Directory: directory, Output: &output, Error: io.Discard}
+		if bind == "0.0.0.0" {
+			// Keep the public configuration and routing policy under test. Only
+			// the OS socket must stay private on the machine running this suite.
+			options.listen = func(network, address string) (net.Listener, error) {
+				if network != "tcp" || address != net.JoinHostPort(bind, strconv.Itoa(port)) {
+					t.Errorf("gateway requested %s %s", network, address)
+				}
+				return net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+			}
+		}
+		done <- runSystemService(options)
 	}()
 
 	base := "http://127.0.0.1:" + strconv.Itoa(port)

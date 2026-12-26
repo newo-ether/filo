@@ -45,6 +45,9 @@ var systemServiceSIDPattern = regexp.MustCompile(`^S-1-(?:5-21|12-1)-[0-9-]+$`)
 
 // systemServiceOptions configures one desktop IPC gateway entry point.
 type systemServiceOptions struct {
+	// listen defaults to net.Listen. Tests can verify the requested bind
+	// address without exposing a gateway authenticated by a test key.
+	listen func(string, string) (net.Listener, error)
 	// Directory is the private service directory holding config.json and token.
 	Directory string
 	// Output receives the ready record. Nil selects standard output.
@@ -202,7 +205,11 @@ func serveSystemService(options systemServiceOptions) error {
 	changes.set(server.Server)
 	defer changes.set(nil)
 	httpServer = &http.Server{Handler: server, ReadHeaderTimeout: entryHeaderTimeout, MaxHeaderBytes: 16 << 10}
-	listener, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
+	listen := options.listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	listener, err := listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
 		shutdown()
 		return err
