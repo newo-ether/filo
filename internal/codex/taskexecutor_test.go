@@ -547,6 +547,13 @@ func TestTaskExecutorFencesConcurrentCreationAndRetirement(t *testing.T) {
 	if count := f.countMethod("thread/start"); count != 1 {
 		t.Fatalf("thread/start reached the native host %d times", count)
 	}
+	// The client can observe both replies while a server write is still
+	// unwinding. Retire must refuse until the last write releases its fence.
+	waitFor(t, "both creation replies to finish writing", func() bool {
+		f.executor.mu.Lock()
+		defer f.executor.mu.Unlock()
+		return f.executor.pending == 0
+	})
 	if retired, err := f.executor.Retire(); !retired || err != nil {
 		t.Fatalf("retiring the idle task = %v, %v", retired, err)
 	}
