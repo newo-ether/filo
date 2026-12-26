@@ -162,12 +162,17 @@ func (c *desktopOwner) answer(params any) (any, error) {
 }
 
 func (s *TaskSessions) questionHandler(id string, connection TaskSessionsConnection) func(map[string]any) {
-	owner, ok := connection.(*desktopOwner)
-	if !ok {
+	var receive func(map[string]any) bool
+	switch owner := connection.(type) {
+	case *desktopOwner:
+		receive = func(packet map[string]any) bool { return owner.current() && owner.state.ReceiveQuestion(packet) }
+	case *daemonConnection:
+		receive = owner.state.ReceiveQuestion
+	default:
 		return nil
 	}
 	return func(packet map[string]any) {
-		if owner.current() && owner.state.ReceiveQuestion(packet) {
+		if receive(packet) {
 			s.notifyChanged(id)
 		}
 	}

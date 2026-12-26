@@ -213,3 +213,43 @@ func (s *ClaudeExecutorSessions) Attach(ctx context.Context, id string) (func(),
 
 var _ SessionAPI = (*ClaudeExecutorSessions)(nil)
 var _ SessionAccessProvider = (*ClaudeExecutorSessions)(nil)
+
+// Statuses never opens an executor or queries a transcript. Older brokers only
+// advertise a coarse session state, which cannot prove a completed turn.
+func (s *ClaudeExecutorSessions) Statuses(ctx context.Context, ids []string) ([]protocol.SessionStatus, error) {
+	if len(ids) > 12 {
+		return nil, errors.New("Too many Claude status requests")
+	}
+	response, err := s.call(ctx, claudeBrokerRequest{Operation: "list"}, false)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	owned := make(map[string]protocol.SessionStatus)
+	for _, session := range response.Sessions {
+		owned[session.ID] = protocol.SessionStatus{ID: session.ID, Status: session.Status.Value}
+	}
+	for _, status := range response.Statuses {
+		if _, ok := owned[status.ID]; ok {
+			owned[status.ID] = status
+		}
+	}
+	observer, _ := s.options.ReadOnly.(StatusSource)
+	out := make([]protocol.SessionStatus, 0, len(ids))
+	for _, id := range ids {
+		if err := protocol.ValidateScope(ctx); err != nil {
+			return nil, err
+		}
+		status, ok := owned[id]
+		if !ok {
+			status.ID = id
+			if observer != nil {
+				rows, err := observer.Statuses(ctx, []string{id})
+				if err == nil && len(rows) == 1 && rows[0].ID == id {
+					status = rows[0]
+				}
+			}
+		}
+		out = append(out, status)
+	}
+	return out, protocol.ValidateScope(ctx)
+}

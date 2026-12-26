@@ -217,6 +217,8 @@ func (s *TaskSessions) taskNative(connection TaskSessionsConnection) *nativeTask
 	if owner, ok := connection.(*desktopOwner); ok {
 		native.answer = owner.answer
 		native.startObserver = owner.state.NewTurnObserver
+	} else if cli, ok := connection.(*daemonConnection); ok {
+		native.answer = cli.state.AnswerQuestion
 	}
 	if state, ok := connection.(interface{ TaskState(string) (any, error) }); ok {
 		native.state = state.TaskState

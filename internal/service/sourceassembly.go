@@ -86,6 +86,7 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		family, origin, caps := "codex", "cli", desktopSourceCapabilities(attachments != nil)
 		caps.Create = false
 		var store *uploads.Store
+		caps.CodexControls = id == codexCLISource
 		if id == codexCLISource || id == claudeCodeSource {
 			// Only controlled sources receive path references. Claude additionally
 			// proves its native upload-directory permission in session access.
@@ -94,7 +95,7 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		} else {
 			caps.Uploads = false
 		}
-		// Codex CLI renames/archives only Filo-created tasks; per-session access narrows it.
+		// The CLI surface also checks per-task native control and metadata grants.
 		if id == claudeCodeSource {
 			family, caps = "claude", claude.ExecutionCapabilities()
 			caps.ActiveSend = claude.Capabilities().ActiveSend

@@ -153,27 +153,52 @@ func (f *cliSharedFactory) connect(ctx context.Context, record cliSharedRecord) 
 // daemonLoadedIDs reads the bounded loaded-thread identity list of one daemon
 // connection. It never resumes or launches anything.
 func daemonLoadedIDs(host *codex.CodexHost) ([]string, error) {
-	value, err := host.Rpc.RequestTimeout("thread/loaded/list", map[string]any{}, 2*time.Second)
-	if err != nil {
-		return nil, err
+	return readLoadedIDs(context.Background(), host, 1)
+}
+
+// The shared CLI daemon supports paged discovery. Desktop and legacy owners
+// retain their single-page, 30-identity admission contract.
+func readLoadedIDs(ctx context.Context, host *codex.CodexHost, pages int) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var ids []string
+	cursors := map[string]bool{}
+	seen := map[string]int{}
+	params := map[string]any{}
+	if pages > 1 {
+		params["limit"] = 30
 	}
-	fields, _ := nativejson.Fields(value)
-	values, ok := fields["data"].([]any)
-	if !ok || len(values) > 30 || fields["nextCursor"] != nil {
-		return nil, errors.New("Invalid or excessive loaded CLI threads")
-	}
-	ids := make([]string, 0, len(values))
-	seen := make(map[string]struct{}, len(values))
-	for _, value := range values {
-		id := nativejson.Text(value)
-		_, duplicate := seen[id]
-		if !taskIDPattern.MatchString(id) || duplicate {
-			return nil, errors.New("Invalid or duplicate loaded CLI identity")
+	for page := 1; page <= pages; page++ {
+		value, err := host.Rpc.RequestContext(ctx, "thread/loaded/list", params, 2*time.Second)
+		if err != nil {
+			return nil, err
 		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+		fields, _ := nativejson.Fields(value)
+		values, ok := fields["data"].([]any)
+		if !ok || len(ids)+len(values) > pages*30 {
+			return nil, errors.New("Invalid or excessive loaded CLI threads")
+		}
+		for _, value := range values {
+			id := nativejson.Text(value)
+			if !taskIDPattern.MatchString(id) || seen[id] == page {
+				return nil, errors.New("Invalid or duplicate loaded CLI identity")
+			}
+			if seen[id] == 0 {
+				ids = append(ids, id)
+			}
+			seen[id] = page
+		}
+		if fields["nextCursor"] == nil {
+			return ids, nil
+		}
+		cursor, ok := fields["nextCursor"].(string)
+		if !ok || cursor == "" || len(cursor) > 4096 || cursors[cursor] || len(values) == 0 {
+			return nil, errors.New("Invalid loaded CLI cursor")
+		}
+		cursors[cursor] = true
+		params["cursor"] = cursor
 	}
-	return ids, nil
+	return nil, errors.New("Excessive loaded CLI pages")
 }
 
 func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session, catalogErr error) {

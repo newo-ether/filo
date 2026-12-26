@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"testing"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 type nativeAnswerFixture struct{ *adapterFixture }
@@ -45,5 +47,66 @@ func TestDesktopWriterConflictPreservesHistoryWithoutSend(t *testing.T) {
 	}
 	if fixture.peer.totalCalls() != 0 {
 		t.Fatal("competing operation on native owner")
+	}
+}
+
+type cliPromptFixture struct {
+	nativeAnswerFixture
+	controls bool
+}
+
+func (f *cliPromptFixture) Access(ctx context.Context, id string) (protocol.SessionAccess, error) {
+	grant, err := f.adapterFixture.Access(ctx, id)
+	grant.Capabilities.CodexControls = f.controls
+	return grant, err
+}
+
+func (f *cliPromptFixture) DesktopControl(ctx context.Context, id, action string, body map[string]any) error {
+	return f.dispatch(ctx, id)
+}
+
+func TestCLICodexControlsNeedCurrentSessionGrant(t *testing.T) {
+	native := newAdapterFixture()
+	adapter := fixtureAdapter(codexCLISource, native, nil)
+	adapter.Capabilities.CodexControls = true
+	surface := &cliPromptFixture{nativeAnswerFixture{native}, false}
+	adapter.Sessions = surface
+	_, base, client := encryptedAdapterServer(t, []Adapter{adapter}, nil)
+	binding := fixtureBinding(t, client, base, codexCLISource)
+	for _, enabled := range []bool{false, true} {
+		surface.controls = enabled
+		for action, body := range map[string]map[string]any{
+			"compact":    {},
+			"permission": {"mode": "ask"},
+			"answer":     {"turnId": "turn", "requestId": "q", "answers": map[string][]string{"key": {"yes"}}},
+		} {
+			body["accessBinding"] = binding
+			status, data := adapterRequest(t, client, "POST", base+"/v1/adapters/codex-cli/sessions/"+payloadSession+"/"+action, body, nil)
+			if (status == 200) != enabled {
+				t.Fatalf("%s enabled=%v got %d %s", action, enabled, status, data)
+			}
+		}
+	}
+	if native.dispatches != 3 {
+		t.Fatalf("wrong dispatch count %d", native.dispatches)
+	}
+}
+
+func TestObservedClaudeStatusesDoNotStartExecutionOrReadHistory(t *testing.T) {
+	observer := &sourceMutationNative{adapterFixture: newAdapterFixture()}
+	surface, err := NewClaudeExecutorSessions(ClaudeExecutorOptions{
+		Directory: t.TempDir(), Workspace: t.TempDir(), NativeScopeID: "claude_scope",
+		ReadOnly: observer, Launch: func(string) error { t.Fatal("started executor"); return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer surface.Close()
+	rows, err := surface.Statuses(context.Background(), []string{"observed"})
+	if err != nil || len(rows) != 1 || rows[0].ID != "observed" || rows[0].Status == nil || *rows[0].Status != "active" || observer.accessCalls != 0 {
+		t.Fatalf("incorrect projection %v %v", rows, err)
+	}
+	if _, err := surface.Statuses(context.Background(), make([]string, 13)); err == nil {
+		t.Fatal("unbounded status request")
 	}
 }

@@ -14,7 +14,7 @@ type questionSource interface {
 
 func (v *adapterView) answer(w *tracking, ctx context.Context, id string, input map[string]any) error {
 	target, ok := v.Sessions.(questionSource)
-	if !ok || v.ID != codexDesktopSource {
+	if !ok || (v.ID != codexDesktopSource && v.ID != codexCLISource) {
 		return v.unsupported(w)
 	}
 	if len(input) != 3 || nativejson.Text(input["requestId"]) == "" || nativejson.Text(input["turnId"]) == "" || input["answers"] == nil {
@@ -38,6 +38,10 @@ func (s *privateTaskSource) Answer(ctx context.Context, id string, input map[str
 	if protocol.AccessBinding(ctx) == "" {
 		return taskAccessChanged()
 	}
+	return s.TaskSessions.answerPrompt(ctx, id, input)
+}
+
+func (s *TaskSessions) answerPrompt(ctx context.Context, id string, input map[string]any) error {
 	return s.mutation(func() error {
 		entry, err := s.acquire(ctx, id, false)
 		if err != nil {

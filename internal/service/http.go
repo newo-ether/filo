@@ -615,19 +615,25 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 		return err
 	}
 	if request.URL.Query().Get("artifact") == "true" {
-		if index == nil || s.scoped == nil || s.scoped.ID != codexDesktopSource || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
+		if index == nil || s.scoped == nil || (s.scoped.ID != codexDesktopSource && s.scoped.ID != codexCLISource) || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
 			return unavailableImage()
 		}
 		var output http.ResponseWriter = w
 		if request.URL.Query().Get("artifactSize") == "true" {
 			output = sizedArtifactWriter{w}
 		}
-		if source, ok := s.scoped.Sessions.(*desktopUserSource); ok {
+		if source, ok := s.scoped.Sessions.(interface {
+			serveIndexed(http.ResponseWriter, context.Context, string, PayloadRequest, int, func(context.Context) error, string) error
+		}); ok {
 			native, err := s.scoped.nativeID(id)
 			if err != nil {
 				return err
 			}
 			return source.serveIndexed(output, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
+		}
+		// The Desktop-only external cache exception must not follow a CLI link.
+		if s.scoped.ID == codexCLISource && page.Messages[0].Artifacts[*index].CacheVideo {
+			return unavailableImage()
 		}
 		return serveArtifact(output, page.Messages[0], *index)
 	}

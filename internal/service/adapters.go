@@ -86,6 +86,7 @@ func normalizedCaps(c protocol.AdapterCapabilities) (protocol.AdapterCapabilitie
 }
 
 func readOnlyCaps(c protocol.AdapterCapabilities) protocol.AdapterCapabilities {
+	c.CodexControls = false
 	c.Create, c.IdleSend, c.Stop, c.Rename, c.Archive, c.Uploads = false, false, false, false, false, false
 	c.ActiveSend, c.Settings = "unsupported", []string{}
 	return c
@@ -324,6 +325,7 @@ func (s *Server) AdapterReset(adapterID string) {
 }
 
 func intersectCaps(c, allowed protocol.AdapterCapabilities) protocol.AdapterCapabilities {
+	c.CodexControls = c.CodexControls && allowed.CodexControls
 	c.Create = c.Create && allowed.Create
 	c.History = c.History && allowed.History
 	c.Live = c.Live && allowed.Live

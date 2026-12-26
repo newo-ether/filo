@@ -21,6 +21,7 @@ type cliDaemonFixture struct {
 	mu       sync.Mutex
 	loaded   []any
 	cursor   any
+	second   []any
 	threads  map[string]any
 	methods  []string
 	after    func(string)
@@ -62,6 +63,17 @@ func newCLIDaemonFixture(t *testing.T) *cliDaemonFixture {
 				continue
 			case "thread/loaded/list":
 				result = map[string]any{"data": append([]any{}, f.loaded...), "nextCursor": f.cursor}
+				if f.second != nil && params["cursor"] == "more" {
+					result = map[string]any{"data": f.second, "nextCursor": nil}
+				}
+			case "thread/goal/get":
+				result = map[string]any{"goal": nil}
+			case "thread/resume":
+				result = map[string]any{"model": "gpt-6-luna", "reasoningEffort": "high"}
+			case "thread/compact/start":
+				result = map[string]any{}
+			case "thread/settings/update":
+				result = map[string]any{"threadId": params["threadId"], "threadSettings": params}
 			case "thread/read":
 				if params["includeTurns"] != false {
 					t.Error("catalog hydrated native history")
@@ -380,5 +392,57 @@ func TestCLIDaemonUpgradesSubscriptionAfterMaterialization(t *testing.T) {
 				t.Fatalf("already subscribed thread re-resumed: resumes=%d", finalResumes)
 			}
 		})
+	}
+}
+
+func TestCLIDaemonPagedLoadedIDsAndFollow(t *testing.T) {
+	f := newCLIDaemonFixture(t)
+	other := "12345678-1234-4234-8234-123456789012"
+	f.cursor = "more"
+	f.second = []any{taskSessionsTaskID, other}
+	f.threads[other] = daemonThread(other, nil, "idle")
+	rows, err := f.factory.catalog(context.Background())
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("paged catalog %v %v", rows, err)
+	}
+	c, err := f.factory.Follow(context.Background(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
+
+func TestCLIControlsReachOnlyLoadedDaemonOwner(t *testing.T) {
+	surface, _ := newCLIControlledFixture(t)
+	daemon := newCLIDaemonFixture(t)
+	surface.sharedFactory = daemon.factory
+	surface.shared = NewTaskSessionsWith(cliControlledMetadata{reader: surface.reader}, surface.TaskSessions.history, daemon.factory)
+	worker := &sourceReader{SessionAPI: surface, scope: surface.scope}
+	ctx := context.Background()
+	page, err := worker.List(ctx, "")
+	if err != nil || len(page.Sessions) != 1 || !page.Sessions[0].Access.Capabilities.CodexControls {
+		t.Fatalf("no controls %v %v", page, err)
+	}
+	id := page.Sessions[0].ID
+	grant := page.Sessions[0].Access
+	ctx = protocol.WithNativeScopeID(ctx, grant.NativeScopeID)
+	if err := worker.DesktopControl(protocol.WithAccessBinding(ctx, "unrelated"), id, "compact", nil); err == nil {
+		t.Fatal("stale grant admitted")
+	}
+	ctx = protocol.WithAccessBinding(ctx, grant.Binding)
+	if err := worker.DesktopControl(ctx, id, "permission", map[string]any{"mode": "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.DesktopControl(ctx, id, "compact", nil); err != nil {
+		t.Fatal(err)
+	}
+	daemon.mu.Lock()
+	defer daemon.mu.Unlock()
+	counts := map[string]int{}
+	for _, method := range daemon.methods {
+		counts[method]++
+	}
+	if counts["thread/compact/start"] != 1 || counts["thread/settings/update"] != 1 || counts["thread/goal/get"] != 1 || counts["turn/start"] != 0 {
+		t.Fatalf("unexpected dispatch %v", counts)
 	}
 }

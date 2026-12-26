@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// The Desktop connection receives requests directly from the loaded owner.
+// A verified Desktop or CLI connection receives requests from its loaded owner.
 // Unsupported grant scopes and secrets remain on Desktop.
 func (s *NativeLiveState) ReceiveQuestion(packet map[string]any) bool {
 	if !NativeInteraction(packet["method"]) {
@@ -33,7 +33,7 @@ func (s *NativeLiveState) WithQuestion(id string) (any, error) {
 		return nil, err
 	}
 	state, _ := nativejson.Fields(value)
-	// Only this already-loaded Desktop connection may read the initial objective.
+	// Only this already-loaded connection may read the initial objective.
 	// Unsupported versions leave the rest of the snapshot usable.
 	s.goalOnce.Do(func() {
 		value, err := s.Rpc.RequestTimeout("thread/goal/get", map[string]any{"threadId": id}, 1500*time.Millisecond)

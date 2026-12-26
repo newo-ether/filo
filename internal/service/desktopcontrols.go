@@ -14,7 +14,7 @@ type desktopController interface {
 
 func (v *adapterView) desktopControl(w *tracking, ctx context.Context, id, action string, input map[string]any) error {
 	target, ok := v.Sessions.(desktopController)
-	if !ok || v.ID != codexDesktopSource {
+	if !ok || (v.ID != codexDesktopSource && v.ID != codexCLISource) {
 		return v.unsupported(w)
 	}
 	if action == "compact" && len(input) != 0 || action == "permission" && (len(input) != 1 || codex.PermissionPreset(nativejson.Text(input["mode"])) == nil) {
@@ -36,6 +36,10 @@ func (s *privateTaskSource) DesktopControl(ctx context.Context, id, action strin
 	if err != nil {
 		return err
 	}
+	return s.TaskSessions.codexControl(ctx, id, action, input)
+}
+
+func (s *TaskSessions) codexControl(ctx context.Context, id, action string, input map[string]any) error {
 	return s.mutation(func() error {
 		entry, err := s.acquire(ctx, id, true)
 		if err != nil {

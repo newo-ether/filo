@@ -41,7 +41,7 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		return []protocol.Session{}, nil
 	}
 	defer host.Close()
-	ids, err := daemonLoadedIDs(host)
+	ids, err := readLoadedIDs(ctx, host, 8)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSes
 	if err != nil {
 		return nil, err
 	}
-	ids, err := daemonLoadedIDs(host)
+	ids, err := readLoadedIDs(ctx, host, 8)
 	if scopeErr := protocol.ValidateScope(ctx); scopeErr != nil {
 		host.Close()
 		return nil, scopeErr
@@ -142,7 +142,7 @@ func (c *daemonConnection) Transport() *codex.Rpc             { return c.host.Rp
 func (c *daemonConnection) Close()                            { c.host.Close() }
 func (c *daemonConnection) Observe(method string, params any) { c.state.Receive(method, params) }
 func (c *daemonConnection) ObserveTurnResponse(result any)    { c.state.AcceptTurnResponse(result) }
-func (c *daemonConnection) TaskState(id string) (any, error)  { return c.state.State(id) }
+func (c *daemonConnection) TaskState(id string) (any, error)  { return c.state.WithQuestion(id) }
 
 // SharedDaemon marks this connection as an already loaded daemon thread. Attach
 // uses resume only to subscribe; it never loads an unloaded historical identity.

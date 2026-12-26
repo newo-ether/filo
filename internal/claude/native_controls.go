@@ -186,6 +186,23 @@ func (s *NativeSession) statusLocked() string {
 	return "idle"
 }
 
+// TurnStatus reads only identities, without copying history or receipts.
+func (s *NativeSession) TurnStatus() protocol.SessionStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := s.statusLocked()
+	out := protocol.SessionStatus{ID: s.id, Status: &status}
+	if s.active != nil {
+		id := s.active.turn
+		out.ActiveTurnID = &id
+	}
+	if s.completed != "" {
+		id := s.completed
+		out.CompletedTurnID = &id
+	}
+	return out
+}
+
 func (s *NativeSession) Read() protocol.ConversationPage {
 	s.mu.Lock()
 	defer s.mu.Unlock()

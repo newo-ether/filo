@@ -343,15 +343,16 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	caps := access.Capabilities
 	allowed := false
+	controls := v.ID == codexDesktopSource || v.ID == codexCLISource && caps.CodexControls && caps.Live
 	switch action {
 	case "messages":
 		allowed = caps.IdleSend || caps.ActiveSend == "native-steer"
 	case "compact":
-		allowed = v.ID == codexDesktopSource && caps.IdleSend
+		allowed = controls && caps.IdleSend
 	case "permission":
-		allowed = v.ID == codexDesktopSource && len(caps.Settings) > 0
+		allowed = controls && len(caps.Settings) > 0
 	case "answer":
-		allowed = v.ID == codexDesktopSource && caps.Live && caps.ActiveSend == "native-steer"
+		allowed = controls && caps.Live && caps.ActiveSend == "native-steer"
 	case "stop":
 		allowed = caps.Stop
 	case "rename":

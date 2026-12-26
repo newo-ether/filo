@@ -47,6 +47,7 @@ type claudeBrokerRequest struct {
 }
 
 type claudeBrokerResponse struct {
+	Statuses         []protocol.SessionStatus   `json:"statuses,omitempty"`
 	TimestampVersion int                        `json:"timestampVersion,omitempty"`
 	Error            string                     `json:"error,omitempty"`
 	Missing          bool                       `json:"missing,omitempty"`
@@ -167,6 +168,7 @@ func (b *claudeBroker) call(ctx context.Context, r claudeBrokerRequest) (claudeB
 		response.Sessions = []protocol.Session{}
 		for _, session := range b.sessions {
 			response.Sessions = append(response.Sessions, session.Session())
+			response.Statuses = append(response.Statuses, session.TurnStatus())
 		}
 		return response, nil
 	}

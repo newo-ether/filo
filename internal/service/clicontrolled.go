@@ -75,7 +75,7 @@ func NewCLIControlledSessions(options CLIControlledOptions) (*CLIControlledSessi
 }
 
 func (s *CLIControlledSessions) Capabilities() protocol.AdapterCapabilities {
-	return protocol.AdapterCapabilities{History: true, Live: true, IdleSend: true,
+	return protocol.AdapterCapabilities{CodexControls: s.sharedFactory != nil && s.sharedFactory.daemon != nil, History: true, Live: true, IdleSend: true,
 		Stop: true, ActiveSend: "native-steer", Settings: []string{"model", "effort", "serviceTier"},
 		Rename: true, Archive: true, Uploads: true,
 		Models: s.metadata != nil || s.reader.Capabilities().Models,

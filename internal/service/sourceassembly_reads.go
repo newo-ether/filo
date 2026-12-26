@@ -66,3 +66,28 @@ func (s *sourceReader) ValidateAccess(ctx context.Context, id, binding string) e
 func (s *sourceReader) Statuses(ctx context.Context, ids []string) ([]protocol.SessionStatus, error) {
 	return s.SessionAPI.(StatusSource).Statuses(ctx, ids)
 }
+
+// Only an already admitted shared daemon thread can receive interactive controls.
+// No recovery, launch or fallback to a different owner is permitted.
+func (s *sourceReader) cliControl(ctx context.Context, id, action string, input map[string]any) error {
+	cli, ok := s.SessionAPI.(*CLIControlledSessions)
+	if !ok || protocol.AccessBinding(ctx) == "" || !cli.Capabilities().CodexControls || !cli.isShared(id) {
+		return taskAccessChanged()
+	}
+	ctx, err := cli.sharedContext(ctx, id)
+	if err != nil {
+		return err
+	}
+	if action == "answer" {
+		return cli.shared.answerPrompt(ctx, id, input)
+	}
+	return cli.shared.codexControl(ctx, id, action, input)
+}
+
+func (s *sourceReader) DesktopControl(ctx context.Context, id, action string, input map[string]any) error {
+	return s.cliControl(ctx, id, action, input)
+}
+
+func (s *sourceReader) Answer(ctx context.Context, id string, input map[string]any) error {
+	return s.cliControl(ctx, id, "answer", input)
+}

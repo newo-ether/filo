@@ -147,6 +147,15 @@ Claude Code sessions accept raw attachments when their fresh access permits inpu
 Claude upload access also requires a native private-directory grant; old brokers
 and their sessions retain their original permissions during upgrades.
 
+A verified shared CLI source and its current live session can both advertise
+`codexControls: true`. Require both grants before using the same permission,
+idle compact and answer routes described below on `codex-cli`. The native
+request must reach that exact connection. An absent flag grants no CLI control
+extension. Existing Desktop clients keep their original routes. Archived Claude
+Desktop catalog rows with archive access accept `unarchive` and return
+`unarchived: true`. Claude Code exposes bounded session statuses using Mod or
+executor turn identities. Do not infer completion from an idle status alone.
+
 Filo-owned CLI tasks support idle Send, native active-turn steering, exact-turn
 Stop and native-supported model, effort and service-tier settings. Normally
 launched CLI sessions use only the already-running verified official shared
@@ -359,7 +368,9 @@ Metadata GET and paged SSE support `toolDetails=lazy`. The outer projection
 shortens fields larger than 4 KiB and marks the activity `deferred`. Resolve
 the original bounded activity via the scoped payload route and its revision.
 
-Desktop answers may include indexed `artifacts` entries with a name and MIME.
+Codex Desktop and CLI answers may include indexed `artifacts` entries with a
+name and MIME. CLI reads are limited to the original native workspace. Only
+Desktop may use the external video-cache exception below.
 An audio or video embed can also carry its existing Markdown destination as
 `inlineLink` for placement. It occupies no image slot. A browser completion
 directive supplies a display title only and cannot authorize file access.

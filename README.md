@@ -50,11 +50,20 @@ Start Codex normally. Filo connects to the account's official shared daemon,
 which must already be running under the selected Windows account. Filo never
 starts or installs it; if the socket is missing, the source stays offline.
 
-Filo verifies the local peer and native handshake, lists at most 30 loaded main
-threads and follows only those IDs. It never resumes a thread just to observe it.
+Filo verifies the local peer and native handshake, reads up to eight pages of loaded
+IDs within one two-second discovery budget (240 IDs maximum), and follows only
+main threads matched to a live terminal. It never resumes a thread just to observe it.
 Inactive history is read separately by exact task ID. Settings changes count as
 applied only after fresh native confirmation for the same task. Qualified on
 Codex 0.164.0; other versions and service tiers are not guaranteed.
+
+A verified shared terminal can expose `codexControls` on both the source and
+the current session. This supports idle compaction, permission presets, and
+answers to supported requests delivered on that exact connection. Approvals
+owned solely by another client stay there. The native runtime must confirm
+permission changes or defer them to the next supported turn. CLI workspace
+files linked by the assistant use the same bounded download path as Desktop,
+without the external Desktop video-cache exception.
 
 Older Filo-owned CLI tasks keep bounded history, idle send, steering, stop,
 model/effort/tier settings, rename, archive and attachments. The `filo codex`

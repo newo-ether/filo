@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/newo-ether/filo/internal/protocol"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,4 +65,37 @@ func TestEncryptedDesktopImageUsesPrivateWorker(t *testing.T) {
 	if status != 200 || !bytes.Equal(body, pngBytes(t)) {
 		t.Fatalf("expected exact image, got status %d, %d bytes", status, len(body))
 	}
+}
+
+func TestCLIWorkspaceMediaRoundTripThroughPrivateWorker(t *testing.T) {
+	chain := newSourceMutationChain(t, codexCLISource)
+	data := []byte("cli-workspace-video")
+	file := writeFile(t, "output.mp4", data)
+	chain.native.page.ImageRoot = filepath.Dir(file)
+	msg := &chain.native.page.Messages[0]
+	msg.Role = "assistant"
+	msg.Text = "![Clip](output.mp4)"
+	path := chain.publicURL + "/v1/adapters/codex-cli/sessions/" + payloadSession
+	status, body := adapterRequest(t, chain.client, "GET", path+"?includeMetadata=true", nil, nil)
+	var page protocol.ConversationPage
+	if status != 200 || json.Unmarshal(body, &page) != nil || len(page.Nodes) == 0 || bytes.Contains(body, []byte(filepath.Dir(file))) {
+		t.Fatalf("bad CLI page %d", status)
+	}
+	for _, node := range page.Nodes {
+		if node.ID != msg.ID {
+			continue
+		}
+		for index := 0; index < 2; index++ {
+			req := Marshal([]any{map[string]any{"id": node.ID, "revision": node.Revision, "imageIndex": index}})
+			status, body = adapterRequest(t, chain.client, "GET", path+"/image?artifact=true&messages="+url.QueryEscape(string(req)), nil, nil)
+			if index == 0 && (status != 200 || !bytes.Equal(body, data)) {
+				t.Fatalf("download failed %d %s", status, body)
+			}
+			if index == 1 && status == 200 {
+				t.Fatal("served a different slot")
+			}
+		}
+		return
+	}
+	t.Fatal("worker lost the original message")
 }
