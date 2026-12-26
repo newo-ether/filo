@@ -26,6 +26,11 @@ type localEndpoint struct {
 	Cookie        string `json:"cookie,omitempty"`
 }
 
+type sessionAPI interface {
+	discover(context.Context, func(context.Context) error) (string, error)
+	request(context.Context, string, any, any) error
+}
+
 type localReader struct {
 	source, path string
 	client       *http.Client
@@ -67,6 +72,10 @@ func newLocalReader(source string) *localReader {
 			Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
+func (p *localReader) configured() bool {
+	_, err := os.Lstat(p.path)
+	return err == nil || !os.IsNotExist(err)
+}
 func (p *localReader) endpoint() (localEndpoint, string, error) {
 	var cfg localEndpoint
 	if !filepath.IsAbs(p.path) {
@@ -123,9 +132,15 @@ func (p *localReader) request(ctx context.Context, path string, input, out any) 
 	if err != nil {
 		return errors.New("Local session API unavailable")
 	}
+	return readSessionReply(response, out)
+}
+func readSessionReply(response *http.Response, out any) error {
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNoContent && out == nil {
+		return nil
+	}
 	if response.StatusCode != 200 {
-		return errors.New("Local session API refused the read")
+		return errors.New("Local session API refused the operation")
 	}
 	const maxBody = 8 << 20
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))

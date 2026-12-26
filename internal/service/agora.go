@@ -2,17 +2,12 @@ package service
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -29,7 +24,7 @@ type agoraProvider struct {
 }
 
 func openAgora(_ string) snapshotProvider {
-	return &agoraProvider{filepath.Join(os.Getenv("LOCALAPPDATA"), "AgoraDesktop", "filo-remote.key"), dialAgora}
+	return &agoraProvider{filepath.Join(os.Getenv("LOCALAPPDATA"), "AgoraDesktop", "filo-remote.key"), dialNativePipe}
 }
 
 func (p *agoraProvider) Scope(ctx context.Context) (string, error) {
@@ -44,88 +39,20 @@ func (p *agoraProvider) call(ctx context.Context, command map[string]any, out an
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(p.keyPath) {
-		return "", sourceUnsupported()
-	}
-	f, err := os.Open(p.keyPath)
+	key, err := readBridgeKey(p.keyPath)
 	if err != nil {
-		return "", sourceUnsupported()
-	}
-	key, err := io.ReadAll(io.LimitReader(f, 33))
-	f.Close()
-	if err != nil || len(key) != 32 {
-		return "", sourceUnsupported()
+		return "", err
 	}
 	hash := sha256.Sum256(key)
-	scope := providerIdentity("agora-desktop", hex.EncodeToString(hash[:]))
+	fingerprint := hex.EncodeToString(hash[:])
+	scope := providerIdentity("agora-desktop", fingerprint)
 	if expected := protocol.NativeScopeID(ctx); expected != "" && expected != scope {
 		return "", sourceAccessChanged()
 	}
-	dialCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
-	defer cancel()
-	conn, err := p.dial(dialCtx, "agora-filo-"+hex.EncodeToString(hash[:]))
-	if err != nil {
-		return "", errors.New("Agora Desktop remote is unavailable")
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	if err := exchangeAgora(conn, key, command, out); err != nil {
+	if err := bridgeCall(ctx, p.dial, "agora-filo-"+fingerprint, key, command, out); err != nil {
 		return "", err
 	}
 	return scope, nil
-}
-
-func exchangeAgora(c net.Conn, key []byte, command map[string]any, out any) error {
-	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return err
-	}
-	nonce := make([]byte, 32)
-	if _, err := io.ReadFull(c, nonce); err != nil {
-		return err
-	}
-	proof := func(role byte) []byte {
-		mac := hmac.New(sha256.New, key)
-		mac.Write([]byte{role})
-		mac.Write(nonce)
-		return mac.Sum(nil)
-	}
-	if _, err := c.Write(proof(1)); err != nil {
-		return err
-	}
-	response := make([]byte, 32)
-	if _, err := io.ReadFull(c, response); err != nil || !hmac.Equal(response, proof(2)) {
-		return sourceAccessChanged()
-	}
-	data, err := json.Marshal(command)
-	if err != nil || len(data) > 1<<20 {
-		return sourceUnsupported()
-	}
-	if err = c.SetDeadline(time.Now().Add(90 * time.Second)); err != nil {
-		return err
-	}
-	if err = binary.Write(c, binary.LittleEndian, uint32(len(data))); err != nil {
-		return err
-	}
-	if _, err = c.Write(data); err != nil {
-		return err
-	}
-	var length uint32
-	if err = binary.Read(c, binary.LittleEndian, &length); err != nil {
-		return err
-	}
-	if length == 0 || length > 8<<20 {
-		return errors.New("Invalid Desktop reply length")
-	}
-	body := make([]byte, length)
-	if _, err = io.ReadFull(c, body); err != nil {
-		return err
-	}
-	var status struct{ Refused bool }
-	if json.Unmarshal(body, &status) != nil || status.Refused {
-		return errors.New("Agora Desktop refused this operation")
-	}
-	return json.Unmarshal(body, out)
 }
 
 func (p *agoraProvider) Catalog(ctx context.Context, cursor string) (v protocol.SessionPage, err error) {

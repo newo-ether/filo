@@ -1,0 +1,57 @@
+package service
+
+import (
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+)
+
+// TestNativeInteropServer connects the Android production client to one
+// explicitly selected lab owner through a real private worker and public
+// encrypted transport. Both tokens are per-run. No endpoint or credential is
+// printed. The caller supplies a new rendezvous file in a private directory.
+func TestNativeInteropServer(t *testing.T) {
+	path := os.Getenv("FILO_TEST_INTEROP_FILE")
+	id := os.Getenv("FILO_TEST_NATIVE_SOURCE")
+	if path == "" || id == "" || os.Getenv("FILO_TEST_NATIVE_DISPOSABLE") != "1" {
+		t.Skip("isolated native profile required")
+	}
+	if sourceProfiles[id].open == nil {
+		t.Fatal("expected a snapshot provider")
+	}
+	adapter := providerAdapter(id, t.TempDir(), nil)
+	if key := os.Getenv("FILO_TEST_AGORA_KEY_PATH"); key != "" && id == "agora-desktop" {
+		adapter.Sessions.(*providerSurface).snapshotProvider.(*agoraProvider).keyPath = key
+	}
+	secret, public := entryTestToken(t), entryTestToken(t)
+	private := newTestServer(t, ServerOptions{Identity: &ServiceIdentity{SessionMode: "standalone"}, Token: secret, Adapters: []Adapter{adapter}})
+	worker, err := NewUserWorker(private.URL, StaticUserWorkerToken(secret), nil, "", DefaultUserWorkerTimeouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close()
+	gateway, err := NewPublicServer(ServerOptions{Token: public, Adapters: gatewaySourceAdapters([]string{id}, worker, func(string, string) {}, Adapter{}, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(gateway)
+	defer s.Close()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(s.URL + "\n" + public + "\n")
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+	for end := time.Now().Add(210 * time.Second); time.Now().Before(end); {
+		if _, err = os.Stat(path); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	t.Fatal("interop reader did not finish")
+}

@@ -9,7 +9,7 @@ func TestCatalogPreservesLegacyProjectionAndExplicitRevocation(t *testing.T) {
 	var info infoResponse
 	rows := []protocol.AdapterDescriptor{{ID: codexCLISource}, {ID: "future-provider"}, {ID: claudeDesktopSource}}
 	info.addSources(rows)
-	if len(info.Adapters) != 2 || info.Adapters[1].ID != claudeDesktopSource || info.Extensions["sourceCatalog"] != 1 || len(info.Sources) != 3 || info.Sources[1].ID != rows[1].ID {
+	if len(info.Adapters) != 2 || info.Adapters[1].ID != claudeDesktopSource || info.Extensions["sourceCatalog"] != protocol.SourceCatalogV1 || len(info.Sources) != 3 || info.Sources[1].ID != rows[1].ID {
 		t.Fatal(info)
 	}
 	ceiling := withControls(codexDesktopSource, fixtureCaps())

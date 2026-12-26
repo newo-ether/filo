@@ -40,17 +40,25 @@ func TestExtendedProvidersThroughWorkerAndGateway(t *testing.T) {
 				return
 			}
 			value := `{"items":[{"sessionId":"ses_fixture","updatedAt":2000,"projections":{"values":{"title":"Harness test"}}}]}`
+			if q.Method == "session/list" && q.Payload.Args["_request"] == nil {
+				t.Error("missing _request")
+			}
 			if q.Method == "session/page" {
-				if q.Payload.Args["address"].(map[string]any)["sessionId"] != "ses_fixture" {
+				args, ok := q.Payload.Args["request"].(map[string]any)
+				if !ok {
+					t.Error("missing request")
+					return
+				}
+				if args["address"].(map[string]any)["sessionId"] != "ses_fixture" {
 					t.Error("wrong target")
 				}
-				if before, ok := q.Payload.Args["beforeSeq"]; ok {
-					if before != float64(3) || q.Payload.Args["throughSeq"] != float64(4) {
+				if before, ok := args["beforeSeq"]; ok {
+					if before != float64(3) || args["throughSeq"] != float64(5) {
 						t.Error("lost history cutoff")
 					}
 					value = `{"cursor":4,"records":[{"type":"event","event":{"type":"user/message","seq":1,"time":1,"data":{"role":"user","id":"z","content":[{"type":"text","text":"past"}]}}}]}`
 				} else {
-					value = `{"cursor":4,"hasMore":true,"records":[{"type":"event","event":{"type":"user/message","seq":3,"time":1000,"data":{"role":"user","id":"b","content":[{"type":"text","text":"ask"}]}}},{"type":"event","event":{"type":"assistant/message","seq":4,"time":2000,"data":{"message":{"role":"assistant","id":"a","content":[{"type":"text","text":"hello"}]}}}}]}`
+					value = `{"cursor":5,"hasMore":true,"records":[{"type":"event","event":{"type":"user/message","seq":3,"time":1000,"data":{"role":"user","id":"b","content":[{"type":"text","text":"ask"}]}}},{"type":"event","event":{"type":"user/message","seq":4,"time":1000,"data":{"role":"user","source":{"kind":"runtime-context"},"id":"internal","content":[{"type":"text","text":"private context"}]}}},{"type":"event","event":{"type":"assistant/message","seq":5,"time":2000,"data":{"message":{"role":"assistant","id":"a","content":[{"type":"text","text":"hello"}]}}}}]}`
 				}
 			}
 			fmt.Fprintf(w, `{"rpcId":%q,"type":"server-response","result":{"ok":true,"value":%s}}`, q.RpcID, value)
@@ -59,7 +67,7 @@ func TestExtendedProvidersThroughWorkerAndGateway(t *testing.T) {
 		}
 	}))
 	defer native.Close()
-	ids := []string{"opencode", "deepseek-harness"}
+	ids := []string{"opencode-desktop", "deepseek-desktop"}
 	var private []Adapter
 	path := filepath.Join(dir, "Filo", "providers")
 	if err := os.MkdirAll(path, 0700); err != nil {
@@ -73,7 +81,7 @@ func TestExtendedProvidersThroughWorkerAndGateway(t *testing.T) {
 		private = append(private, providerAdapter(id, dir, nil))
 	}
 	_, base, client := extendedServer(t, ids, private)
-	status, body := adapterRequest(t, client, "GET", base+"/v1/info", nil, nil)
+	status, body := adapterRequest(t, client, "GET", base+"/v1/info?sourceCatalog=2", nil, nil)
 	var info infoResponse
 	if status != 200 || json.Unmarshal(body, &info) != nil || len(info.Sources) != 2 || len(info.Adapters) != 0 || info.Sources[0].NativeScopeID == info.Sources[1].NativeScopeID {
 		t.Fatalf("discovery %d %s", status, body)
@@ -135,13 +143,14 @@ func extendedServer(t *testing.T, ids []string, private []Adapter) (*Server, str
 func TestAbsentProvidersHaveNoGrants(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("XDG_STATE_HOME", root)
 	ids := []string{"agora-desktop", "opencode", "deepseek-harness"}
 	var adapters []Adapter
 	for _, id := range ids {
 		adapters = append(adapters, providerAdapter(id, root, nil))
 	}
 	_, base, client := extendedServer(t, ids, adapters)
-	status, data := adapterRequest(t, client, "GET", base+"/v1/info", nil, nil)
+	status, data := adapterRequest(t, client, "GET", base+"/v1/info?sourceCatalog=2", nil, nil)
 	var info infoResponse
 	if status != 200 || json.Unmarshal(data, &info) != nil || len(info.Sources) != 3 {
 		t.Fatalf("discovery %d %s", status, data)

@@ -62,11 +62,19 @@ that broker or interrupting accepted work. Unknown time remains null across forw
 
 ## Ordered source catalog and controls
 
-When additional sources are configured, protocol 2 adds `extensions.sourceCatalog=1`
-and an ordered `sources` list of at most seven descriptors. The original `adapters`
-projection retains the original four identities only, in their relative order.
-A new-only installation omits that projection and has no legacy Desktop routes.
-Clients validate unique registered identities and the matching original projection.
+A client supporting the split sources requests `GET /v1/info?sourceCatalog=2`.
+An older service can ignore the optional query. For older callers the gateway
+keeps the four original `adapters` and the ordered seven-source `sources`
+projection with `extensions.sourceCatalog=1` when needed. Callers advertising
+version 2 can also receive `extensions.sourceCatalog=2` with up to eleven
+descriptors. This adds `opencode-desktop`, `deepseek-desktop`, `antigravity-cli`
+and `antigravity-desktop`. All levels keep the same public protocol version 2.
+The worker always advertises all configured sources to its private gateway.
+
+The `adapters` projection retains the original four identities in relative order.
+A new-only installation has no legacy Desktop routes. When a caller supports
+none of the installed sources, its adapter list is empty. Clients validate
+unique registered identities, catalog membership and the matching original projection.
 A configured source can be unavailable. No other provider takes over its route.
 
 Optional `capabilities.controls` has independent boolean `compact`, `permission`,

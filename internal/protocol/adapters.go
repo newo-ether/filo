@@ -45,8 +45,9 @@ func NativeScopeID(ctx context.Context) string {
 // MultiAdapterVersion is an optional extension to application protocol 2.
 const MultiAdapterVersion = 1
 const LegacyMaxAdapters = 4
-const SourceCatalogVersion = 1
-const MaxAdapters = 7
+const SourceCatalogV1 = 1
+const SourceCatalogVersion = 2
+const MaxAdapters = 11
 
 // SessionControls are independent of message delivery. An explicit empty
 // object revokes all controls, including compatibility defaults.

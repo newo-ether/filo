@@ -10,16 +10,21 @@ import (
 type sourceProfile struct {
 	family, origin string
 	legacy         bool
+	splitClient    bool
 	ceiling        func() protocol.AdapterCapabilities
 	gatewayUploads bool
 	open           providerFactory
 }
 
 var sourceProfiles = map[string]sourceProfile{
-	"deepseek-harness": {family: "deepseek", origin: "cli", ceiling: snapshotCapabilities, open: openHarness},
-	"opencode":         {family: "opencode", origin: "cli", ceiling: snapshotCapabilities, open: openCode},
-	"agora-desktop":    {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora},
-	codexDesktopSource: {family: "codex", origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
+	"antigravity-cli":     {splitClient: true, family: "antigravity", origin: "cli", ceiling: gravityCLICapabilities, open: openGravityCLI},
+	"antigravity-desktop": {splitClient: true, family: "antigravity", origin: "desktop", ceiling: gravityDesktopCapabilities, open: openGravityDesktop},
+	"deepseek-harness":    {family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
+	"deepseek-desktop":    {splitClient: true, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
+	"opencode":            {family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
+	"opencode-desktop":    {splitClient: true, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
+	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora},
+	codexDesktopSource:    {family: "codex", origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
 	codexCLISource: {family: "codex", origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
 		c := desktopSourceCapabilities(true)
 		c.Create = false
@@ -53,13 +58,23 @@ func withControls(id string, c protocol.AdapterCapabilities) protocol.AdapterCap
 
 func (info *infoResponse) addSources(descriptors []protocol.AdapterDescriptor) {
 	info.Extensions = map[string]int{"multiAdapter": protocol.MultiAdapterVersion}
+	if len(descriptors) == 0 {
+		info.Adapters = []protocol.AdapterDescriptor{}
+	}
 	for _, d := range descriptors {
 		if sourceProfiles[d.ID].legacy {
 			info.Adapters = append(info.Adapters, d)
 		}
 	}
 	if len(info.Adapters) != len(descriptors) {
-		info.Extensions["sourceCatalog"] = protocol.SourceCatalogVersion
+		version := protocol.SourceCatalogV1
+		for _, d := range descriptors {
+			if sourceProfiles[d.ID].splitClient {
+				version = protocol.SourceCatalogVersion
+				break
+			}
+		}
+		info.Extensions["sourceCatalog"] = version
 		info.Sources = descriptors
 	}
 }

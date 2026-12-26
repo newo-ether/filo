@@ -1,7 +1,7 @@
 # Agent integration architecture
 
 Filo is an independent service between remote clients and local agent harnesses.
-The Windows installer discovers up to seven native sources under one Windows account,
+The Windows installer discovers up to eleven native sources under one Windows account,
 lets the user select them, and installs their required Filo components automatically.
 Selection identifies the native source and account, not a running process. WSL
 clients are outside this Windows integration.
@@ -13,8 +13,12 @@ clients are outside this Windows integration.
 | `claude-code` | Native Mod observation, submitted/observed input, next-request effort and exact-turn Stop; existing Filo-owned execution; no new conversations |
 | `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop, bound native Rename, plus an anchor-backed full session catalog with cross-session stop, rename, archive and unarchive (dormant rows refuse Send: the native wake-up delivers a peer envelope, not a user message); requires at least one live Desktop Code session and is unavailable with all Desktop windows closed; no external model catalog or model switching; no Chat or Cowork support |
 | `agora-desktop` | Selected user's opt-in DesktopRuntime named pipe |
-| `opencode` | Local OpenCode v2 read-only session API |
-| `deepseek-harness` | Local Session Controller read-only RPC |
+| `opencode` | Selected live terminal route through the native TUI plugin |
+| `opencode-desktop` | Native OpenCode Desktop service and its session catalog |
+| `deepseek-harness` | Already loaded CLI agents through the Session Controller plugin |
+| `deepseek-desktop` | Desktop profile of the native Session Controller plugin |
+| `antigravity-cli` | CLI hub with a process-owned presence lock for each attached conversation |
+| `antigravity-desktop` | Antigravity application hub with its own catalog and model access |
 
 [Provider admission](session-providers.md) describes the common read interface,
 optional command interfaces, prerequisites and currently qualified paths.

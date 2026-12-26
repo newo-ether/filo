@@ -1,0 +1,304 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/newo-ether/filo/internal/protocol"
+)
+
+type gravityStep struct {
+	Type, Status string
+	Metadata     struct {
+		CreatedAt, StartedAt, CompletedAt time.Time
+		ExecutionID, GeneratorModel       string
+		ToolCall                          struct{ ID, Name, ArgumentsJSON string }
+		ModelUsage                        struct{ InputTokens, OutputTokens json.Number }
+		SourceTrajectoryStepInfo          struct {
+			CascadeID, TrajectoryID string
+			StepIndex               int
+		}
+	}
+	UserInput *struct {
+		UserResponse, ClientMessageID string
+		Items                         []struct{ Text string }
+		// Except for native model selection the configuration is opaque. It
+		// remains on the private worker and is never sent to the phone.
+		UserConfig json.RawMessage
+	}
+	PlannerResponse *struct{ Response, ModifiedResponse string }
+	RunCommand      *struct {
+		CommandLine    string
+		ExitCode       *int
+		CombinedOutput struct{ Full string }
+	}
+	ErrorMessage *struct {
+		Error struct {
+			UserErrorMessage, ShortError string
+			ErrorCode                    int
+		}
+	}
+	Error                *struct{ ShortError string }
+	RequestedInteraction *gravityInteraction
+}
+
+type gravitySteps struct {
+	limit int
+	items []gravityStep
+}
+
+// The native API accepts an offset but can stream all remaining steps. Stop
+// decoding at the page boundary and never request the full agent trace.
+func (s *gravitySteps) decode(response *http.Response) error {
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New("Antigravity history unavailable")
+	}
+	decoder := json.NewDecoder(io.LimitReader(response.Body, 16<<20))
+	if first, err := decoder.Token(); err != nil || first != json.Delim('{') {
+		return sourceUnsupported()
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return sourceUnsupported()
+		}
+		if key != "steps" {
+			var skip json.RawMessage
+			if decoder.Decode(&skip) != nil {
+				return sourceUnsupported()
+			}
+			continue
+		}
+		if begin, err := decoder.Token(); err != nil || begin != json.Delim('[') {
+			return sourceUnsupported()
+		}
+		for len(s.items) < s.limit && decoder.More() {
+			var step gravityStep
+			if decoder.Decode(&step) != nil {
+				return sourceUnsupported()
+			}
+			s.items = append(s.items, step)
+		}
+		if len(s.items) != s.limit {
+			return sourceAccessChanged()
+		}
+		return nil
+	}
+	return sourceAccessChanged()
+}
+
+func gravityPath(raw string) string {
+	uri, err := url.Parse(raw)
+	if err != nil || uri.Scheme != "file" || uri.Host != "" {
+		return ""
+	}
+	path := uri.Path
+	if len(path) >= 3 && path[0] == '/' && path[2] == ':' {
+		path = path[1:]
+	}
+	return filepath.FromSlash(path)
+}
+
+func (r gravityRow) steps(ctx context.Context, start, end int) ([]gravityStep, error) {
+	if start < 0 || end < start || end > r.StepCount || end-start > 64 {
+		return nil, sourceUnsupported()
+	}
+	if start == end {
+		return nil, nil
+	}
+	batch := gravitySteps{limit: end - start}
+	if err := r.host.call(ctx, "GetCascadeTrajectorySteps", map[string]any{"cascadeId": r.id, "stepOffset": start}, &batch); err != nil {
+		return nil, err
+	}
+	for i, s := range batch.items {
+		ref := s.Metadata.SourceTrajectoryStepInfo
+		if ref.CascadeID != "" && (ref.CascadeID != r.id || ref.TrajectoryID != r.TrajectoryID || ref.StepIndex != start+i) {
+			return nil, sourceAccessChanged()
+		}
+	}
+	return batch.items, nil
+}
+
+func (s gravityStep) turn(r gravityRow) string {
+	if id := s.Metadata.ExecutionID; validSessionRef(id) {
+		return id
+	}
+	return providerIdentity(r.id, r.TrajectoryID, strconv.Itoa(r.LastUserInputStepIndex))
+}
+func (s gravityStep) tool() sourcePart {
+	tool := s.Metadata.ToolCall
+	p := sourcePart{Type: "tool", ID: tool.ID, Name: tool.Name, Status: "running"}
+	if json.Valid([]byte(tool.ArgumentsJSON)) {
+		p.Input = json.RawMessage(tool.ArgumentsJSON)
+	}
+	switch s.Status {
+	case "CORTEX_STEP_STATUS_DONE":
+		p.Status = "succeeded"
+	case "CORTEX_STEP_STATUS_ERROR", "CORTEX_STEP_STATUS_CANCELED", "CORTEX_STEP_STATUS_CANCELLED":
+		p.Status = "failed"
+	}
+	if s.Error != nil {
+		p.Output = s.Error.ShortError
+		p.Status = "failed"
+	}
+	if cmd := s.RunCommand; cmd != nil {
+		if cmd.ExitCode != nil {
+			p.Output = "Command returned " + strconv.Itoa(*cmd.ExitCode)
+			if cmd.CombinedOutput.Full != "" {
+				p.Output += "\n" + cmd.CombinedOutput.Full
+			}
+			if *cmd.ExitCode != 0 {
+				p.Status = "failed"
+			}
+		}
+	}
+	if !s.Metadata.StartedAt.IsZero() && s.Metadata.CompletedAt.After(s.Metadata.StartedAt) {
+		p.Duration = s.Metadata.CompletedAt.Sub(s.Metadata.StartedAt).Milliseconds()
+	}
+	return p
+}
+
+func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, steps []gravityStep) {
+	for i, s := range steps {
+		id := "ag-" + providerIdentity(r.id, r.TrajectoryID, strconv.Itoa(start+i))
+		turn := s.turn(r)
+		at := nativeTimestamp(nil)
+		if !s.Metadata.CreatedAt.IsZero() {
+			at = protocol.Number(s.Metadata.CreatedAt.UnixMilli())
+		}
+		var part sourcePart
+		switch {
+		case s.UserInput != nil:
+			u := s.UserInput
+			text := u.UserResponse
+			if text == "" {
+				for _, item := range u.Items {
+					text += item.Text
+				}
+			}
+			if text == "" {
+				continue
+			}
+			m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: id, NativeID: id, TurnID: turn, Timestamp: at, Role: "user", ClientID: nativeClientID(u.ClientMessageID)}, Text: protocol.Text(text)}
+			page.Messages = append(page.Messages, m)
+			continue
+		case s.PlannerResponse != nil:
+			text := s.PlannerResponse.ModifiedResponse
+			if text == "" {
+				text = s.PlannerResponse.Response
+			}
+			part = sourcePart{Type: "text", Text: text}
+		case s.ErrorMessage != nil:
+			e := s.ErrorMessage.Error
+			msg := e.UserErrorMessage
+			if msg == "" {
+				msg = e.ShortError
+			}
+			if msg == "" {
+				msg = "Antigravity could not complete this request"
+			}
+			if e.ErrorCode == 403 {
+				msg = "Antigravity denied model access (403). Check account verification and plan access in Antigravity."
+			}
+			part = sourcePart{Type: "error", Text: msg}
+		case s.Metadata.ToolCall.Name != "":
+			part = s.tool()
+		default:
+			continue
+		}
+		appendSourceParts(page, id, turn, at, []sourcePart{part})
+	}
+}
+
+func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol.ConversationPage, error) {
+	var page protocol.ConversationPage
+	row, err := p.lookup(ctx, id)
+	if err != nil {
+		return page, err
+	}
+	end := row.StepCount
+	if cursor != "" {
+		bound, cut, ok := strings.Cut(cursor, "/")
+		n, e := strconv.Atoi(cut)
+		if !ok || e != nil || n <= 0 || n > end || bound != row.TrajectoryID {
+			return page, sourceAccessChanged()
+		}
+		end = n
+	}
+	start := max(0, end-48)
+	steps, err := row.steps(ctx, start, end)
+	if err != nil {
+		return page, err
+	}
+	if start > 0 {
+		v := row.TrajectoryID + "/" + strconv.Itoa(start)
+		page.NextCursor = &v
+	}
+	projectGravity(&page, row, start, steps)
+	if cursor == "" {
+		page.Runtime = p.runtime(ctx, row, steps)
+	}
+	return page, nil
+}
+func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gravityStep) *protocol.Runtime {
+	title := r.session().Title
+	rt := &protocol.Runtime{Title: &title, Status: "idle"}
+	var model string
+	for _, s := range steps {
+		if m := s.Metadata.GeneratorModel; m != "" {
+			model = m
+		}
+		if u := s.UserInput; u != nil {
+			var cfg struct {
+				PlannerConfig    struct{ PlanModel string }
+				CheckpointConfig struct{ MaxTokenLimit float64 }
+			}
+			if json.Unmarshal(u.UserConfig, &cfg) == nil {
+				if cfg.PlannerConfig.PlanModel != "" {
+					model = cfg.PlannerConfig.PlanModel
+				}
+				if n := cfg.CheckpointConfig.MaxTokenLimit; n > 0 {
+					rt.ContextWindow = &n
+				}
+			}
+		}
+		input, _ := s.Metadata.ModelUsage.InputTokens.Float64()
+		output, _ := s.Metadata.ModelUsage.OutputTokens.Float64()
+		if n := input + output; n > 0 {
+			rt.ContextTokens = &n
+		}
+	}
+	if data, err := r.host.models(ctx); err == nil {
+		if model == "" {
+			model = data.DefaultOverrideModelConfig.ModelOrAlias.Model
+		}
+		for _, m := range data.ClientModelConfigs {
+			if m.ModelOrAlias.Model == model && m.ModelID != "" {
+				rt.Model = &m.ModelID
+				break
+			}
+		}
+	}
+	if pending, ok := p.selection(r); ok {
+		rt.SettingsChange = &pending
+	}
+	if r.active() && len(steps) > 0 {
+		turn := steps[len(steps)-1].turn(r)
+		rt.Status, rt.ActiveTurnID = "active", &turn
+		rt.ActiveTurnHasUserMessage = protocol.Known(true)
+		if q, _ := r.pending(steps); q != nil {
+			rt.ActiveTurnID = &q.TurnID
+			rt.Question = q
+		}
+	}
+	return rt
+}

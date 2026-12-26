@@ -221,7 +221,7 @@ type infoResponse struct {
 	Desktop              *DesktopStatus               `json:"desktop,omitempty"`
 	Build                buildInfo                    `json:"build"`
 	Extensions           map[string]int               `json:"extensions,omitempty"`
-	Adapters             []protocol.AdapterDescriptor `json:"adapters,omitempty"`
+	Adapters             []protocol.AdapterDescriptor `json:"adapters,omitzero"`
 	Sources              []protocol.AdapterDescriptor `json:"sources,omitempty"`
 }
 
@@ -369,7 +369,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		}
 		return s.respond(w, http.StatusOK, value)
 	case request.Method == http.MethodGet && path == "/v1/info":
-		return s.info(w, request.Context())
+		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2")
 	case request.Method == http.MethodPost && path == "/v1/shutdown" && s.onShutdown != nil && s.local(request):
 		return s.shutdownRequest(w, request)
 	case request.Method == http.MethodGet && path == "/v1/sessions/status":
@@ -423,7 +423,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 	return s.session(w, request, id, action, cursor, excludedTurns)
 }
 
-func (s *Server) info(w *tracking, ctx context.Context) error {
+func (s *Server) info(w *tracking, ctx context.Context, splitClients bool) error {
 	ctx = withSourceInfoSnapshot(ctx)
 	info := infoResponse{
 		SupportsRawUploads:   s.uploads != nil,
@@ -446,6 +446,11 @@ func (s *Server) info(w *tracking, ctx context.Context) error {
 	if s.adapters != nil {
 		var descriptors []protocol.AdapterDescriptor
 		for _, id := range s.adapterOrder {
+			// Older clients reject the entire host if even one source
+			// falls outside their catalog. Keep their original projection.
+			if !splitClients && sourceProfiles[id].splitClient {
+				continue
+			}
 			descriptors = append(descriptors, s.adapters[id].descriptor(ctx))
 		}
 		info.addSources(descriptors)

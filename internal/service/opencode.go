@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"math"
 	"net/url"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -11,9 +10,18 @@ import (
 
 // OpenCode v2 pages are requested newest first. A continuation already
 // includes the ordering and cannot carry a second order parameter.
-type openCodeProvider struct{ *localReader }
+type openCodeProvider struct{ sessionAPI }
 
-func openCode(_ string) snapshotProvider { return &openCodeProvider{newLocalReader("opencode")} }
+func openCode(_ string) snapshotProvider {
+	return &openCodeProvider{&terminalService{localPool("opencode")}}
+}
+func openCodeDesktop(_ string) snapshotProvider {
+	old := newLocalReader("opencode-desktop")
+	if old.configured() {
+		return &openCodeProvider{old}
+	}
+	return &openCodeProvider{newCodeService()}
+}
 
 type openCodePage[T any] struct {
 	Data   []T
@@ -21,12 +29,16 @@ type openCodePage[T any] struct {
 }
 type openCodeSession struct {
 	ID, ParentID, Title, Subpath string
-	Time                         struct{ Updated int64 }
+	Time                         struct{ Updated, Busy, Idle, Archived int64 }
+	Model                        codeModelRef
+	Location                     struct{ Directory string }
 }
-type openCodeMessage struct {
-	ID, Type, Text string
-	Time           struct{ Created *int64 }
-	Content        []textPart
+
+func (s openCodeSession) directory() string {
+	if s.Location.Directory != "" {
+		return s.Location.Directory
+	}
+	return s.Subpath
 }
 
 func (p *openCodeProvider) Scope(ctx context.Context) (string, error) {
@@ -65,7 +77,12 @@ func (p *openCodeProvider) Catalog(ctx context.Context, cursor string) (protocol
 		if row.Title == "" {
 			row.Title = row.ID
 		}
-		page.Sessions = append(page.Sessions, protocol.Session{ID: row.ID, ParentID: row.ParentID, Title: protocol.Text(row.Title), Cwd: row.Subpath, UpdatedAt: float64(row.Time.Updated / 1000)})
+		page.Sessions = append(page.Sessions, row.session())
+		if row.Time.Busy > row.Time.Idle {
+			status := "active"
+			turn := row.activeTurn()
+			page.Statuses = append(page.Statuses, protocol.SessionStatus{ID: row.ID, Status: &status, ActiveTurnID: &turn})
+		}
 	}
 	return page, nil
 }
@@ -82,23 +99,17 @@ func (p *openCodeProvider) Page(ctx context.Context, id, cursor string) (protoco
 		return page, sourceUnsupported()
 	}
 	page.NextCursor = raw.Cursor.Next
-	for i := len(raw.Data) - 1; i >= 0; i-- {
-		row := raw.Data[i]
-		if row.Type != "user" && row.Type != "assistant" {
-			continue
+	if err := projectOpenCode(&page, raw.Data); err != nil {
+		return protocol.ConversationPage{}, err
+	}
+	if cursor == "" && p.native() {
+		s, err := p.session(ctx, id)
+		if err != nil {
+			return protocol.ConversationPage{}, err
 		}
-		if row.ID == "" {
-			return protocol.ConversationPage{}, sourceUnsupported()
+		if err := p.live(ctx, &page, s); err != nil {
+			return protocol.ConversationPage{}, err
 		}
-		text := row.Text
-		if row.Type == "assistant" {
-			text = textContent(row.Content)
-		}
-		at := protocol.Number(math.NaN())
-		if row.Time.Created != nil {
-			at = protocol.Number(*row.Time.Created)
-		}
-		appendNativeText(&page, row.ID, row.Type, text, at)
 	}
 	return page, nil
 }

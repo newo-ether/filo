@@ -6,25 +6,46 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"strconv"
-	"strings"
+	"sort"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
-// Only cold-safe Session Controller methods are used. Browsing never
-// activates an agent or starts a second host.
-type harnessProvider struct{ *localReader }
+// Desktop may browse stored history. The terminal source can see only agents
+// already loaded by their native owner.
+type harnessProvider struct {
+	sessionAPI
+	pool *bridgePool
+}
 
 func openHarness(_ string) snapshotProvider {
-	return &harnessProvider{newLocalReader("deepseek-harness")}
+	return &harnessProvider{pool: localPool("deepseek-harness")}
+}
+func (p *harnessProvider) liveOnly() bool {
+	return p.pool != nil && p.pool.source == "deepseek-harness"
+}
+func openHarnessDesktop(_ string) snapshotProvider {
+	old := newLocalReader("deepseek-desktop")
+	if old.configured() {
+		return &harnessProvider{sessionAPI: old}
+	}
+	return &harnessProvider{pool: localPool("deepseek-desktop")}
 }
 
 func (p *harnessProvider) rpc(ctx context.Context, method string, args any, out any) error {
+	if p.pool != nil {
+		return sourceUnsupported()
+	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	id := hex.EncodeToString(nonce[:])
-	input := map[string]any{"type": "client-request", "rpcId": id, "method": method, "payload": map[string]any{"args": args}}
+	// Typert matches formal parameter names, including the leading underscore
+	// on the empty list request. An unwrapped argument object is rejected.
+	field := "request"
+	if method == "session/list" {
+		field = "_request"
+	}
+	input := map[string]any{"type": "client-request", "rpcId": id, "method": method, "payload": map[string]any{"args": map[string]any{field: args}}}
 	var reply struct {
 		Type, RpcID string
 		Result      struct {
@@ -42,12 +63,21 @@ func (p *harnessProvider) rpc(ctx context.Context, method string, args any, out 
 }
 
 type harnessSession struct {
-	SessionID, ParentSessionID, Cwd string
-	UpdatedAt                       int64
-	Projections                     struct{ Values struct{ Title string } }
+	SessionID, ParentSessionID, Cwd     string
+	UpdatedAt                           int64
+	Projections                         struct{ Values harnessValues }
+	Running, AgentAvailable, Compacting bool
+	Queue                               []harnessMessage
+	Question                            *harnessQuestion
+	host                                nativeHost
+	ambiguous                           bool
 }
 
 func (p *harnessProvider) Scope(ctx context.Context) (string, error) {
+	if p.pool != nil {
+		_, scope, err := p.pool.hosts(ctx)
+		return scope, err
+	}
 	return p.discover(ctx, func(ctx context.Context) error {
 		var probe struct{ Items []json.RawMessage }
 		if err := p.rpc(ctx, "session/list", struct{}{}, &probe); err != nil {
@@ -61,25 +91,22 @@ func (p *harnessProvider) Scope(ctx context.Context) (string, error) {
 }
 
 func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.SessionPage, error) {
-	var raw struct{ Items []harnessSession }
 	var page protocol.SessionPage
-	if err := p.rpc(ctx, "session/list", struct{}{}, &raw); err != nil {
+	items, err := p.rows(ctx)
+	if err != nil {
 		return page, err
-	}
-	if raw.Items == nil {
-		return page, sourceUnsupported()
 	}
 	from := 0
 	if cursor != "" {
-		for from < len(raw.Items) && raw.Items[from].SessionID != cursor {
+		for from < len(items) && items[from].SessionID != cursor {
 			from++
 		}
-		if from == len(raw.Items) {
+		if from == len(items) {
 			return page, sourceAccessChanged()
 		}
 	}
 	page.Sessions = []protocol.Session{}
-	for _, item := range raw.Items[from:] {
+	for _, item := range items[from:] {
 		if !validSessionRef(item.SessionID) {
 			return protocol.SessionPage{}, sourceUnsupported()
 		}
@@ -87,86 +114,141 @@ func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.
 			page.NextCursor = &item.SessionID
 			break
 		}
-		title := item.Projections.Values.Title
-		if title == "" {
-			title = item.SessionID
+		page.Sessions = append(page.Sessions, item.session())
+		if item.Running {
+			status := "active"
+			v := protocol.SessionStatus{ID: item.SessionID, Status: &status}
+			if item.Question != nil {
+				v.RequestID = item.Question.ID
+				v.Approval = item.Question.Approval
+			}
+			page.Statuses = append(page.Statuses, v)
 		}
-		page.Sessions = append(page.Sessions, protocol.Session{ID: item.SessionID, ParentID: item.ParentSessionID, Title: protocol.Text(title), Cwd: item.Cwd, UpdatedAt: float64(item.UpdatedAt / 1000)})
 	}
 	return page, nil
+}
+
+type harnessModel struct {
+	Provider, Model, ReasoningEffort string
+}
+
+func (m harnessModel) key() string {
+	if m.Provider == "" || m.Model == "" {
+		return ""
+	}
+	return m.Provider + "/" + m.Model
+}
+
+type harnessValues struct {
+	Title          string
+	ModelSelection struct{ Next, LastUsed harnessModel }
+	Permissions    struct{ CurrentValue string }
+}
+
+func (v harnessValues) model() harnessModel {
+	if v.ModelSelection.Next.key() != "" {
+		return v.ModelSelection.Next
+	}
+	return v.ModelSelection.LastUsed
 }
 
 type harnessMessage struct {
-	ID, Role string
-	Content  []textPart
+	ID, Role, ToolCallID string
+	Content              []textPart
+	IsError              bool
+	Source               struct{ Kind, RPCID string }
+}
+type harnessQuestion struct {
+	ID, Detail string
+	Approval   bool
+	Questions  []protocol.QuestionItem
 }
 
-func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol.ConversationPage, error) {
-	var raw struct {
-		Cursor  int64
-		HasMore bool
-		Records []struct {
-			Type  string
-			Event struct {
-				Type string
-				Seq  int64
-				Time protocol.Number
-				Data json.RawMessage
+func (row harnessSession) session() protocol.Session {
+	title := row.Projections.Values.Title
+	if title == "" {
+		title = row.SessionID
+	}
+	return protocol.Session{ID: row.SessionID, Title: protocol.Text(title), Cwd: row.Cwd, ParentID: row.ParentSessionID, UpdatedAt: nativeSeconds(row.UpdatedAt)}
+}
+
+// Prefer the owner already running this conversation. Never guess between
+// independent stores or write through a cold copy of a live agent.
+func (p *harnessProvider) rows(ctx context.Context) ([]harnessSession, error) {
+	var hosts []nativeHost
+	if p.pool != nil {
+		live, _, err := p.pool.hosts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		hosts = live
+	} else {
+		hosts = []nativeHost{{}}
+	}
+	byID := make(map[string]harnessSession)
+	for _, h := range hosts {
+		var data struct{ Items []harnessSession }
+		var err error
+		if p.pool == nil {
+			err = p.rpc(ctx, "session/list", struct{}{}, &data)
+		} else {
+			err = h.call(ctx, "session/list", struct{}{}, &data)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if data.Items == nil {
+			return nil, sourceUnsupported()
+		}
+		for _, row := range data.Items {
+			if p.liveOnly() && !row.AgentAvailable {
+				continue
 			}
-		}
-	}
-	var page protocol.ConversationPage
-	args := map[string]any{"address": map[string]string{"kind": "session", "sessionId": id}, "maxMessages": 48}
-	if cursor != "" {
-		cut, before, ok := strings.Cut(cursor, "/")
-		bound, err := strconv.ParseInt(cut, 10, 64)
-		limit, e := strconv.ParseInt(before, 10, 64)
-		if !ok || err != nil || e != nil || limit < 1 || bound < limit {
-			return page, sourceUnsupported()
-		}
-		args["throughSeq"] = bound
-		args["beforeSeq"] = limit
-	}
-	if err := p.rpc(ctx, "session/page", args, &raw); err != nil {
-		return page, err
-	}
-	if raw.Records == nil {
-		return page, sourceUnsupported()
-	}
-	for _, record := range raw.Records {
-		e := record.Event
-		if record.Type != "event" {
-			return protocol.ConversationPage{}, sourceUnsupported()
-		}
-		var msg harnessMessage
-		switch e.Type {
-		case "user/message":
-			if json.Unmarshal(e.Data, &msg) != nil || msg.Role != "user" {
-				return protocol.ConversationPage{}, sourceUnsupported()
+			row.host = h
+			prev, ok := byID[row.SessionID]
+			if ok {
+				if prev.host.storeID != h.storeID || prev.Running && row.Running || prev.ambiguous {
+					prev.ambiguous = true
+					byID[row.SessionID] = prev
+					continue
+				}
+				if prev.Running || !row.Running && (prev.AgentAvailable || !row.AgentAvailable) {
+					continue
+				}
 			}
-		case "assistant/message":
-			var data struct{ Message harnessMessage }
-			if json.Unmarshal(e.Data, &data) != nil || data.Message.Role != "assistant" {
-				return protocol.ConversationPage{}, sourceUnsupported()
+			byID[row.SessionID] = row
+		}
+	}
+	result := make([]harnessSession, 0, len(byID))
+	for _, row := range byID {
+		if !row.ambiguous {
+			result = append(result, row)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		a, b := result[i], result[j]
+		if a.UpdatedAt == b.UpdatedAt {
+			return a.SessionID < b.SessionID
+		}
+		return a.UpdatedAt > b.UpdatedAt
+	})
+	return result, nil
+}
+func (p *harnessProvider) lookup(ctx context.Context, id string, write bool) (harnessSession, error) {
+	if !validSessionRef(id) || p.pool == nil {
+		return harnessSession{}, sourceUnsupported()
+	}
+	rows, err := p.rows(ctx)
+	if err != nil {
+		return harnessSession{}, err
+	}
+	for _, row := range rows {
+		if row.SessionID == id {
+			if write && row.ParentSessionID != "" {
+				return harnessSession{}, sourceUnsupported()
 			}
-			msg = data.Message
-		default:
-			continue
+			return row, nil
 		}
-		if msg.ID == "" {
-			return protocol.ConversationPage{}, sourceUnsupported()
-		}
-		appendNativeText(&page, msg.ID, msg.Role, textContent(msg.Content), e.Time)
 	}
-	if raw.HasMore {
-		if len(raw.Records) == 0 {
-			return protocol.ConversationPage{}, sourceUnsupported()
-		}
-		next := strconv.FormatInt(raw.Cursor, 10) + "/" + strconv.FormatInt(raw.Records[0].Event.Seq, 10)
-		if cursor == next {
-			return protocol.ConversationPage{}, sourceUnsupported()
-		}
-		page.NextCursor = &next
-	}
-	return page, nil
+	return harnessSession{}, sourceAccessChanged()
 }

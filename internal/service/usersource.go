@@ -51,7 +51,7 @@ func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescr
 		return protocol.AdapterDescriptor{}, errors.New("Incompatible private source service")
 	}
 	if version, ok := info.Extensions["sourceCatalog"]; ok {
-		if version != protocol.SourceCatalogVersion || len(info.Sources) == 0 || len(info.Sources) > protocol.MaxAdapters {
+		if (version != protocol.SourceCatalogV1 && version != protocol.SourceCatalogVersion) || len(info.Sources) == 0 || len(info.Sources) > protocol.MaxAdapters {
 			return protocol.AdapterDescriptor{}, errors.New("Incompatible private source catalog")
 		}
 		info.Adapters = info.Sources
@@ -59,7 +59,7 @@ func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescr
 	seen := map[string]bool{}
 	for _, d := range info.Adapters {
 		profile, ok := sourceProfiles[d.ID]
-		if !ok || seen[d.ID] || d.Family != profile.family || d.Origin != profile.origin {
+		if !ok || seen[d.ID] || profile.splitClient && info.Extensions["sourceCatalog"] != protocol.SourceCatalogVersion || d.Family != profile.family || d.Origin != profile.origin {
 			return protocol.AdapterDescriptor{}, errors.New("Invalid private source identity")
 		}
 		seen[d.ID] = true

@@ -19,6 +19,15 @@ type snapshotProvider interface {
 	Page(context.Context, string, string) (protocol.ConversationPage, error)
 }
 
+// Private opt-in endpoints from older releases can narrow a source's
+// ceiling. Only a verified native owner may opt into write operations.
+type providerLimits interface {
+	capabilities() protocol.AdapterCapabilities
+}
+
+type archiveProvider interface {
+	Archive(context.Context, string) (string, error)
+}
 type inputProvider interface {
 	Send(context.Context, string, string, string) (protocol.SendReceipt, error)
 }
@@ -48,6 +57,9 @@ func providerAdapter(id, directory string, changed func(string, string)) Adapter
 	profile := sourceProfiles[id]
 	p := profile.open(directory)
 	caps := profile.ceiling()
+	if limited, ok := p.(providerLimits); ok {
+		caps = intersectCaps(limited.capabilities(), caps)
+	}
 	s := &providerSurface{p, func(session string) {
 		if changed != nil {
 			changed(id, session)
@@ -187,17 +199,29 @@ func (s *providerSurface) Create(ctx context.Context, text, client string, setti
 	}
 	return protocol.Session{}, protocol.SendReceipt{}, sourceUnsupported()
 }
-func (s *providerSurface) Archive(context.Context, string) (string, error) {
+func (s *providerSurface) Archive(ctx context.Context, id string) (string, error) {
+	if p, ok := s.snapshotProvider.(archiveProvider); ok && s.caps.Archive {
+		return p.Archive(ctx, id)
+	}
+	return "", sourceUnsupported()
+}
+func (s *providerSurface) Unarchive(ctx context.Context, id string) (string, error) {
+	if p, ok := s.snapshotProvider.(interface {
+		Unarchive(context.Context, string) (string, error)
+	}); ok && s.caps.Controls != nil && s.caps.Controls.Restore {
+		return p.Unarchive(ctx, id)
+	}
 	return "", sourceUnsupported()
 }
 func (s *providerSurface) DesktopControl(ctx context.Context, id, action string, input map[string]any) error {
-	if p, ok := s.snapshotProvider.(desktopController); ok {
+	if p, ok := s.snapshotProvider.(desktopController); ok && s.caps.Controls != nil &&
+		(action == "compact" && s.caps.Controls.Compact || action == "permission" && s.caps.Controls.Permission) {
 		return p.DesktopControl(ctx, id, action, input)
 	}
 	return sourceUnsupported()
 }
 func (s *providerSurface) Answer(ctx context.Context, id string, input map[string]any) error {
-	if p, ok := s.snapshotProvider.(questionSource); ok {
+	if p, ok := s.snapshotProvider.(questionSource); ok && s.caps.Controls != nil && s.caps.Controls.Answer {
 		return p.Answer(ctx, id, input)
 	}
 	return sourceUnsupported()
