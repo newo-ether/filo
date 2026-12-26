@@ -155,16 +155,20 @@ HTTP 501 before native allocation. The source-level Create methods also refuse
 without launching an executor or broker. Previously accepted native work keeps its
 existing owner, controls and independent lifetime. Desktop creation still requires
 the first text message and client identity in the same request; selecting a source
-or opening a draft never creates an empty session. Original CLI history outside
-admitted native daemon ownership stays read-only. Mod-observed sessions expose only
+or opening a draft never creates an empty session. CLI history outside
+admitted live ownership stays inaccessible, including by direct ID or cursor.
+Mod-observed sessions expose only
 independently proven operations. Existing Filo-created execution uses its private
 owner; normally launched terminals retain the native daemon owner described below.
 
 Filo-owned CLI tasks support idle Send, native active-turn steering, exact-turn
 Stop, and model, effort and service-tier settings when supported by the admitted
-native executor. Only a proven idle Filo-owned CLI task can resume after executor
-retirement; its binding is refreshed and the native writer lock still applies.
-Stop cannot allocate an executor for an idle task. Source-level CLI models and
+native executor. Executor retirement revokes read, subscription and control
+access. A live terminal may reopen a task through native resume. The exact ID
+is a pairing hint only, scoped to the same account, daemon and working directory.
+A change to the loaded IDs rechecks the terminal association even before the
+next list. A hidden title task or an idle daemon cannot keep a session online.
+Stop never allocates an executor. Source-level CLI models and
 account usage use disposable native stdio connections that never start or resume a
 thread and never send a turn. Each read verifies the selected account/store and
 fences results against scope changes. The read transport admits only model/list
@@ -178,7 +182,9 @@ replayed. The explicit shared websocket path separately qualified matching setti
 notifications on both native clients. Neither path assumes an independent read-only
 current-settings query or confirms an update from an empty acknowledgment.
 
-Filo-owned Claude Code sessions support idle Send, exact-execution Stop, rename,
+The Claude Code broker and its client both exclude retired executors, including
+on upgrades from older brokers that still list historical rows. Live Filo-owned
+Claude Code sessions support idle Send, exact-execution Stop, rename,
 raw attachments and model/effort selection from the native catalog. Effort changes
 require `apply_flag_settings` followed by matching `get_settings` applied evidence.
 Active steering, archive and service-tier settings remain unsupported. Model

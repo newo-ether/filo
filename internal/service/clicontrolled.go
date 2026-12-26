@@ -12,7 +12,6 @@ import (
 	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/codexcli"
 	"github.com/newo-ether/filo/internal/protocol"
-	"github.com/newo-ether/filo/internal/sessions"
 )
 
 // CLIControlledOptions supplies the existing verified reader and native history.
@@ -119,31 +118,14 @@ func (s *CLIControlledSessions) Access(ctx context.Context, id string) (protocol
 		return protocol.SessionAccess{}, err
 	}
 	if !owned {
-		return s.reader.Access(ctx, id)
+		return protocol.SessionAccess{}, codexcli.ErrUnavailable
 	}
 	access, err := s.TaskSessions.Access(ctx, id)
 	if err != nil {
 		return protocol.SessionAccess{}, err
 	}
 	if !access.Capabilities.Live {
-		page, err := s.TaskSessions.history.Read(ctx, id, "", false, nil)
-		if err != nil {
-			return protocol.SessionAccess{}, err
-		}
-		if sessions.RecoverableRuntime(page.Runtime) {
-			access.Capabilities.IdleSend = true
-			access.Capabilities.Settings = []string{"model", "effort", "serviceTier"}
-			completed := ""
-			if page.Runtime.CompletedTurnID.Value != nil {
-				completed = *page.Runtime.CompletedTurnID.Value
-			}
-			access.Binding = s.TaskSessions.taskBinding(id, "cli-idle", completed)
-		}
-	}
-	// Owned tasks rename/archive on their own native connection; an idle task is
-	// admitted only through the same exact-idle recovery used by Send.
-	if access.Capabilities.Live || access.Capabilities.IdleSend {
-		access.Capabilities.Rename, access.Capabilities.Archive = true, true
+		return protocol.SessionAccess{}, codexcli.ErrUnavailable
 	}
 	// Source metadata is read-only and remains available while a task narrows control.
 	caps := s.Capabilities()
@@ -173,7 +155,7 @@ func (s *CLIControlledSessions) ValidateAccess(ctx context.Context, id, binding 
 	return nil
 }
 
-func (s *CLIControlledSessions) mutationContext(ctx context.Context, id string, recoverIdle bool) (context.Context, error) {
+func (s *CLIControlledSessions) mutationContext(ctx context.Context, id string) (context.Context, error) {
 	ctx, err := s.fenced(ctx)
 	if err != nil {
 		return nil, err
@@ -193,14 +175,6 @@ func (s *CLIControlledSessions) mutationContext(ctx context.Context, id string, 
 	if binding != "" && binding != access.Binding {
 		return nil, taskAccessChanged()
 	}
-	if !access.Capabilities.Live {
-		if !recoverIdle || !access.Capabilities.IdleSend {
-			return nil, taskAccessChanged()
-		}
-		// TaskSessions rechecks persisted exact-task idleness before allocating;
-		// native resume still must acquire its writer lock without takeover.
-		return sessions.WithIdleRecovery(protocol.WithAccessBinding(ctx, ""), id), nil
-	}
 	inner, err := s.TaskSessions.Access(ctx, id)
 	if err != nil {
 		return nil, err
@@ -208,10 +182,7 @@ func (s *CLIControlledSessions) mutationContext(ctx context.Context, id string, 
 	if s.TaskSessions.taskBinding(id, "cli-scope", access.NativeScopeID, inner.Binding) != access.Binding {
 		return nil, taskAccessChanged()
 	}
-	if binding != "" {
-		ctx = protocol.WithAccessBinding(ctx, inner.Binding)
-	}
-	return ctx, nil
+	return protocol.WithAccessBinding(ctx, inner.Binding), nil
 }
 
 func (s *CLIControlledSessions) Send(ctx context.Context, id, text, clientID string) (protocol.SendReceipt, error) {
@@ -222,7 +193,7 @@ func (s *CLIControlledSessions) Send(ctx context.Context, id, text, clientID str
 		}
 		return s.shared.Send(ctx, id, text, clientID)
 	}
-	ctx, err := s.mutationContext(ctx, id, true)
+	ctx, err := s.mutationContext(ctx, id)
 	if err != nil {
 		return protocol.SendReceipt{}, err
 	}
@@ -237,7 +208,7 @@ func (s *CLIControlledSessions) UpdateSettings(ctx context.Context, id string, s
 		}
 		return s.shared.UpdateSettings(ctx, id, settings)
 	}
-	ctx, err := s.mutationContext(ctx, id, true)
+	ctx, err := s.mutationContext(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -256,7 +227,7 @@ func (s *CLIControlledSessions) Stop(ctx context.Context, id, turnID string) err
 		}
 		return s.shared.Stop(ctx, id, turnID)
 	}
-	ctx, err := s.mutationContext(ctx, id, false)
+	ctx, err := s.mutationContext(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -271,7 +242,7 @@ func (s *CLIControlledSessions) Rename(ctx context.Context, id, name string) (pr
 		}
 		return s.shared.RenameAdmitted(ctx, id, name)
 	}
-	ctx, err := s.mutationContext(ctx, id, true)
+	ctx, err := s.mutationContext(ctx, id)
 	if err != nil {
 		return protocol.Session{}, err
 	}
@@ -286,7 +257,7 @@ func (s *CLIControlledSessions) Archive(ctx context.Context, id string) (string,
 		}
 		return s.shared.ArchiveAdmitted(ctx, id)
 	}
-	ctx, err := s.mutationContext(ctx, id, true)
+	ctx, err := s.mutationContext(ctx, id)
 	if err != nil {
 		return "", err
 	}

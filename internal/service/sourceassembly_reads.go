@@ -52,6 +52,11 @@ func (s *sourceReader) Access(ctx context.Context, id string) (protocol.SessionA
 }
 
 func (s *sourceReader) CatalogAccess(ctx context.Context, id string) (protocol.SessionAccess, error) {
+	if provider, ok := s.SessionAPI.(interface {
+		CatalogAccess(context.Context, string) (protocol.SessionAccess, error)
+	}); ok {
+		return provider.CatalogAccess(ctx, id)
+	}
 	scope, err := s.scope(ctx)
 	if err != nil {
 		return protocol.SessionAccess{}, err

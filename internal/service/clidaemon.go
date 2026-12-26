@@ -57,17 +57,26 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		}
 		fields, _ := nativejson.Fields(value)
 		thread, _ := nativejson.Fields(fields["thread"])
-		if nativejson.Text(thread["id"]) != id || thread["parentThreadId"] != nil {
+		// Newer daemons also keep background work (including an ephemeral
+		// thread_title task) in loaded/list. Its cwd and update time can
+		// otherwise displace the actual conversation on the same TUI.
+		if nativejson.Text(thread["id"]) != id || thread["parentThreadId"] != nil ||
+			thread["ephemeral"] == true || (thread["threadSource"] != nil && thread["threadSource"] != "user") {
 			continue
 		}
 		row, err := cliLiveSession(value)
 		if err != nil {
 			continue
 		}
-		threads = append(threads, cliDaemonThread{ID: id, Cwd: nativejson.Text(thread["cwd"]),
-			CreatedAt: cliThreadUnixTime(thread["createdAt"]), UpdatedAt: cliThreadUnixTime(thread["updatedAt"])})
+		candidate := cliDaemonThread{ID: id, Cwd: nativejson.Text(thread["cwd"]),
+			CreatedAt: cliThreadUnixTime(thread["createdAt"]), UpdatedAt: cliThreadUnixTime(thread["updatedAt"])}
+		if nativejson.Text(thread["preview"]) == "" {
+			candidate.stabilizeEmptyTimes()
+		}
+		threads = append(threads, candidate)
 		rows = append(rows, row)
 	}
+	var owners map[string]cliTUIProcess
 	if f.tui != nil {
 		// A loaded thread outlives its terminal, so the catalog only keeps the
 		// threads one live interactive process can own. A failed probe keeps
@@ -82,11 +91,11 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 				daemonWorkdir = filepath.Join(home, "app-server-daemon", "workdir")
 			}
 		}
-		kept := cliTUIRetainThreads(threads, processes, daemonWorkdir)
+		owners = cliTUIOwners(threads, processes, daemonWorkdir)
 		keptThreads := threads[:0]
 		keptRows := rows[:0]
 		for index, thread := range threads {
-			if kept[thread.ID] {
+			if _, matched := owners[thread.ID]; matched {
 				keptThreads = append(keptThreads, thread)
 				keptRows = append(keptRows, rows[index])
 			}
@@ -95,19 +104,20 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 	}
 	tasks := make(map[string]cliSharedRecord, len(rows))
 	for _, row := range rows {
-		tasks[row.ID] = cliSharedRecord{}
+		tasks[row.ID] = cliSharedRecord{terminal: owners[row.ID]}
 	}
 	if err := protocol.ValidateScope(ctx); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	f.tasks = tasks
+	f.loaded = ids
 	f.mu.Unlock()
 	return rows, nil
 }
 
 func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSessionsConnection, error) {
-	owned, _ := f.Owns(id)
+	record, owned := f.record(id)
 	if !owned {
 		return nil, codexcliUnavailable()
 	}
@@ -127,15 +137,16 @@ func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSes
 		host.Close()
 		return nil, errors.New("Native CLI thread is no longer loaded; it was not resumed")
 	}
-	return &daemonConnection{host: host, state: &codex.NativeLiveState{Rpc: host.Rpc, ID: id}}, nil
+	return &daemonConnection{host: host, record: record, state: &codex.NativeLiveState{Rpc: host.Rpc, ID: id}}, nil
 }
 
 // daemonConnection is one thread-scoped connection to the shared daemon. It
 // projects the loaded thread's live state instead of an executor's private
 // task state, and owns only its own transport.
 type daemonConnection struct {
-	host  *codex.CodexHost
-	state *codex.NativeLiveState
+	record cliSharedRecord
+	host   *codex.CodexHost
+	state  *codex.NativeLiveState
 }
 
 func (c *daemonConnection) Transport() *codex.Rpc             { return c.host.Rpc }

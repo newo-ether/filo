@@ -105,7 +105,7 @@ A route's presence does not grant that operation to every source or session:
 | Source | Control surface |
 | --- | --- |
 | `codex-desktop` | Verified native Desktop control and bounded history, subject to current owner capabilities |
-| `codex-cli` | Loaded original sessions through the existing verified native daemon; existing Filo-owned task control and bounded exact-ID history; no creation |
+| `codex-cli` | Loaded original sessions through the existing verified native daemon; live owner control and bounded history for online sessions; no creation |
 | `claude-code` | Original Mod observation/request-effort/exact-turn Stop; existing Filo-owned native stream-json execution and its own runtime model catalog; no creation |
 | `claude-desktop` | Code Mod observation/request-effort/Stop and bound native Rename; no external model catalog or model switching; no Chat or Cowork support |
 
@@ -187,11 +187,11 @@ executor turn identities. Do not infer completion from an idle status alone.
 Filo-owned CLI tasks support idle Send, native active-turn steering, exact-turn
 Stop and native-supported model, effort and service-tier settings. Normally
 launched CLI sessions use only the already-running verified official shared
-daemon and loaded-thread admission; embedded/no-daemon sessions and unknown
-history stay read-only. Filo never starts the daemon or substitutes a wrapper.
-Resuming a retired Filo-owned CLI task
-requires fresh exact-task idle evidence and a new valid binding; Stop cannot
-allocate an idle executor. Source-level CLI models and account usage use a
+daemon. Loaded IDs also require a matching live terminal. After terminal exit,
+a thread switch or executor retirement, deny history, status, subscriptions and
+writes even for a known ID. Filo never starts the daemon, replaces a native
+launcher or allocates an executor to recover a retired session.
+Source-level CLI models and account usage use a
 disposable native stdio app-server without thread or turn operations, independent
 of any existing CLI daemon. Each read verifies native account/store identity and
 current source scope; it cannot acquire a writer or establish online state.

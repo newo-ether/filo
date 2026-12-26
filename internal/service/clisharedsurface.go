@@ -15,16 +15,26 @@ func (s *CLIControlledSessions) Statuses(ctx context.Context, ids []string) ([]p
 	}
 	result := make([]protocol.SessionStatus, 0, len(ids))
 	for _, id := range ids {
-		if s.isShared(id) {
-			result = append(result, s.shared.status(ctx, id))
-		} else {
-			result = append(result, s.TaskSessions.status(ctx, id))
+		status := protocol.SessionStatus{ID: id}
+		if target, entry := s.liveEntry(ctx, id); entry != nil {
+			if snapshot, err := entry.sessions.Snapshot(id); err == nil && target.sameEntry(id, entry) {
+				status = statusFromRuntime(status, snapshot.Page.Runtime)
+			}
 		}
+		result = append(result, status)
 	}
 	return result, nil
 }
 
 func (s *CLIControlledSessions) sharedAccess(ctx context.Context, id string) (protocol.SessionAccess, error) {
+	if !s.selectedTerminal(ctx, id) {
+		return protocol.SessionAccess{}, codexcli.ErrUnavailable
+	}
+	return s.sharedCatalogAccess(ctx, id)
+}
+
+// Discovery already sampled all terminals once for this page.
+func (s *CLIControlledSessions) sharedCatalogAccess(ctx context.Context, id string) (protocol.SessionAccess, error) {
 	scope, err := s.scope(ctx)
 	if err != nil {
 		return protocol.SessionAccess{}, err
@@ -32,6 +42,9 @@ func (s *CLIControlledSessions) sharedAccess(ctx context.Context, id string) (pr
 	access, err := s.shared.Access(ctx, id)
 	if err != nil {
 		return protocol.SessionAccess{}, err
+	}
+	if !access.Capabilities.Live || !s.sameTerminal(id) {
+		return protocol.SessionAccess{}, codexcli.ErrUnavailable
 	}
 	identity := codexReadIdentity(scope, id)
 	caps := s.Capabilities()
@@ -63,6 +76,18 @@ func (s *CLIControlledSessions) sharedContext(ctx context.Context, id string) (c
 	if err != nil || s.shared.taskBinding(id, "cli-shared-scope", access.NativeScopeID, inner.Binding) != access.Binding {
 		return nil, taskAccessChanged()
 	}
+	// The account and terminal may change after preparation but before the
+	// native RPC. Recheck both at the owner's dispatch boundary.
+	parent := ctx
+	ctx = protocol.WithScopeValidation(ctx, func(call context.Context) error {
+		if err := protocol.ValidateScope(parent); err != nil {
+			return err
+		}
+		if !s.sameTerminal(id) || !s.sharedFactory.live(call, id) {
+			return taskAccessChanged()
+		}
+		return nil
+	})
 	return protocol.WithAccessBinding(ctx, inner.Binding), nil
 }
 
@@ -74,8 +99,7 @@ func (s *CLIControlledSessions) isShared(id string) bool {
 	return ok
 }
 
-// liveCatalog never calls the historical List owner. Existing history Read is
-// retained for exact identities, independently of main-catalog visibility.
+// Only the same live owners may supply catalog rows and individual pages.
 func (s *CLIControlledSessions) liveCatalog(ctx context.Context, cursor string) (protocol.SessionPage, error) {
 	s.catalogMu.Lock()
 	defer s.catalogMu.Unlock()
@@ -87,15 +111,15 @@ func (s *CLIControlledSessions) liveCatalog(ctx context.Context, cursor string) 
 	seen := map[string]bool{}
 	if s.sharedFactory != nil {
 		shared, err := s.sharedFactory.catalog(ctx)
+		s.pruneSharedEntries()
 		if err != nil {
 			return protocol.SessionPage{}, err
 		}
-		s.pruneSharedEntries()
 		for _, row := range shared {
 			if _, err := s.shared.acquire(ctx, row.ID, false); err != nil {
 				continue
 			}
-			access, err := s.sharedAccess(ctx, row.ID)
+			access, err := s.sharedCatalogAccess(ctx, row.ID)
 			if err != nil || !access.Capabilities.Live {
 				continue
 			}
@@ -164,7 +188,7 @@ func (s *CLIControlledSessions) pruneSharedEntries() {
 	s.shared.mu.Lock()
 	removed := []*taskSessionsEntry{}
 	for id, entry := range s.shared.entries {
-		if owned, _ := s.sharedFactory.Owns(id); !owned {
+		if !s.terminalMatches(id, entry) {
 			delete(s.shared.entries, id)
 			removed = append(removed, entry)
 		}

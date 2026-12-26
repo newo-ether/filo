@@ -2,8 +2,8 @@ package service
 
 import "context"
 
-// Status reports verified native connectivity. Finding a usable executable only
-// permits explicit creation; it does not establish an online native connection.
+// Status needs a current CLI owner. A process without an attached task, or a
+// daemon holding only retired threads, stays disconnected.
 func (s *CLIControlledSessions) Status(ctx context.Context) AdapterStatus {
 	return s.nativeStatus(ctx, resolveCLIRuntime)
 }
@@ -31,13 +31,15 @@ func (s *CLIControlledSessions) nativeStatus(ctx context.Context, runtime func()
 		}
 	}
 	if !connected && s.sharedFactory != nil {
+		probe := true
 		if s.sharedFactory.tui != nil {
 			// With the terminal liveness source wired, an online adapter needs
 			// at least one live interactive process; loaded threads alone prove
 			// nothing because they outlive their terminals.
 			processes, err := s.sharedFactory.tui(ctx)
-			connected = err == nil && len(processes) > 0
-		} else {
+			probe = err == nil && len(processes) > 0
+		}
+		if probe {
 			page, err := s.liveCatalog(ctx, "")
 			connected = err == nil && len(page.Sessions) > 0
 		}

@@ -62,9 +62,11 @@ starts or installs it; if the socket is missing, the source stays offline.
 Filo verifies the local peer and native handshake, reads up to eight pages of loaded
 IDs within one two-second discovery budget (240 IDs maximum), and follows only
 main threads matched to a live terminal. It never resumes a thread just to observe it.
-Inactive history is read separately by exact task ID. Settings changes count as
-applied only after fresh native confirmation for the same task. Qualified on
-Codex 0.164.0; other versions and service tiers are not guaranteed.
+A terminal waiting for input stays online. Closing it or switching with `/new`
+removes access to the old thread, including direct reads by ID. Use the native
+`codex resume <id>` command to reopen an older conversation. Settings changes
+require fresh confirmation for that task. Send, switch, resume and disconnect
+were checked on 0.180.0. Model and effort readback were checked on 0.164.0.
 
 A verified shared terminal can expose `codexControls` on both the source and
 the current session. This supports idle compaction, permission presets, and
@@ -74,9 +76,8 @@ permission changes or defer them to the next supported turn. CLI workspace
 files linked by the assistant use the same bounded download path as Desktop,
 without the external Desktop video-cache exception.
 
-Older Filo-owned CLI tasks keep bounded history, idle send, steering, stop,
-model/effort/tier settings, rename, archive and attachments. The `filo codex`
-launcher has been removed; previously accepted owners keep running.
+Older Filo-owned CLI tasks retain their existing controls only while their native
+owner lives. Filo never revives them by ID. The `filo codex` launcher has been removed.
 
 ### Claude Code and Claude Desktop
 
@@ -106,7 +107,7 @@ Behavior and limits:
 - Older history comes from the session transcript (text, thinking and tool pages).
   Media and branch ancestry are not reconstructed, so it is not a complete
   transcript.
-- Filo-created Claude Code sessions use a separate stream-json connection with
+- Live legacy Claude Code executors use a separate stream-json connection with
   their own model catalog. They do not support steering, archive or service tiers,
   and they deny native approval requests.
 - Accepted turns keep running if the Filo gateway or worker goes down.

@@ -49,32 +49,26 @@ func (s *CLIControlledSessions) Read(ctx context.Context, id, cursor string, act
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
-	if s.isShared(id) {
-		page, err := s.shared.Read(ctx, id, cursor, activity, excluded)
-		if err != nil {
-			return protocol.ConversationPage{}, err
-		}
-		access, err := s.sharedAccess(ctx, id)
-		if err != nil {
-			return protocol.ConversationPage{}, err
-		}
-		page.Access = &access
-		return page, nil
+	// A known ID is not an admission. Only an existing live connection may
+	// supply the current page and the historical turns behind it.
+	target, entry := s.liveEntry(ctx, id)
+	if entry == nil {
+		return protocol.ConversationPage{}, codexcli.ErrUnavailable
 	}
-	owned, err := s.factory.Owns(id)
-	if err != nil {
-		return protocol.ConversationPage{}, err
+	inner, err := target.Access(ctx, id)
+	if err != nil || !inner.Capabilities.Live {
+		return protocol.ConversationPage{}, codexcli.ErrUnavailable
 	}
-	if !owned {
-		return s.reader.Read(ctx, id, cursor, activity, excluded)
-	}
-	page, err := s.TaskSessions.Read(ctx, id, cursor, activity, excluded)
+	page, err := target.Read(protocol.WithAccessBinding(ctx, inner.Binding), id, cursor, activity, excluded)
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
 	access, err := s.Access(ctx, id)
 	if err != nil {
 		return protocol.ConversationPage{}, err
+	}
+	if !target.sameEntry(id, entry) || (target == s.shared) != s.isShared(id) {
+		return protocol.ConversationPage{}, taskAccessChanged()
 	}
 	page.Access = &access
 	return page, nil

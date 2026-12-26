@@ -8,9 +8,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/service"
 )
 
@@ -41,7 +43,7 @@ type injectionDecision struct {
 func main() {
 	elevated, _ := currentElevated()
 	endpoint, _ := service.ReadCodexWSEndpoint()
-	decision := planInjection(os.Args[1:], elevated, endpoint, probePort)
+	decision := planInjection(os.Args[1:], elevated, endpoint, probeDaemon)
 	path, err := realCodexPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "filo-codex-wrapper:", err)
@@ -55,7 +57,7 @@ func main() {
 
 // planInjection is the whole policy, kept pure so tests can drive every
 // branch without a console, a token or a daemon.
-func planInjection(args []string, elevated bool, endpoint service.CodexWSEndpoint, reachable func(int) bool) injectionDecision {
+func planInjection(args []string, elevated bool, endpoint service.CodexWSEndpoint, reachable func(service.CodexWSEndpoint) bool) injectionDecision {
 	pass := injectionDecision{Args: args}
 	if !elevated || !codexWSEndpointUsable(endpoint) {
 		return pass
@@ -63,7 +65,7 @@ func planInjection(args []string, elevated bool, endpoint service.CodexWSEndpoin
 	if userControlsRemote(args) || asksForHelpOrVersion(args) || !subcommandIsTUI(args) {
 		return pass
 	}
-	if !reachable(endpoint.Port) {
+	if !reachable(endpoint) {
 		return pass
 	}
 	injected := make([]string, 0, len(args)+4)
@@ -150,13 +152,19 @@ func codexWrapperExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// probePort reports whether the pump endpoint accepts a loopback connection.
-func probePort(port int) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), codexWrapperProbeBudget)
+// A listening port alone survives the daemon. The pump upgrades only
+// after both authentication and a successful daemon handshake. Probe the
+// same path without opening a thread, then pass through on any failure.
+func probeDaemon(endpoint service.CodexWSEndpoint) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), codexWrapperProbeBudget)
+	defer cancel()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+endpoint.Token)
+	socket, err := codex.DialWebSocket(ctx, "ws://127.0.0.1:"+strconv.Itoa(endpoint.Port)+"/", header, codexWrapperProbeBudget)
 	if err != nil {
 		return false
 	}
-	_ = conn.Close()
+	socket.Terminate()
 	return true
 }
 
@@ -185,7 +193,7 @@ func execute(path string, args []string, env [2]string, record bool) int {
 	}
 	stop := func() {}
 	if record {
-		stop = service.BeginCLITUIRecord(command.Process.Pid, env[0] != "")
+		stop = service.BeginCLITUIRecord(command.Process.Pid, env[0] != "", args...)
 	}
 	err := command.Wait()
 	stop()

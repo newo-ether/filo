@@ -33,7 +33,7 @@ auxiliary Host task.
 | Selected source | Current capability |
 | --- | --- |
 | Codex Desktop | Existing native task controls and bounded history through the Desktop adapter |
-| Codex CLI | Loaded original sessions through the existing verified native daemon; separate Filo-created task control, rename, archive and raw attachments; task-free native model/usage reads |
+| Codex CLI | Live terminals through the existing verified native daemon, live legacy executors and task-free native model/usage reads |
 | Claude Code | Original Mod session observation, catalog, request effort, exact-turn Stop, non-exact submitted/observed input and next-request model/effort settings; separate Filo-created session control, rename and raw attachments |
 | Claude Desktop | Code only; native registration, catalog/model/request-effort observation, non-exact Send and running Insert with native consumption, live text/tool/state/title projection, exact-turn Stop, actual effort confirmation and gateway/private-worker isolation qualified; model selection remains unqualified; no Chat or Cowork support |
 | Agora Desktop | Provision the per-profile key watched by the running DesktopRuntime. Enable native controls, file exchange, pending prompts and message actions. |
@@ -44,8 +44,8 @@ auxiliary Host task.
 See [native Remote sessions](session-providers.md) for the per-source operations and live CLI rules.
 
 Detection is not a successful native connection or proof of control support.
-Original CLI control requires loaded-thread admission through its existing native
-daemon. Original Claude operations require a source-matching live Mod binding.
+Original Codex CLI access requires a matching live terminal and a loaded thread
+on its existing native daemon. A saved thread or an idle daemon alone grants no access. Original Claude operations require a source-matching live Mod binding.
 Send and running Insert use non-exact submitted/observed receipts; model/effort
 choices stay pending until a later real request proves them. Unknown sessions
 gain no control from history, and no source silently falls back to Desktop.

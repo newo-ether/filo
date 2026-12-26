@@ -18,7 +18,7 @@ func (h *cliControlledRuntimeHistory) Read(ctx context.Context, id, cursor strin
 	return page, err
 }
 
-func TestCLIControlledRetiredIdleResendRebindsWithoutReplaying(t *testing.T) {
+func TestCLIControlledRetiredIdleCannotBeReopenedByID(t *testing.T) {
 	surface, fixture := newCLIControlledFixture(t)
 	ctx := context.Background()
 	if _, _, err := surface.TaskSessions.Create(ctx, "hello", "client", protocol.SessionSettings{}); err != nil {
@@ -36,38 +36,24 @@ func TestCLIControlledRetiredIdleResendRebindsWithoutReplaying(t *testing.T) {
 	history := &cliControlledRuntimeHistory{TaskSessionsHistory: fixture.history,
 		runtime: &protocol.Runtime{Status: "notLoaded", CompletedTurnID: protocol.Known(pointerTo(taskSessionsTurnID))}}
 	surface.TaskSessions.history = history
-	idle, err := surface.Access(ctx, taskSessionsTaskID)
-	if err != nil || idle.Capabilities.Live || !idle.Capabilities.IdleSend || idle.Binding == live.Binding {
-		t.Fatalf("retired access=%+v err=%v", idle, err)
+	if _, err := surface.Access(ctx, taskSessionsTaskID); err == nil {
+		t.Fatal("retired executor granted fresh access")
 	}
-	if _, err := surface.Send(protocol.WithAccessBinding(ctx, live.Binding), taskSessionsTaskID, "stale", "stale"); err == nil {
+	ctx = protocol.WithAccessBinding(ctx, live.Binding)
+	if _, err := surface.Send(ctx, taskSessionsTaskID, "stale", "stale"); err == nil {
 		t.Fatal("retired executor accepted its old live binding")
 	}
-	if err := surface.Stop(protocol.WithAccessBinding(ctx, idle.Binding), taskSessionsTaskID, taskSessionsTurnID); err == nil {
+	if _, err := surface.Send(context.Background(), taskSessionsTaskID, "again", "again"); err == nil {
+		t.Fatal("retired task started an idle recovery")
+	}
+	if err := surface.Stop(ctx, taskSessionsTaskID, taskSessionsTurnID); err == nil {
 		t.Fatal("stop reopened a retired executor")
 	}
+	if _, err := surface.Read(ctx, taskSessionsTaskID, "", true, nil); err == nil {
+		t.Fatal("retired task exposed its saved history")
+	}
 	if opens, _ := fixture.factory.counts(); opens != 1 {
-		t.Fatalf("rejected mutations opened writers: %d", opens)
-	}
-	rpc, peer := newTaskSessionsPeer()
-	peer.mu.Lock()
-	peer.owned, peer.finished = true, true
-	peer.mu.Unlock()
-	fixture.factory.connection = &taskSessionsTestConnection{rpc: rpc}
-	t.Cleanup(rpc.Close)
-	receipt, err := surface.Send(protocol.WithAccessBinding(ctx, idle.Binding), taskSessionsTaskID, "again", "second")
-	if err != nil || receipt.TurnID != taskSessionsTurnID {
-		t.Fatalf("idle resend receipt=%+v err=%v", receipt, err)
-	}
-	rebound, err := surface.Access(ctx, taskSessionsTaskID)
-	if err != nil || !rebound.Capabilities.Live || rebound.Binding == idle.Binding {
-		t.Fatalf("resumed access=%+v err=%v", rebound, err)
-	}
-	if _, err := surface.Send(protocol.WithAccessBinding(ctx, idle.Binding), taskSessionsTaskID, "stale", "stale"); err == nil {
-		t.Fatal("new executor accepted an expired dormant binding")
-	}
-	if peer.callCount("turn/start") != 1 || peer.callCount("thread/start") != 0 || peer.callCount("turn/steer") != 0 {
-		t.Fatal("resume replayed creation/input or dispatched stale binding")
+		t.Fatalf("rejected requests opened writers: %d", opens)
 	}
 }
 
@@ -77,7 +63,7 @@ func TestCLIControlledDormantUnknownAndActiveNeverAcquireWriter(t *testing.T) {
 		surface, fixture := newCLIControlledFixture(t)
 		surface.TaskSessions.history = &cliControlledRuntimeHistory{TaskSessionsHistory: fixture.history, runtime: runtime}
 		access, err := surface.Access(context.Background(), taskSessionsTaskID)
-		if err != nil || access.Capabilities.IdleSend || access.Capabilities.Stop || access.Capabilities.Live {
+		if err == nil || access.Capabilities.IdleSend || access.Capabilities.Stop || access.Capabilities.Live {
 			t.Fatalf("runtime=%+v access=%+v err=%v", runtime, access, err)
 		}
 		if _, err := surface.Send(context.Background(), taskSessionsTaskID, "no", "no"); err == nil {

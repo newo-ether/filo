@@ -68,6 +68,7 @@ type cliTUIProcess struct {
 	Cwd      string
 	Recorded bool
 	Remote   bool
+	ResumeID string
 }
 
 // cliTUIRecord is the wrapper's per-launch rendezvous, written atomically
@@ -78,6 +79,7 @@ type cliTUIRecord struct {
 	ChildStart string `json:"childStart"`
 	Cwd        string `json:"cwd"`
 	Injected   bool   `json:"injected"`
+	ResumeID   string `json:"resumeId,omitempty"`
 	Heartbeat  string `json:"heartbeat"`
 }
 
@@ -122,7 +124,7 @@ func cliTUIRecordDirectories() []string {
 // BeginCLITUIRecord publishes one wrapper record for a launched codex child
 // and refreshes its heartbeat until the returned stop runs. A write failure
 // degrades to no record: the wrapper must never fail a launch over telemetry.
-func BeginCLITUIRecord(childPID int, injected bool) func() {
+func BeginCLITUIRecord(childPID int, injected bool, launchArgs ...string) func() {
 	if childPID <= 0 {
 		return func() {}
 	}
@@ -132,7 +134,7 @@ func BeginCLITUIRecord(childPID int, injected bool) func() {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	record := cliTUIRecord{Version: 1, ChildPID: childPID, ChildStart: now,
-		Cwd: cwd, Injected: injected, Heartbeat: now}
+		Cwd: cwd, Injected: injected, Heartbeat: now, ResumeID: cliResumeID(launchArgs)}
 	path, err := WriteCLITUIRecord(record)
 	if err != nil {
 		return func() {}
@@ -253,7 +255,7 @@ func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, 
 			}
 			seen[record.ChildPID] = true
 			processes = append(processes, cliTUIProcess{PID: record.ChildPID, Created: start,
-				Cwd: record.Cwd, Recorded: true, Remote: record.Injected})
+				Cwd: record.Cwd, Recorded: true, Remote: record.Injected, ResumeID: record.ResumeID})
 		}
 	}
 	return processes, nil
@@ -376,7 +378,7 @@ func cliTUIDirectoryKey(path string) string {
 	return strings.ToLower(value)
 }
 
-// cliTUIRetainThreads decides which loaded daemon threads still have a live
+// cliTUIOwners decides which loaded daemon threads still have a live
 // terminal. Pass one pairs each thread, most recently touched first, with the
 // newest-started process in the same directory that could have created or
 // resumed it; a process started after the thread's last touch never owns it.
@@ -384,8 +386,8 @@ func cliTUIDirectoryKey(path string) string {
 // recorded process's own directory, with a recorded process whose launch
 // brackets the thread's last touch. Each process serves at most one thread,
 // and anything unmatched is dropped.
-func cliTUIRetainThreads(threads []cliDaemonThread, processes []cliTUIProcess, daemonWorkdir string) map[string]bool {
-	kept := map[string]bool{}
+func cliTUIOwners(threads []cliDaemonThread, processes []cliTUIProcess, daemonWorkdir string) map[string]cliTUIProcess {
+	kept := make(map[string]cliTUIProcess)
 	used := make(map[int]bool, len(processes))
 	ordered := make([]cliDaemonThread, len(threads))
 	copy(ordered, threads)
@@ -403,7 +405,7 @@ func cliTUIRetainThreads(threads []cliDaemonThread, processes []cliTUIProcess, d
 			if cliTUIDirectoryKey(process.Cwd) != key {
 				continue
 			}
-			if process.Created.After(thread.UpdatedAt.Add(cliTUIDirectTolerance)) {
+			if !cliTerminalCanOwn(process, thread) {
 				continue
 			}
 			if best < 0 || process.Created.After(processes[best].Created) {
@@ -412,12 +414,12 @@ func cliTUIRetainThreads(threads []cliDaemonThread, processes []cliTUIProcess, d
 		}
 		if best >= 0 {
 			used[best] = true
-			kept[thread.ID] = true
+			kept[thread.ID] = processes[best]
 		}
 	}
 	workdir := cliTUIDirectoryKey(daemonWorkdir)
 	for _, thread := range ordered {
-		if kept[thread.ID] {
+		if _, matched := kept[thread.ID]; matched {
 			continue
 		}
 		threadKey := cliTUIDirectoryKey(thread.Cwd)
@@ -428,7 +430,7 @@ func cliTUIRetainThreads(threads []cliDaemonThread, processes []cliTUIProcess, d
 		for index, process := range processes {
 			// Only a wrapper-reported or --remote launch can own a workdir
 			// thread; a plain terminal in another directory never can.
-			if used[index] || (!process.Recorded && !process.Remote) || process.Created.IsZero() {
+			if used[index] || (!process.Recorded && !process.Remote) || process.Created.IsZero() || process.ResumeID != "" {
 				continue
 			}
 			if workdir == "" || threadKey != workdir {
@@ -453,7 +455,7 @@ func cliTUIRetainThreads(threads []cliDaemonThread, processes []cliTUIProcess, d
 		}
 		if best >= 0 {
 			used[best] = true
-			kept[thread.ID] = true
+			kept[thread.ID] = processes[best]
 		}
 	}
 	return kept

@@ -24,11 +24,12 @@ const cliSharedRecordName = "shared.json"
 // A record is only a rendezvous. Online requires both the launcher's live lease
 // and an authenticated native handshake, with the selected native home.
 type cliSharedRecord struct {
-	URL       string `json:"url"`
-	Token     string `json:"token"`
-	Lease     string `json:"lease"`
-	Home      string `json:"home"`
-	Workspace string `json:"workspace"`
+	URL       string        `json:"url"`
+	Token     string        `json:"token"`
+	Lease     string        `json:"lease"`
+	Home      string        `json:"home"`
+	Workspace string        `json:"workspace"`
+	terminal  cliTUIProcess // observed locally, never trusted from a lease file
 }
 
 func cliSharedRoot() (string, error) {
@@ -96,13 +97,18 @@ type cliSharedFactory struct {
 	mu        sync.Mutex
 	catalogMu sync.Mutex
 	tasks     map[string]cliSharedRecord
+	loaded    []string // immutable identities sampled with daemon ownership
 }
 
 func (f *cliSharedFactory) Owns(id string) (bool, error) {
+	_, ok := f.record(id)
+	return ok, nil
+}
+func (f *cliSharedFactory) record(id string) (cliSharedRecord, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	_, ok := f.tasks[id]
-	return ok, nil
+	record, ok := f.tasks[id]
+	return record, ok
 }
 func (f *cliSharedFactory) Close() {}
 func (f *cliSharedFactory) Open(ctx context.Context, id *string) (TaskSessionsConnection, error) {
@@ -211,6 +217,7 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 		if catalogErr != nil || len(rows) == 0 {
 			f.mu.Lock()
 			f.tasks = map[string]cliSharedRecord{}
+			f.loaded = nil
 			f.mu.Unlock()
 		}
 	}()

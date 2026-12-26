@@ -112,7 +112,7 @@ func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
 	if !ok {
 		return cliTUIProcess{}, false
 	}
-	return cliTUIProcess{PID: int(pid), Created: created, Cwd: cwd, Remote: cliTUIIsRemote(commandLine)}, true
+	return cliTUIProcess{PID: int(pid), Created: created, Cwd: cwd, Remote: cliTUIIsRemote(commandLine), ResumeID: cliResumeID(cliCommandLineTokens(commandLine)[1:])}, true
 }
 
 // cliTUIProfileLocalAppData resolves the current token user's LocalAppData

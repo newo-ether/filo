@@ -1,7 +1,12 @@
 package main
 
 import (
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+
+	"github.com/newo-ether/filo/internal/codex"
 	"strings"
 	"testing"
 
@@ -16,8 +21,8 @@ func testEndpoint() service.CodexWSEndpoint {
 }
 
 func TestPlanInjection(t *testing.T) {
-	yes := func(int) bool { return true }
-	no := func(int) bool { return false }
+	yes := func(service.CodexWSEndpoint) bool { return true }
+	no := func(service.CodexWSEndpoint) bool { return false }
 	endpoint := testEndpoint()
 	url := "ws://127.0.0.1:4321/"
 	prefix := []string{"--remote", url, "--remote-auth-token-env", "FILO_CODEX_REMOTE_TOKEN"}
@@ -27,7 +32,7 @@ func TestPlanInjection(t *testing.T) {
 		args      []string
 		elevated  bool
 		endpoint  service.CodexWSEndpoint
-		reachable func(int) bool
+		reachable func(service.CodexWSEndpoint) bool
 		inject    bool
 		argsOut   []string
 		envOut    [2]string
@@ -73,7 +78,7 @@ func TestPlanInjection(t *testing.T) {
 
 func TestPlanInjectionNeverRewritesUserArguments(t *testing.T) {
 	args := []string{"resume", "--model", strings.Repeat("m", 8)}
-	decision := planInjection(args, true, testEndpoint(), func(int) bool { return true })
+	decision := planInjection(args, true, testEndpoint(), func(service.CodexWSEndpoint) bool { return true })
 	if !decision.Inject {
 		t.Fatal("Expected injection")
 	}
@@ -98,5 +103,41 @@ func TestCodexWSEndpointUsable(t *testing.T) {
 		if codexWSEndpointUsable(endpoint) {
 			t.Fatalf("Endpoint %+v must not be usable", endpoint)
 		}
+	}
+}
+
+func TestElevatedLaunchUsesOnlyReadyDaemon(t *testing.T) {
+	for _, ready := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+testToken || r.URL.Path != "/" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if !ready {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			conn, err := codex.UpgradeWebSocket(w, r)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conn.Terminate()
+		}))
+		endpoint := testEndpoint()
+		endpoint.Port = server.Listener.Addr().(*net.TCPAddr).Port
+		args := []string{"resume", "private-test"}
+		decision := planInjection(args, true, endpoint, probeDaemon)
+		if decision.Inject != ready {
+			t.Fatalf("ready=%v inject=%v", ready, decision.Inject)
+		}
+		if !ready && (decision.Env != [2]string{} || !reflect.DeepEqual(args, decision.Args)) {
+			t.Fatal("unavailable daemon changed the launch")
+		}
+		endpoint.Token = "expired"
+		if planInjection(args, true, endpoint, probeDaemon).Inject {
+			t.Fatal("expired endpoint admitted")
+		}
+		server.Close()
 	}
 }

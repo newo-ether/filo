@@ -73,8 +73,8 @@ func TestCLITUIRetainThreadsDirectTerminal(t *testing.T) {
 	now := time.Now()
 	thread := cliDaemonThread{ID: "thread-1", Cwd: `C:\work\project`, CreatedAt: now.Add(-time.Hour), UpdatedAt: now}
 	live := cliTUIProcess{PID: 10, Created: now.Add(-2 * time.Minute), Cwd: `c:\WORK\project\`}
-	kept := cliTUIRetainThreads([]cliDaemonThread{thread}, []cliTUIProcess{live}, "")
-	if !kept[thread.ID] {
+	kept := cliTUIOwners([]cliDaemonThread{thread}, []cliTUIProcess{live}, "")
+	if _, ok := kept[thread.ID]; !ok {
 		t.Fatal("live terminal in the same directory lost its thread")
 	}
 }
@@ -83,8 +83,8 @@ func TestCLITUIRetainThreadsRejectsLateProcess(t *testing.T) {
 	now := time.Now()
 	thread := cliDaemonThread{ID: "thread-1", Cwd: `C:\work\project`, CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)}
 	late := cliTUIProcess{PID: 10, Created: now.Add(-time.Minute), Cwd: `C:\work\project`}
-	kept := cliTUIRetainThreads([]cliDaemonThread{thread}, []cliTUIProcess{late}, "")
-	if kept[thread.ID] {
+	kept := cliTUIOwners([]cliDaemonThread{thread}, []cliTUIProcess{late}, "")
+	if _, ok := kept[thread.ID]; ok {
 		t.Fatal("process started after the thread died kept the thread")
 	}
 }
@@ -94,11 +94,11 @@ func TestCLITUIRetainThreadsOneProcessOneThread(t *testing.T) {
 	older := cliDaemonThread{ID: "older", Cwd: `C:\work\same`, CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now.Add(-time.Hour)}
 	newer := cliDaemonThread{ID: "newer", Cwd: `C:\work\same`, CreatedAt: now.Add(-time.Minute), UpdatedAt: now}
 	live := cliTUIProcess{PID: 10, Created: now.Add(-30 * time.Second), Cwd: `C:\work\same`}
-	kept := cliTUIRetainThreads([]cliDaemonThread{older, newer}, []cliTUIProcess{live}, "")
-	if kept["older"] {
+	kept := cliTUIOwners([]cliDaemonThread{older, newer}, []cliTUIProcess{live}, "")
+	if _, ok := kept["older"]; ok {
 		t.Fatal("the stale thread reused a single live process")
 	}
-	if !kept["newer"] {
+	if kept["newer"].PID != live.PID {
 		t.Fatal("the live thread was dropped")
 	}
 }
@@ -108,8 +108,8 @@ func TestCLITUIRetainThreadsElevatedRemoteLaunch(t *testing.T) {
 	workdir := `C:\Users\term\.codex\app-server-daemon\workdir`
 	thread := cliDaemonThread{ID: "remote", Cwd: workdir, CreatedAt: now.Add(-10 * time.Second), UpdatedAt: now}
 	recorded := cliTUIProcess{PID: 20, Created: now.Add(-20 * time.Second), Cwd: `C:\Users\term`, Recorded: true}
-	kept := cliTUIRetainThreads([]cliDaemonThread{thread}, []cliTUIProcess{recorded}, workdir)
-	if !kept[thread.ID] {
+	kept := cliTUIOwners([]cliDaemonThread{thread}, []cliTUIProcess{recorded}, workdir)
+	if _, ok := kept[thread.ID]; !ok {
 		t.Fatal("elevated launch in the daemon workdir lost its thread")
 	}
 }
@@ -119,8 +119,8 @@ func TestCLITUIRetainThreadsDirectlyObservedRemoteLaunch(t *testing.T) {
 	workdir := `C:\Users\term\.codex\app-server-daemon\workdir`
 	thread := cliDaemonThread{ID: "remote", Cwd: workdir, CreatedAt: now.Add(-10 * time.Second), UpdatedAt: now}
 	observed := cliTUIProcess{PID: 21, Created: now.Add(-20 * time.Second), Cwd: `C:\Users\term`, Remote: true}
-	kept := cliTUIRetainThreads([]cliDaemonThread{thread}, []cliTUIProcess{observed}, workdir)
-	if !kept[thread.ID] {
+	kept := cliTUIOwners([]cliDaemonThread{thread}, []cliTUIProcess{observed}, workdir)
+	if _, ok := kept[thread.ID]; !ok {
 		t.Fatal("a directly observed --remote launch lost its workdir thread")
 	}
 }
@@ -130,8 +130,8 @@ func TestCLITUIRetainThreadsPlainProcessCannotOwnWorkdirThread(t *testing.T) {
 	workdir := `C:\Users\term\.codex\app-server-daemon\workdir`
 	thread := cliDaemonThread{ID: "remote", Cwd: workdir, CreatedAt: now.Add(-10 * time.Second), UpdatedAt: now}
 	plain := cliTUIProcess{PID: 22, Created: now.Add(-20 * time.Second), Cwd: `C:\Users\term`}
-	kept := cliTUIRetainThreads([]cliDaemonThread{thread}, []cliTUIProcess{plain}, workdir)
-	if kept[thread.ID] {
+	kept := cliTUIOwners([]cliDaemonThread{thread}, []cliTUIProcess{plain}, workdir)
+	if _, ok := kept[thread.ID]; ok {
 		t.Fatal("an unrelated plain terminal kept a workdir thread")
 	}
 }
@@ -150,8 +150,8 @@ func TestCLITUIRetainThreadsRemoteWindowBounds(t *testing.T) {
 	workdir := `C:\codex\app-server-daemon\workdir`
 	late := cliDaemonThread{ID: "late", Cwd: workdir, CreatedAt: now.Add(cliTUIRemoteWindowTail + time.Minute), UpdatedAt: now}
 	recorded := cliTUIProcess{PID: 20, Created: now.Add(-time.Minute), Cwd: `C:\Users\term`, Recorded: true}
-	kept := cliTUIRetainThreads([]cliDaemonThread{late}, []cliTUIProcess{recorded}, workdir)
-	if kept["late"] {
+	kept := cliTUIOwners([]cliDaemonThread{late}, []cliTUIProcess{recorded}, workdir)
+	if _, ok := kept["late"]; ok {
 		t.Fatal("thread created far after the launch kept the thread")
 	}
 }
@@ -159,7 +159,7 @@ func TestCLITUIRetainThreadsRemoteWindowBounds(t *testing.T) {
 func TestCLITUIRetainThreadsDroppedWithoutProcess(t *testing.T) {
 	now := time.Now()
 	thread := cliDaemonThread{ID: "orphan", Cwd: `C:\work\project`, CreatedAt: now.Add(-time.Hour), UpdatedAt: now}
-	if kept := cliTUIRetainThreads([]cliDaemonThread{thread}, nil, ""); len(kept) != 0 {
+	if kept := cliTUIOwners([]cliDaemonThread{thread}, nil, ""); len(kept) != 0 {
 		t.Fatal("thread survived without any live process")
 	}
 }
@@ -345,7 +345,9 @@ func TestCLIDaemonCatalogThreadTimestampParsing(t *testing.T) {
 func TestCLIControlledStatusNeedsLiveTerminal(t *testing.T) {
 	surface, _ := newCLIControlledFixture(t)
 	defer surface.Close()
-	surface.sharedFactory = &cliSharedFactory{tasks: map[string]cliSharedRecord{}}
+	daemon := newCLIDaemonFixture(t)
+	surface.sharedFactory = daemon.factory
+	surface.shared = NewTaskSessionsWith(cliControlledMetadata{reader: surface.reader}, surface.TaskSessions.history, daemon.factory)
 	runtime := func() (string, error) { return "fixture-codex", nil }
 	surface.sharedFactory.tui = func(context.Context) ([]cliTUIProcess, error) { return nil, nil }
 	if status := surface.nativeStatus(context.Background(), runtime); status.State != "disconnected" {
@@ -354,8 +356,8 @@ func TestCLIControlledStatusNeedsLiveTerminal(t *testing.T) {
 	surface.sharedFactory.tui = func(context.Context) ([]cliTUIProcess, error) {
 		return []cliTUIProcess{{PID: 1, Created: time.Now()}}, nil
 	}
-	if status := surface.nativeStatus(context.Background(), runtime); status.State != "connected" {
-		t.Fatalf("live terminal offline: %+v", status)
+	if status := surface.nativeStatus(context.Background(), runtime); status.State != "disconnected" {
+		t.Fatalf("terminal without an admitted thread reported online: %+v", status)
 	}
 	surface.sharedFactory.tui = func(context.Context) ([]cliTUIProcess, error) { return nil, nil }
 	if status := surface.nativeStatus(context.Background(), runtime); status.State != "disconnected" {

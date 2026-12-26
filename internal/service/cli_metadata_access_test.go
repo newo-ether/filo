@@ -23,7 +23,8 @@ func TestCLIModelMetadataSurvivesSessionAccessAndEncryptedProjection(t *testing.
 			}
 			if shared {
 				surface.shared = fixture.sessions
-				surface.sharedFactory = &cliSharedFactory{tasks: map[string]cliSharedRecord{taskSessionsTaskID: {}}}
+				surface.sharedFactory = newCLIDaemonFixture(t).factory
+				surface.sharedFactory.tasks[taskSessionsTaskID] = cliSharedRecord{}
 			}
 			access, err := surface.Access(context.Background(), taskSessionsTaskID)
 			if err != nil || !access.Capabilities.Models || !access.Capabilities.Usage {
