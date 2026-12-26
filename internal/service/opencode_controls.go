@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -90,6 +91,21 @@ type codeModel struct {
 }
 
 func (p *openCodeProvider) Models(ctx context.Context) ([]protocol.Model, error) {
+	models, err := p.availableModels(ctx)
+	if err != nil || len(models) > 0 {
+		return models, err
+	}
+	// The session can already be visible while the native provider catalog
+	// is being rebuilt. Recheck the read once, never a model change.
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(200 * time.Millisecond):
+		return p.availableModels(ctx)
+	}
+}
+
+func (p *openCodeProvider) availableModels(ctx context.Context) ([]protocol.Model, error) {
 	var result struct{ Data []codeModel }
 	if err := p.request(ctx, "model", nil, &result); err != nil {
 		return nil, err
