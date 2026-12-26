@@ -133,9 +133,10 @@ restoration. Public source support still requires current per-session access,
 exact registration binding, unchanged scope and a unique persisted engine/host
 mapping. Only exact applied identity/title readback updates projected titles;
 timeout, refusal, cancellation or changed mappings never project or replay the
-requested title. Native title consent remains in Claude. The new public Go route
-has separate worker/encrypted-gateway tests and awaits installation of its new
-candidate. See [the capability evidence](claude-desktop-native-capabilities.md).
+requested title. Native title consent remains in Claude. Worker and encrypted
+gateway tests exercise the public route. Native qualification requires a live,
+registered Desktop Code session. See
+[the capability evidence](claude-desktop-native-capabilities.md).
 
 Codex Desktop catalog rows can report `active` or `idle` before a native
 connection is attached. A loaded thread wins. Otherwise the newest indexed
@@ -155,11 +156,13 @@ dispatch. An arbitrary HTTP header is not a transport for this field: the unchan
 encrypted envelope forwards only method, path, contentType and body. Pending input,
 Stop or settings never switch sources or replay when an owner changes.
 
-Both CLI sources advertise `create:false` at the gateway and private worker.
-Scoped `POST /v1/adapters/codex-cli/sessions` and
-`POST /v1/adapters/claude-code/sessions` return HTTP 501 before native dispatch.
-Their source Create methods refuse executor/broker allocation. Existing admitted
-sessions and previously accepted work retain their controls and native lifetime.
+All terminal sources advertise `create:false` at the gateway and private worker.
+For `codex-cli`, `claude-code`, `opencode` and `antigravity-cli`, a scoped
+`POST /v1/adapters/{id}/sessions` returns HTTP 501 before native dispatch.
+This also applies to the historical live-only `deepseek-harness` descriptor.
+Existing admitted sessions and previously accepted work retain their controls
+and native lifetime. See
+[terminal admission](agent-connection-architecture.md#cli-sources-connect-only-to-live-sessions).
 
 Create (where supported) and upload initialization carry the captured descriptor's
 `nativeScopeId` in encrypted JSON. The server independently captures fresh scope,

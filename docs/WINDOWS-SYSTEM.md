@@ -77,20 +77,26 @@ ownership do not authorize replay, writer takeover or an alternate executor.
 
 ## Codex CLI
 
-CLI uses only the selected user's native history owner and fresh account/store
-scope. Filo-created CLI tasks have their own native writer and support idle Send,
-steering, Stop, supported settings, rename, archive and raw attachments. Original
-or unknown tasks remain read-only. Source model and usage reads open disposable
-native stdio app-servers without any thread or turn operation, verify the native
-store/account and fence the result against scope changes. Closing these reads
-releases only their own task-free child and never an accepted native task.
+Normally launched terminals attach through the selected user's existing shared
+daemon. The worker matches loaded main threads to live terminals before listing,
+reading or controlling them. A thread switch or terminal exit revokes access
+even when the daemon retains the thread. Native Send, steering, exact Stop and
+supported settings use that owner. Check both the source and the session for
+`codexControls` before offering permissions, compact or answers. See
+[shared terminal discovery](agent-connection-architecture.md#native-shared-codex-terminals).
+
+Previously accepted Filo-created CLI tasks have their own native writer and
+support idle Send, steering, Stop, supported settings, rename, archive and raw
+attachments while their owner is live. Source model and usage reads open
+disposable native stdio app-servers without any thread or turn operation,
+verify the native store/account and fence the result against scope changes.
+Closing these reads releases only their own task-free child.
 
 Optional `codexDaemonSocket` identifies an existing local socket. Filo does not
 start or substitute that shared daemon. Its metadata requires kernel peer identity
 and verified actual catalog/auth identity; a matching reported path is insufficient.
-Readable history, an executable or a disposable metadata read does not establish
-online status. Online status requires a verified live owned executor or existing
-daemon connection.
+Online status requires a verified live executor or an attached terminal.
+An idle daemon alone grants no session access.
 
 ## Claude terminal and Desktop Code Mod observation
 
@@ -118,15 +124,16 @@ environment variable or a manual load step:
 `tokenFile` is absolute and refers to a distinct 256-bit secret inside the existing
 private worker directory. An absent file is generated exclusively; an invalid or
 reused worker token is refused instead of overwritten. The public service token
-never authenticates the bridge. Claude has installation-local isolated scopes,
-no claimed Codex account continuity and no execution authority. Only a selected
-singleton terminal or desktop attachment can register; a changed, ambiguous or
-unselected roster revokes the old binding. Rebinding acquires a fresh nonce and
-discards old queued observations. Observation is bounded from registration, with
-native IDs/turns preserved. Installed descriptors remain visible offline until
-that source has an unexpired native registration. Filo preserves native settings,
-authentication, history and transcripts. Component ownership receipts constrain
-updates/removal to managed bytes and permit transactional rollback. Stopping the
+never authenticates the bridge. Claude has installation-local isolated scopes.
+Each registration identifies exactly one selected terminal or Desktop Code
+attachment. A changed, ambiguous or unselected roster revokes the old binding.
+Rebinding acquires a fresh nonce and discards old queued observations. The
+native owner retains execution. Live registrations can grant input, Stop,
+effort and one-time permission decisions as described in the
+[Claude controls](../README.md#claude-code-and-claude-desktop). Each installed
+source stays visible offline until its own registration succeeds. Filo preserves
+native settings, authentication, history and transcripts. Component ownership
+receipts limit updates and removal to managed files and support rollback. Stopping the
 helper closes only Filo's bridge/client transport and does not cancel native
 generation.
 

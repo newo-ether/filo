@@ -65,6 +65,40 @@ func TestCLICreationRefusedBeforeNativeAllocation(t *testing.T) {
 	}
 }
 
+type terminalTestEndpoint struct {
+	name, base string
+	client     *http.Client
+	headers    map[string]string
+}
+
+func terminalTestEndpoints(t *testing.T, sources []Adapter, fallback SessionAPI) []terminalTestEndpoint {
+	t.Helper()
+	var ids []string
+	for _, source := range sources {
+		ids = append(ids, source.ID)
+	}
+	endpoint := newTestServer(t, ServerOptions{Identity: &ServiceIdentity{SessionMode: "standalone"}, Adapters: sources})
+	worker, err := NewUserWorker(endpoint.URL, StaticUserWorkerToken(testToken), nil, "", DefaultUserWorkerTimeouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(worker.Close)
+	adapters := gatewaySourceAdapters(ids, worker, func(string, string) {}, Adapter{}, nil)
+	if len(adapters) != len(sources) {
+		t.Fatal("gateway dropped a terminal source")
+	}
+	for _, adapter := range adapters {
+		if adapter.Capabilities.Create {
+			t.Fatalf("%s gateway ceiling permits CLI creation", adapter.ID)
+		}
+	}
+	_, base, client := encryptedAdapterServer(t, adapters, fallback)
+	return []terminalTestEndpoint{
+		{"worker", endpoint.URL, endpoint.Client(), map[string]string{"Authorization": "Bearer " + testToken}},
+		{"encrypted-gateway", base, client, nil},
+	}
+}
+
 func TestCLICreationUnsupportedAcrossWorkerAndEncryptedGateway(t *testing.T) {
 	for _, id := range []string{codexCLISource, claudeCodeSource} {
 		t.Run(id, func(t *testing.T) {
@@ -120,34 +154,12 @@ func TestCLICreationUnsupportedAcrossWorkerAndEncryptedGateway(t *testing.T) {
 				source, caps, family = owned, owned.Capabilities(), "claude"
 			}
 			native := &cliCreateBoundary{SessionAPI: source}
-			private, err := NewServer(ServerOptions{Token: testToken, Identity: &ServiceIdentity{SessionMode: "standalone"}, Adapters: []Adapter{{
+			legacy := newAdapterFixture()
+			sources := []Adapter{{
 				ID: id, Family: family, Origin: "cli", NativeScopeID: "scope", Sessions: native, Capabilities: caps,
 				Status: func() AdapterStatus { return AdapterStatus{State: "connected"} },
-			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			endpoint := httptest.NewServer(private)
-			defer endpoint.Close()
-			worker, err := NewUserWorker(endpoint.URL, StaticUserWorkerToken(testToken), nil, "", DefaultUserWorkerTimeouts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer worker.Close()
-			legacy := newAdapterFixture()
-			adapters := gatewaySourceAdapters([]string{id}, worker, func(string, string) {}, Adapter{}, nil)
-			if len(adapters) != 1 || adapters[0].Capabilities.Create {
-				t.Fatal("gateway ceiling permits CLI creation")
-			}
-			_, base, client := encryptedAdapterServer(t, adapters, legacy)
-			for _, target := range []struct {
-				name, base string
-				client     *http.Client
-				headers    map[string]string
-			}{
-				{"worker", endpoint.URL, endpoint.Client(), map[string]string{"Authorization": "Bearer " + testToken}},
-				{"encrypted-gateway", base, client, nil},
-			} {
+			}}
+			for _, target := range terminalTestEndpoints(t, sources, legacy) {
 				t.Run(target.name, func(t *testing.T) {
 					status, data := adapterRequest(t, target.client, http.MethodGet, target.base+"/v1/info", nil, target.headers)
 					var info infoResponse
@@ -187,6 +199,42 @@ func TestCLICreationUnsupportedAcrossWorkerAndEncryptedGateway(t *testing.T) {
 			}
 			if err := source.Stop(context.Background(), taskSessionsTaskID, taskSessionsTurnID); err != nil {
 				t.Fatalf("existing accepted execution lost Stop: %v", err)
+			}
+		})
+	}
+}
+
+// Keep the live-only rule at both boundaries when another terminal profile is registered.
+func TestEveryTerminalProfileRejectsRemoteCreation(t *testing.T) {
+	var adapters []Adapter
+	native, fallback := newAdapterFixture(), newAdapterFixture()
+	for id, profile := range sourceProfiles {
+		if profile.origin != "cli" {
+			continue
+		}
+		a := fixtureAdapter(id, native, nil)
+		a.Capabilities = profile.ceiling()
+		if a.Capabilities.Create {
+			t.Fatalf("%s allows terminal creation", id)
+		}
+		adapters = append(adapters, a)
+	}
+	for _, target := range terminalTestEndpoints(t, adapters, fallback) {
+		t.Run(target.name, func(t *testing.T) {
+			status, body := adapterRequest(t, target.client, http.MethodGet, target.base+"/v1/info?sourceCatalog=2", nil, target.headers)
+			var info infoResponse
+			if status != http.StatusOK || json.Unmarshal(body, &info) != nil || len(info.Sources) != len(adapters) || len(adapters) == 0 {
+				t.Fatalf("terminal discovery: HTTP %d, got %d of %d", status, len(info.Sources), len(adapters))
+			}
+			for i, source := range info.Sources {
+				if source.ID != adapters[i].ID || source.State != "connected" || source.Capabilities.Create || !source.Capabilities.IdleSend {
+					t.Fatalf("%s did not expose a live-only session source", adapters[i].ID)
+				}
+				input := map[string]any{"nativeScopeId": source.NativeScopeID, "text": "first", "clientId": payloadSession}
+				status, _ := adapterRequest(t, target.client, http.MethodPost, target.base+"/v1/adapters/"+source.ID+"/sessions", input, target.headers)
+				if status != http.StatusNotImplemented || native.dispatches != 0 || fallback.dispatches != 0 {
+					t.Fatalf("%s: HTTP %d, native=%d fallback=%d", source.ID, status, native.dispatches, fallback.dispatches)
+				}
 			}
 		})
 	}

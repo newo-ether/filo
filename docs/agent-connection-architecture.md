@@ -149,14 +149,15 @@ state is refused; list/history/subscription reads never admit a writer.
 
 ## Filo-owned CLI and Claude Code execution
 
-New conversations are unsupported for both CLI sources. Their private-worker and
-public-gateway descriptors advertise `create:false`, and scoped creation returns
-HTTP 501 before native allocation. The source-level Create methods also refuse
-without launching an executor or broker. Previously accepted native work keeps its
-existing owner, controls and independent lifetime. Desktop creation still requires
-the first text message and client identity in the same request; selecting a source
-or opening a draft never creates an empty session. CLI history outside
-admitted live ownership stays inaccessible, including by direct ID or cursor.
+[Every terminal source](#cli-sources-connect-only-to-live-sessions) advertises
+`create:false` at the private worker and public gateway. Scoped creation returns
+HTTP 501 before native allocation. The Codex CLI and Claude Code Create methods
+also refuse without launching an executor or broker. Previously accepted native
+work keeps its existing owner, controls and independent lifetime. On desktop
+sources that support creation, the first text message and client identity travel
+in the same request. Selecting a source or opening a draft never creates an empty
+session. CLI history outside admitted live ownership stays inaccessible,
+including by direct ID or cursor.
 Mod-observed sessions expose only
 independently proven operations. Existing Filo-created execution uses its private
 owner; normally launched terminals retain the native daemon owner described below.
@@ -310,13 +311,18 @@ public HTTP. The TUI subscriber displayed the remote response. This qualificatio
 uses the official daemon initialized by native Codex, not a Filo-launched owner,
 and does not qualify every runtime, service tier or phone UI.
 
-Connections verify the peer user and native home. Discovery admits at most 30
-loaded native IDs and rejects paginated results. Bounded thread reads exclude
-subagents, mismatched IDs and unloaded threads. Follow rechecks loaded identity
-and scope on a new verified connection. NativeLiveState reads one latest turn
-summary plus native notifications; this path never resumes a thread or scans
-historical lists. Losing admission removes remote access. Closing an observer
-closes only that connection and never the native owner.
+Connections verify the peer user and native home. On the shared daemon,
+discovery, admission checks and Follow read at most eight pages of loaded IDs
+within a single two-second budget per lookup (240 IDs maximum). Deduplicate
+overlap between pages. Reject a repeated ID within a page, repeated cursors
+and incomplete or excessive lists. Only a main thread matched to a live
+terminal is eligible. The loaded-ID checks for Desktop execution owners
+and legacy CLI owners keep their separate single-page limit of 30 IDs. Follow
+rechecks loaded identity and scope on a new verified connection. NativeLiveState
+reads one latest turn summary plus native notifications. This path never
+resumes a thread or scans historical lists. Losing admission removes remote
+access. Closing an observer closes only that connection and leaves the native
+owner running.
 
 Shared Send, steering, settings and exact-turn Stop reuse TaskSessions. Native
 client/message/turn receipts, fresh exact-turn state and same-task applied settings
