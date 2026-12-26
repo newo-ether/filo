@@ -16,10 +16,12 @@ stale workers and a native session open during installation. See the
 
 ## Current implementation
 
-Filo can discover Codex Desktop, Codex CLI, Claude Code, Claude Desktop and three
-[opt-in session providers](session-providers.md) under one original
-Windows account and offers each installed native client for selection. Selection is per native
-source and account, never per running process. Selecting a source automatically installs and
+Filo offers up to ten choices under one Windows account. Codex Desktop, Codex
+CLI, Claude Code and Claude Desktop share the installer with [Agora Desktop,
+DeepSeek Harness, OpenCode and Antigravity](session-providers.md). OpenCode and
+Antigravity have separate desktop and terminal entries. DeepSeek Harness has
+one entry for its app and web interface. Selection is per native source and
+account, never per running process. Selecting a source automatically installs and
 configures all required Filo components, including the persistent Claude observer helper.
 The normal flow never asks users to copy the Mod, set an environment variable or load it manually.
 A selected integration is published only after its component installation succeeds. Every installed

@@ -1,8 +1,10 @@
 package service
 
 import (
+	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -73,4 +75,67 @@ func TestGravityEffortPatchFollowsPendingOrNativeModel(t *testing.T) {
 	if len(gravityCLICapabilities().Settings) != 2 || !reflect.DeepEqual(gravityCLICapabilities().Settings, gravityDesktopCapabilities().Settings) {
 		t.Fatal("both owners must advertise settings")
 	}
+}
+
+// Exercise the encrypted public catalog and patches against a disposable
+// native session. Settings are local to this worker until Send, which this
+// check never calls. The exact outbound plan can be tested without inference.
+func verifyGravityEfforts(t *testing.T, a Adapter, id string, models []protocol.Model,
+	read func() protocol.ConversationPage, post func(string, map[string]any) []byte) {
+	t.Helper()
+	p, ok := a.Sessions.(*providerSurface).snapshotProvider.(*gravityProvider)
+	if !ok {
+		t.Fatal("effort matrix requires an Antigravity source")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	row, err := p.lookup(ctx, id)
+	if err != nil {
+		t.Fatal("native session unavailable")
+	}
+	data, err := row.host.models(ctx)
+	if err != nil {
+		t.Fatal("native models unavailable")
+	}
+	remaining := make(map[[2]string]string)
+	for _, model := range models {
+		for _, effort := range model.ReasoningEfforts {
+			key := [2]string{model.ID, effort}
+			if _, duplicate := remaining[key]; duplicate {
+				t.Fatal("duplicate effort option")
+			}
+			remaining[key] = string(model.Name)
+		}
+	}
+	total := len(remaining)
+	previous := ""
+	for _, config := range data.ClientModelConfigs {
+		x := config.choice()
+		if x.effort == "" {
+			continue
+		}
+		key := [2]string{x.id, x.effort}
+		if name, ok := remaining[key]; !ok || name != x.name {
+			t.Fatal("missing or ambiguous effort in public catalog")
+		}
+		delete(remaining, key)
+		patch := map[string]any{"effort": x.effort}
+		if previous != x.id {
+			patch["model"] = x.id
+		}
+		post("settings", patch)
+		rt := read().Runtime
+		if rt == nil || rt.SettingsChange == nil || rt.SettingsChange.State != "pending" || rt.SettingsChange.Requested != x.settings() {
+			t.Fatal("pending model and effort do not round-trip")
+		}
+		plan, err := row.config(ctx, rt.SettingsChange.Requested)
+		if err != nil || gravityPlanModel(plan) != config.ModelOrAlias.Model {
+			t.Fatal("pending choice resolves to a different native plan")
+		}
+		previous = x.id
+	}
+	if total == 0 || len(remaining) > 0 {
+		t.Fatal("empty matrix or options without a native plan")
+	}
+	t.Logf("%d exact effort plans from %d native variants", total, len(data.ClientModelConfigs))
 }

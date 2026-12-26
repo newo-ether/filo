@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,6 +41,9 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 		code, _ := adapterRequest(t, client, "GET", base+"/v1/adapters/"+source+"/sessions/"+url.PathEscape(id), nil, nil)
 		if code >= 200 && code < 300 {
 			t.Fatal("offline history was accessible")
+		}
+		if errors.Is(err, protocol.ErrSessionGone) && code != 404 {
+			t.Fatalf("departed live session returned %d, want 404", code)
 		}
 		t.Logf("closed owner's history is unavailable (%d)", code)
 		return
@@ -119,13 +123,18 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("FILO_TEST_NATIVE_MODELS") == "1" {
+	matrix := os.Getenv("FILO_TEST_NATIVE_EFFORT_MATRIX") == "1"
+	if matrix || os.Getenv("FILO_TEST_NATIVE_MODELS") == "1" {
 		code, b := adapterRequest(t, client, "GET", base+"/v1/adapters/"+source+"/models", nil, nil)
 		var models modelsResponse
 		if code != 200 || json.Unmarshal(b, &models) != nil || len(models.Models) == 0 {
 			t.Fatalf("models: %d", code)
 		}
 		t.Logf("%d models", len(models.Models))
+		if matrix {
+			verifyGravityEfforts(t, a, id, models.Models, read, post)
+			return
+		}
 	}
 	if name := os.Getenv("FILO_TEST_NATIVE_NAME"); name != "" {
 		post("rename", map[string]any{"name": name})

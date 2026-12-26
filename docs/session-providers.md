@@ -106,7 +106,21 @@ Both catalogs fold recognized trailing effort labels into the model's
 available ticks per model. Setting a tick selects its exact native plan alias
 on the next Remote turn. Read the last user plan for the active settings and
 project a pending selection separately until it is consumed. A legacy client
-can still send a previously cached variant ID.
+can still send a previously cached variant ID. The change applies to the
+next input sent through Remote. A message sent directly from the native UI
+uses that UI's selection. Remote then displays the plan for that message.
+This keeps the account defaults and other conversations intact.
+
+To check a new build, open a disposable native conversation with at least
+one exchange and no other profiles of that source active. Set
+`FILO_TEST_NATIVE_SOURCE` to `antigravity-cli` or `antigravity-desktop`,
+`FILO_TEST_NATIVE_SESSION` to its ID, and both `FILO_TEST_NATIVE_DISPOSABLE`
+and `FILO_TEST_NATIVE_EFFORT_MATRIX` to `1` in the test process. Run
+`go test -count=1 -v ./internal/service -run '^TestNativeSessionThroughPrivateWorker$'`.
+The test walks the encrypted model catalog, posts model and effort changes,
+checks pending readback and resolves every selection to the exact native
+plan. It sends no generation requests. Verify an actual response separately,
+then follow up through the native client and check the resulting effort.
 
 ### Compatibility
 
