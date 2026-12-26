@@ -1,4 +1,5 @@
 Set-StrictMode -Version 2
+. (Join-Path $PSScriptRoot 'Component-Files.ps1')
 function Test-FiloInstallAdministrator {
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     return ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -108,7 +109,7 @@ function Write-FiloJson {
     $backup = $temporary + '.backup'
     try {
         [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
-        if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($temporary, $Path, $backup) }
+        if (Test-Path -LiteralPath $Path) { Set-FiloFileReplacement $temporary $Path $backup }
         else { Move-Item -LiteralPath $temporary -Destination $Path }
     } finally {
         foreach ($leftover in @($temporary,$backup)) {
@@ -189,10 +190,11 @@ function Install-FiloRuntime {
         $destination = Assert-FiloPrivatePath (Join-Path $target $relative) $target
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
         if ($relative -in $nativeOwners -and (Test-Path -LiteralPath $destination -PathType Leaf)) {
-            if ((Get-FileHash -LiteralPath $destination).Hash -ine $file.sha256) {
-                $prefix = $destination + '.' + [guid]::NewGuid().ToString('N')
-                [IO.File]::Copy((Join-Path $Bundle $file.path), "$prefix.new")
-                [IO.File]::Replace("$prefix.new", $destination, "$prefix.old")
+            $prefix = $destination + '.' + [guid]::NewGuid().ToString('N')
+            [IO.File]::Copy((Join-Path $Bundle $file.path), "$prefix.new")
+            try { Set-FiloFileReplacement "$prefix.new" $destination "$prefix.old" $file.sha256 }
+            finally {
+                if (Test-Path -LiteralPath "$prefix.new") { Remove-Item -LiteralPath "$prefix.new" -Force }
             }
         } else {
             Copy-Item -LiteralPath (Join-Path $Bundle $file.path) -Destination $destination -Force

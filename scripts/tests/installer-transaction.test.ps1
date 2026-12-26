@@ -120,6 +120,23 @@ try {
         Assert ($events[$events.Count-1] -eq 'token-output') 'Token output follows public readiness and entrypoint validation'
         if ($pass -eq 1) { $firstToken=$token } else { Assert ($token -ceq $firstToken) 'New-layout reinstall keeps the access token' }
     }
+    & {
+        # Exercise a real Windows sharing violation mid-upgrade, after the
+        # previous tasks stopped. A single transaction must reach readiness.
+        $events.Clear()
+        $runtimeFile = Join-Path $program 'bin\filo.exe'
+        [IO.File]::WriteAllText($runtimeFile,'fixture v0')
+        $reader = [IO.File]::Open($runtimeFile,'Open','Read','None')
+        function Start-Sleep([int]$Milliseconds) {
+            $events.Add('swap-wait')
+            $reader.Dispose()
+        }
+        try { Invoke-FiloInstall @arguments | Out-Null } finally { $reader.Dispose() }
+        Assert ($events.IndexOf('swap-wait') -gt $events.IndexOf('stop')) 'Real upgrade must recover after service stop'
+        Assert ($events.IndexOf('health-existing') -gt $events.IndexOf('swap-wait')) 'Single run did not reach gateway readiness'
+        Assert ([IO.File]::ReadAllText($runtimeFile) -ceq 'fixture v1') 'Busy runtime was not upgraded'
+        Assert ([IO.File]::ReadAllText((Join-Path $state 'token')) -ceq $firstToken) 'Retry changed the pairing'
+    }
     $events.Clear(); $script:componentFailure=$true; $rejected=$false
     try { Invoke-FiloInstall @arguments | Out-Null } catch { $rejected=$_.Exception.Message -match 'ownership' }
     Assert ($rejected -and $events.Count -eq 0) 'Invalid component ownership fails before interruption'

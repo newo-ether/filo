@@ -113,6 +113,61 @@ try {
     Write-FiloJson $config @{first=1}
     Write-FiloJson $config @{second=2}
     Assert ((Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).second -eq 2) 'Atomic replacement'
+    foreach ($code in @(5,32,33,1175,1176,1177)) {
+        $failure=[IO.IOException]::new('replace failure', (0x80070000 -bor $code))
+        $wrapped=[Exception]::new('invocation failed', $failure)
+        Assert ((Test-FiloRetryableReplaceError $wrapped) -eq ($code -in @(32,33,1175))) "Unsafe retry classification: $code"
+    }
+    # Exercise contention both while reading and while swapping. Release
+    # inside the first backoff so the test cannot race a timer.
+    foreach ($share in @('None','Read')) {
+        & {
+            $lock = [IO.File]::Open($config,'Open','Read',$share)
+            function Start-Sleep([int]$Milliseconds) {
+                Assert ($Milliseconds -gt 0) 'A busy file must not trigger a tight loop'
+                $lock.Dispose()
+            }
+            try { Write-FiloJson $config @{retry=$share} } finally { $lock.Dispose() }
+            Assert ((Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).retry -eq $share) 'Transient lock must resolve in one run'
+        }
+    }
+    & {
+        $lock = [IO.File]::Open($config,'Open','Read','Read')
+        function Start-Sleep([int]$Milliseconds) {
+            $lock.Dispose()
+            [IO.File]::WriteAllText($config,'concurrent edit')
+        }
+        try { Rejects { Write-FiloJson $config @{unsafe=1} } } finally { $lock.Dispose() }
+        Assert ([IO.File]::ReadAllText($config) -ceq 'concurrent edit') 'Retry overwrote an outside edit'
+    }
+    & {
+        $lock = [IO.File]::Open($config,'Open','Read','Read')
+        $sleeps = [Collections.Generic.List[int]]::new()
+        function Start-Sleep([int]$Milliseconds) {
+            $sleeps.Add($Milliseconds)
+            if ($sleeps.Count -gt 12) { throw 'Unbounded retry' }
+        }
+        try { Rejects { Write-FiloJson $config @{unsafe=2} } } finally { $lock.Dispose() }
+        Assert ($sleeps.Count -gt 0 -and $sleeps.Count -le 12) 'Permanent contention must have a finite retry budget'
+        Assert ([IO.File]::ReadAllText($config) -ceq 'concurrent edit') 'Busy original was not preserved'
+    }
+    & {
+        $lock = [IO.File]::Open($config,'Open','Read','Read')
+        function Start-Sleep([int]$Milliseconds) { $lock.Dispose() }
+        try { Set-FiloComponentBytes $config ([Text.Encoding]::UTF8.GetBytes('component')) } finally { $lock.Dispose() }
+        Assert ([IO.File]::ReadAllText($config) -ceq 'component') 'Component without a backup failed to recover'
+    }
+    & {
+        $stage = Join-Path $fixture 'staged'
+        [IO.File]::WriteAllText($stage,'staged')
+        $lock = [IO.File]::Open($config,'Open','Read','None')
+        function Start-Sleep([int]$Milliseconds) {
+            $lock.Dispose()
+            [IO.File]::WriteAllText($stage,'edited')
+        }
+        try { Rejects { Set-FiloFileReplacement $stage $config } } finally { $lock.Dispose() }
+        Assert ([IO.File]::ReadAllText($config) -ceq 'component') 'Retry accepted a changed staging file'
+    }
     Assert (@(Get-ChildItem -LiteralPath $fixture -Filter '*.tmp').Count -eq 0) 'No partial files'
     Rejects { Assert-FiloPrivatePath (Join-Path $fixture '..\escape') $fixture }
     Rejects { Assert-FiloPrivatePath ($fixture + '-sibling') $fixture }

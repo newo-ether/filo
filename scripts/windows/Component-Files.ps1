@@ -14,6 +14,59 @@ function Assert-FiloComponentPath {
     }
     return $full
 }
+function Test-FiloRetryableReplaceError {
+    param([Exception]$Failure)
+    $cause = $Failure.GetBaseException()
+    # Sharing violation, lock violation, or ERROR_UNABLE_TO_REMOVE_REPLACED.
+    # These leave both file names intact. Other ReplaceFile errors may not.
+    return $cause -is [IO.IOException] -and ($cause.HResult -band 65535) -in @(32,33,1175)
+}
+
+# Open the stream here. Windows PowerShell 5 Get-FileHash -LiteralPath
+# converts a sharing violation to WriteErrorException and loses the Win32 code.
+function Get-FiloReplacementHash {
+    param([string]$Path)
+    $stream = [IO.File]::OpenRead($Path)
+    try { return (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash }
+    finally { $stream.Dispose() }
+}
+
+function Set-FiloFileReplacement {
+    param([string]$Temporary, [string]$Path, [string]$Backup, [string]$RuntimeHash)
+    $delays = @(80,160,320,640,800,1000,1000)
+    $before = $staged = $null
+    $original = [IO.FileInfo]::new($Path)
+    $original.Refresh()
+    for ($i = 0; ; $i++) {
+        $null = Assert-FiloComponentPath $Path
+        $null = Assert-FiloComponentPath $Temporary
+        if ($Backup -and (Test-Path -LiteralPath $Backup)) { throw 'Filo replacement backup already exists' }
+        try {
+            # Never replay a write across a concurrent edit or changed staging file.
+            $newHash = Get-FiloReplacementHash $Temporary
+            if ($staged -and $staged -cne $newHash) { throw 'Filo staging file changed during replacement' }
+            $staged = $newHash
+            $oldHash = Get-FiloReplacementHash $Path
+            $current = [IO.FileInfo]::new($Path)
+            if ($original.Length -ne $current.Length -or $original.LastWriteTimeUtc -ne $current.LastWriteTimeUtc -or
+                    ($before -and $before -cne $oldHash)) {
+                throw 'Filo files changed during replacement; current files were preserved'
+            }
+            if ($RuntimeHash) {
+                if ($newHash -ine $RuntimeHash) { throw 'Staged Filo runtime checksum mismatch' }
+                if ($oldHash -ceq $newHash) { return }
+            }
+            $before = $oldHash
+            if ($Backup) { [IO.File]::Replace($Temporary, $Path, $Backup) }
+            else { [IO.File]::Replace($Temporary, $Path, [NullString]::Value) }
+            return
+        } catch {
+            if ($i -ge $delays.Count -or -not (Test-FiloRetryableReplaceError $_.Exception)) { throw }
+            Start-Sleep -Milliseconds $delays[$i]
+        }
+    }
+}
+
 function Read-FiloComponentBytes {
     param([string]$Path, [int]$Limit = 524288)
     $null = Assert-FiloComponentPath $Path
@@ -59,7 +112,7 @@ function Set-FiloComponentBytes {
             Set-Acl -LiteralPath $temporary -AclObject $acl -ErrorAction Stop
         }
         [IO.File]::WriteAllBytes($temporary, $Bytes)
-        if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) }
+        if (Test-Path -LiteralPath $Path) { Set-FiloFileReplacement $temporary $Path }
         else { [IO.File]::Move($temporary, $Path) }
     } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
