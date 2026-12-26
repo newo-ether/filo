@@ -121,7 +121,7 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 		return
 	}
 	s.attached[id].progress.receive(id, method, fields)
-	if method == "thread/closed" || method == "turn/started" || method == "thread/settings/updated" {
+	if method == "thread/closed" || method == "turn/started" {
 		delete(s.pendingPermissions, id)
 	}
 	switch method {
@@ -137,7 +137,12 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 		}
 	case "thread/settings/updated":
 		if threadSettings, isObject := nativejson.Fields(fields["threadSettings"]); isObject {
-			s.settings[id] = readNativeSettings(threadSettings, "effort")
+			next := readNativeSettings(threadSettings, "effort")
+			// An unrelated tier/effort change echoes the current permission.
+			if next.Permission == "" || next.Permission != s.settings[id].Permission {
+				delete(s.pendingPermissions, id)
+			}
+			s.settings[id] = next
 			s.settingsVersion[id]++
 			close(s.settingsChanged)
 			s.settingsChanged = make(chan struct{})

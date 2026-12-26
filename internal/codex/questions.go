@@ -112,10 +112,13 @@ func (inbox *questionInbox) take(fields map[string]any, thread, turn string) (fu
 	}
 	if q.prompt.Approval != "" {
 		values := answers["decision"]
-		if len(values) != 1 || (values[0] != "allow-once" && values[0] != "deny") {
+		negative, decision := "deny", "decline"
+		if q.prompt.CancelTurn {
+			negative, decision = "cancel-turn", "cancel"
+		}
+		if len(values) != 1 || (values[0] != "allow-once" && values[0] != negative) {
 			return nil, invalid
 		}
-		decision := "decline"
 		if values[0] == "allow-once" {
 			decision = "accept"
 		}

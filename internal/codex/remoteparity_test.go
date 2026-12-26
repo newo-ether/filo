@@ -8,6 +8,64 @@ import (
 	"testing"
 )
 
+func TestCommandApprovalWithCancellationInsteadOfDecline(t *testing.T) {
+	for choice, want := range map[string]string{"allow-once": "accept", "cancel-turn": "cancel"} {
+		params := map[string]any{"threadId": "t", "turnId": "u", "itemId": "i", "command": "Write-Output fixture", "kind": "command",
+			"availableDecisions": []any{"accept", map[string]any{"acceptWithExecpolicyAmendment": map[string]any{}}, "cancel"}}
+		state := &NativeLiveState{ID: "t", turn: map[string]any{"id": "u", "status": "inProgress"}}
+		if !state.ReceiveQuestion(map[string]any{"method": commandApproval, "params": params, "id": "rpc"}) {
+			t.Fatal("missing prompt")
+		}
+		q := state.questions[0].prompt
+		if !q.CancelTurn || readQuestion(q) == nil {
+			t.Fatal("wrong approval")
+		}
+		reply := map[string]any{"threadId": "t", "turnId": "u", "requestId": q.ID, "answers": map[string][]string{"decision": {"deny"}}}
+		if _, err := state.questions.take(reply, "t", "u"); err == nil {
+			t.Fatal("implicit cancellation")
+		}
+		reply["answers"] = map[string][]string{"decision": {choice}}
+		fn, err := state.questions.take(reply, "t", "u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, w := io.Pipe()
+		var out bytes.Buffer
+		if err := fn(NewRpc(r, &out)); err != nil || !strings.Contains(out.String(), `"decision":"`+want+`"`) {
+			t.Fatal(err, out.String())
+		}
+		w.Close()
+		params["availableDecisions"] = []any{"acceptForSession", "cancel"}
+		if nativePrompt(commandApproval, params) != nil {
+			t.Fatal("persistent only")
+		}
+		params["availableDecisions"] = []any{"accept", "decline", "cancel"}
+		if p := nativePrompt(commandApproval, params); p == nil || p.CancelTurn {
+			t.Fatal("prefer decline")
+		}
+	}
+}
+
+func TestPendingPermissionSurvivesUnrelatedNativeSettingsOnly(t *testing.T) {
+	s := NewNativeTaskSession(nil)
+	s.attached["t"] = &taskAttachment{}
+	emit := func(mode string) {
+		fields := PermissionPreset(mode)
+		fields["effort"] = "high"
+		s.Receive("thread/settings/updated", map[string]any{"threadId": "t", "threadSettings": fields})
+	}
+	emit("ask")
+	s.pendingPermissions["t"] = "guardian"
+	emit("ask")
+	if s.pendingPermissions["t"] != "guardian" {
+		t.Fatal("unrelated effort cleared pending choice")
+	}
+	emit("full")
+	if s.pendingPermissions["t"] != "" {
+		t.Fatal("desktop change did not invalidate pending choice")
+	}
+}
+
 func TestRemoteApprovalIsBoundAndSingleUse(t *testing.T) {
 	for _, method := range []string{commandApproval, fileApproval} {
 		reader, writer := io.Pipe()

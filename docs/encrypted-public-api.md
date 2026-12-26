@@ -319,7 +319,9 @@ image index to the worker. The working directory stays out of message payloads.
 Codex Desktop desktop-owner and executor connections can project command or
 file approvals on the active question channel. An approval carries
 `approval=commandExecution` or `fileChange`. The sole answer key is
-`decision`, with one value of `allow-once` or `deny`. Only an original RPC
+`decision`, with one value of `allow-once` or `deny`. When the original
+request offers cancellation without decline, `cancelTurn:true` replaces
+`deny` with the explicit `cancel-turn` choice. Only an original RPC
 can create a pending approval. A new turn, lost connection or native
 resolution invalidates it. Full-session grants, including `grantRoot`,
 remain on Desktop. Status queries expose only the opaque request ID and a

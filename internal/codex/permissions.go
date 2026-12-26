@@ -2,6 +2,8 @@ package codex
 
 import (
 	"errors"
+	"time"
+
 	"github.com/newo-ether/filo/internal/nativejson"
 )
 
@@ -74,9 +76,6 @@ func (s *NativeTaskSession) SetPermission(id, mode string) error {
 		s.pendingPermissions[id] = mode
 		return nil
 	}
-	s.mu.Lock()
-	delete(s.pendingPermissions, id)
-	s.mu.Unlock()
 	fields, _ := nativejson.Fields(result)
 	if values, ok := nativejson.Fields(fields["threadSettings"]); ok {
 		if nativejson.Text(fields["threadId"]) != id || readPermission(values) != mode {
@@ -84,5 +83,29 @@ func (s *NativeTaskSession) SetPermission(id, mode string) error {
 		}
 		s.Receive("thread/settings/updated", fields)
 	}
-	return nil
+	// An empty acknowledgement precedes the event consumed by the Desktop UI.
+	// Wait for the same evidence before releasing a queued mobile send.
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		s.mu.Lock()
+		changed := s.settingsChanged
+		current := s.attached[id] == attachment
+		confirmed := current && s.settingsVersion[id] > version && s.settings[id].Permission == mode
+		if confirmed {
+			delete(s.pendingPermissions, id)
+		}
+		s.mu.Unlock()
+		if confirmed {
+			return nil
+		}
+		if !current {
+			return errors.New("Native session changed")
+		}
+		select {
+		case <-changed:
+		case <-timer.C:
+			return errors.New("Native permission outcome is unconfirmed")
+		}
+	}
 }

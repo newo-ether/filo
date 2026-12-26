@@ -33,15 +33,22 @@ func nativePrompt(method any, fields map[string]any, changes ...map[string]any) 
 	if method == commandApproval {
 		kind = "commandExecution"
 	}
-	if options, ok := fields["availableDecisions"].([]any); ok {
-		accept, deny := false, false
+	cancelTurn := false
+	if raw := fields["availableDecisions"]; raw != nil {
+		options, ok := raw.([]any)
+		if !ok {
+			return nil
+		}
+		accept, deny, cancel := false, false, false
 		for _, o := range options {
 			accept = accept || o == "accept"
 			deny = deny || o == "decline"
+			cancel = cancel || o == "cancel"
 		}
-		if !accept || !deny {
+		if !accept || (!deny && !cancel) {
 			return nil
 		}
+		cancelTurn = !deny && cancel
 	}
 	details := map[string]any{}
 	for _, key := range []string{"command", "cwd", "reason", "changes", "networkApprovalContext", "additionalPermissions", "commandActions", "itemId"} {
@@ -58,7 +65,7 @@ func nativePrompt(method any, fields map[string]any, changes ...map[string]any) 
 	if len(data) > 24000 || len(details) < 2 {
 		return nil
 	}
-	return &protocol.Question{Approval: kind, TurnID: nativejson.Text(fields["turnId"]), Questions: []protocol.QuestionItem{
+	return &protocol.Question{Approval: kind, CancelTurn: cancelTurn, TurnID: nativejson.Text(fields["turnId"]), Questions: []protocol.QuestionItem{
 		{ID: "decision", Header: kind, Question: string(data)},
 	}}
 }
