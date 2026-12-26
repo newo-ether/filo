@@ -256,7 +256,7 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gravityStep) *protocol.Runtime {
 	title := r.session().Title
 	rt := &protocol.Runtime{Title: &title, Status: "idle"}
-	var model string
+	var model, plan string
 	for _, s := range steps {
 		if m := s.Metadata.GeneratorModel; m != "" {
 			model = m
@@ -268,7 +268,7 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 			}
 			if json.Unmarshal(u.UserConfig, &cfg) == nil {
 				if cfg.PlannerConfig.PlanModel != "" {
-					model = cfg.PlannerConfig.PlanModel
+					plan = cfg.PlannerConfig.PlanModel
 				}
 				if n := cfg.CheckpointConfig.MaxTokenLimit; n > 0 {
 					rt.ContextWindow = &n
@@ -282,12 +282,20 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 		}
 	}
 	if data, err := r.host.models(ctx); err == nil {
-		if model == "" {
+		if plan == "" && len(steps) < r.StepCount && r.LastUserInputStepIndex < r.StepCount-len(steps) {
+			if cfg, err := r.previousConfig(ctx); err == nil {
+				plan = gravityPlanModel(cfg)
+			}
+		}
+		if plan == "" && model == "" {
 			model = data.DefaultOverrideModelConfig.ModelOrAlias.Model
 		}
-		for _, m := range data.ClientModelConfigs {
-			if m.ModelOrAlias.Model == model && m.ModelID != "" {
-				rt.Model = &m.ModelID
+		for _, alias := range []string{plan, model} {
+			if choice, ok := data.current(alias); ok {
+				rt.Model = &choice.id
+				if choice.effort != "" {
+					rt.Effort = protocol.Known(&choice.effort)
+				}
 				break
 			}
 		}

@@ -11,10 +11,7 @@ import (
 
 type gravityModelAlias struct{ Model string }
 type gravityModelData struct {
-	ClientModelConfigs []struct {
-		Label, ModelID string
-		ModelOrAlias   gravityModelAlias
-	}
+	ClientModelConfigs         []gravityModelConfig
 	DefaultOverrideModelConfig struct{ ModelOrAlias gravityModelAlias }
 }
 
@@ -44,7 +41,8 @@ func (p *gravityProvider) Models(ctx context.Context) ([]protocol.Model, error) 
 		}
 		catalogs = append(catalogs, data)
 	}
-	var models []protocol.Model
+	sharedCatalog := catalogs[0]
+	sharedCatalog.ClientModelConfigs = nil
 shared:
 	for _, m := range catalogs[0].ClientModelConfigs {
 		if m.ModelID == "" || m.Label == "" || m.ModelOrAlias.Model == "" {
@@ -55,8 +53,9 @@ shared:
 				continue shared
 			}
 		}
-		models = append(models, protocol.Model{ID: m.ModelID, Name: protocol.Text(m.Label), ReasoningEfforts: []string{}})
+		sharedCatalog.ClientModelConfigs = append(sharedCatalog.ClientModelConfigs, m)
 	}
+	models := sharedCatalog.catalog()
 	if len(models) == 0 {
 		return nil, sourceUnsupported()
 	}
@@ -73,7 +72,7 @@ func (p *gravityProvider) selection(r gravityRow) (protocol.SettingsChange, bool
 // The native hub selects a model on the next user input. Never replace the
 // user's account preferences or change the other terminal's defaults.
 func (p *gravityProvider) UpdateSettings(ctx context.Context, id string, s protocol.SessionSettings) error {
-	if !s.Model.Known || s.Effort.Known || s.ServiceTier.Known {
+	if (!s.Model.Known && !s.Effort.Known) || s.ServiceTier.Known {
 		return sourceUnsupported()
 	}
 	r, err := p.lookup(ctx, id)
@@ -84,9 +83,23 @@ func (p *gravityProvider) UpdateSettings(ctx context.Context, id string, s proto
 	if err != nil {
 		return err
 	}
-	if data.alias(s.Model.Value) == "" {
+	current := ""
+	if !s.Model.Known {
+		if pending, ok := p.selection(r); ok {
+			s.Model = pending.Requested.Model
+		} else {
+			cfg, err := r.previousConfig(ctx)
+			if err != nil {
+				return err
+			}
+			current = gravityPlanModel(cfg)
+		}
+	}
+	chosen, ok := data.choose(s, current)
+	if !ok {
 		return sourceUnsupported()
 	}
+	s = chosen.settings()
 	nonce, err := randomUUID()
 	if err != nil {
 		return err
@@ -200,7 +213,7 @@ func (p *gravityProvider) Send(ctx context.Context, id, text, client string) (pr
 	return p.prompt(ctx, r, text, client, change)
 }
 
-func (r gravityRow) config(ctx context.Context, s protocol.SessionSettings) (map[string]json.RawMessage, error) {
+func (r gravityRow) previousConfig(ctx context.Context) (map[string]json.RawMessage, error) {
 	cfg := make(map[string]json.RawMessage)
 	if r.StepCount > 0 {
 		prev, err := r.steps(ctx, r.LastUserInputStepIndex, r.LastUserInputStepIndex+1)
@@ -212,18 +225,28 @@ func (r gravityRow) config(ctx context.Context, s protocol.SessionSettings) (map
 			return nil, sourceUnsupported()
 		}
 	}
-	if s.Model.Known || r.StepCount == 0 {
+	return cfg, nil
+}
+func gravityPlanModel(cfg map[string]json.RawMessage) string {
+	var planner struct{ PlanModel string }
+	json.Unmarshal(cfg["plannerConfig"], &planner)
+	return planner.PlanModel
+}
+func (r gravityRow) config(ctx context.Context, s protocol.SessionSettings) (map[string]json.RawMessage, error) {
+	cfg, err := r.previousConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.Model.Known || s.Effort.Known || r.StepCount == 0 {
 		models, err := r.host.models(ctx)
 		if err != nil {
 			return nil, err
 		}
-		alias := models.DefaultOverrideModelConfig.ModelOrAlias.Model
-		if s.Model.Known {
-			alias = models.alias(s.Model.Value)
-		}
-		if alias == "" {
+		choice, ok := models.choose(s, gravityPlanModel(cfg))
+		if !ok {
 			return nil, sourceUnsupported()
 		}
+		alias := choice.alias
 		planner := map[string]json.RawMessage{}
 		if raw, ok := cfg["plannerConfig"]; ok && (json.Unmarshal(raw, &planner) != nil || planner == nil) {
 			return nil, sourceUnsupported()
@@ -286,7 +309,7 @@ func (p *gravityProvider) prompt(ctx context.Context, r gravityRow, text, client
 func (p *gravityProvider) Create(ctx context.Context, text, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	var empty protocol.Session
 	var receipt protocol.SendReceipt
-	if p.kind != "hub" || !uuidPattern.MatchString(client) || s.ServiceTier.Known || s.Effort.Known || initialPermission(ctx) != "" {
+	if p.kind != "hub" || !uuidPattern.MatchString(client) || s.ServiceTier.Known || initialPermission(ctx) != "" {
 		return empty, receipt, sourceUnsupported()
 	}
 	d, err := p.directory(ctx)

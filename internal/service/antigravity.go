@@ -44,7 +44,7 @@ func gravityCLICapabilities() protocol.AdapterCapabilities {
 	c := snapshotCapabilities()
 	c.Uploads = true
 	c.IdleSend, c.Stop, c.Models = true, true, true
-	c.Settings = []string{"model"}
+	c.Settings = []string{"model", "effort"}
 	c.Controls.Answer = true
 	return c
 }
