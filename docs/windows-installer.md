@@ -202,14 +202,13 @@ Desktop's embedded 2.1.308 engine qualified native plugin validation, persistent
 source-matching registration, non-exact idle Send, exact-turn Stop and subsequent
 native-request effort confirmation. Its original generation and native tool calls
 continued through installed SYSTEM gateway and private-worker outages, with unique
-accepted input and final native output. The new running-context implementation has
-passed the shipped Mod and real Go adapter against the installed Desktop 2.1.309
-embedded-engine executable, using a disposable native home and loopback fake model.
-That gate proved one exact-turn model delivery, observed receipt with no message
-UUID, native completion and no synthetic user row. A running Desktop host and mobile
-UI still require fresh acceptance for this implementation; old user-note append
-evidence is not reused. The engine/core configuration aliases differ from Desktop's
-bootstrap Code catalog; raw alias request overrides returned provider errors.
+accepted input and final native output. The current prompt-queue probe
+runs against the native engine using a disposable home and loopback model.
+See the [queue test](#native-prompt-queue-test) for coverage. A mounted
+Desktop Code session and the mobile UI need separate live checks.
+
+Engine configuration aliases differ from Desktop's bootstrap Code catalog.
+Raw alias request overrides returned provider errors.
 The inspected public Mod API provides no catalog or read-only alias resolver,
 so model selection remains unqualified. See the
 [integration architecture](agent-connection-architecture.md#claude-desktop-control-admission)
@@ -218,8 +217,10 @@ session has reloaded them; the installer never restarts a native client.
 The native surface roster lists current attachments,
 not launch origin. Mixed terminal/Desktop attachments are rejected for source
 attribution rather than giving either source priority.
-The Mod reports native prompt-row UUIDs for idle Send when available. Running Insert
-instead uses one exact-turn tool-result context and has no native user-message UUID.
+The Mod reports native prompt-row UUIDs for idle Send when available. Running
+Insert uses the same prompt queue. The engine may absorb a prompt into the
+current turn or start a new one. Both outcomes report the observed turn ID
+without claiming a native input UUID in the receipt.
 Source-bound lifecycle transcript metadata additionally permits bounded read-only pages of older
 native text, thinking and tool calls. Desktop registrations that missed the lifecycle
 event may discover the same file using the exact persisted host/engine mapping and
@@ -232,12 +233,10 @@ may inspect one additional 8 MiB newer window within its signed fixed snapshot.
 Out-of-window or ambiguous results leave unknown tool state. An unavailable
 transcript leaves initial live reads usable; older cursors fail explicitly and
 later appends do not change their tool results. Independently admitted Stop requires
-one command result and same-turn native completion. Original idle Send uses native
-prompt submission; running Insert appends context to one eligible native tool result
-and confirms it from a settled engine request plus exact API readback. Both use
-explicitly non-exact submitted/observed public receipts and block resend after an
-unknown outcome. Model/effort choices are local to the registration
-and confirm only from a later native engine request. Creation and uploads remain
+one command result and same-turn native completion. Send and Insert use
+submitted/observed public receipts. An unknown outcome blocks replay.
+Model and effort choices apply to the current registration and require
+confirmation from a later native request. Creation and uploads remain
 unsupported on this Mod path. A healthy gateway or readable old observations cannot
 establish native online state. Claude Desktop integration covers Code only, with no
 Chat or Cowork support.
@@ -255,6 +254,21 @@ notices. The tests include an upstream policy skipping protected context while
 native rows are stored once; validation requires a safe pass-through fallback.
 These checks start no session or model turn. They are maintainer gates, not an
 end-user CLI prerequisite, and do not prove live autoload.
+
+### Native prompt queue test
+
+On Windows, set `FILO_CLAUDE_MOD_VALIDATOR` to a trusted installed Claude
+engine and `FILO_CLAUDE_MOD_INPUT_PROBE=1` in the test process. Run
+`go test -count=1 -v ./internal/claude -run '^TestOfficialModNativeContextInput$'`.
+The probe uses a temporary profile, a read-only fixture tool and a loopback
+Messages endpoint. It sends no requests to a model provider.
+
+The first request waits for the queue acknowledgement. A tool step lets the
+engine absorb the prompt into the running turn. A terminal response makes
+the engine start a second turn. Check one matching message, the owning turn,
+an empty queue, and one delivery to the foreground model in both cases.
+The native engine can also issue non-streaming background requests containing
+conversation history. The fixture answers them separately.
 
 ## Preparing a release
 

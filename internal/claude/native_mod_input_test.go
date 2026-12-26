@@ -29,6 +29,14 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 		t.Skip("explicit native context-input probe is disabled")
 	}
 	engine := nativeModTestEngine(t)
+	t.Run("absorbed", func(t *testing.T) { verifyNativeQueuedPrompt(t, engine, true) })
+	t.Run("next-turn", func(t *testing.T) { verifyNativeQueuedPrompt(t, engine, false) })
+}
+
+func verifyNativeQueuedPrompt(t *testing.T, engine string, continueWithTool bool) {
+	const model = "claude-haiku-4-5-20251001"
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
 	root := t.TempDir()
 	cwd := filepath.Join(root, "cwd")
 	plugin := filepath.Join(root, "mod")
@@ -57,6 +65,9 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 
 	adapter := fixtureAdapter(t)
 	const input = "FILO_NATIVE_CONTEXT_INPUT_2340"
+	const clientID = "native-context-client"
+	firstRequest := make(chan struct{})
+	queued := make(chan struct{})
 	var mu sync.Mutex
 	var requests []string
 	var bridgeActions []string
@@ -78,25 +89,47 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 			err = fmt.Errorf("oversized model fixture request")
 		}
 		var request struct {
-			Model string `json:"model"`
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
 		}
 		if err == nil {
 			err = json.Unmarshal(body, &request)
 		}
-		mu.Lock()
-		requests = append(requests, time.Now().Format(time.RFC3339Nano)+" "+string(body))
-		index := len(requests)
 		if err != nil {
+			mu.Lock()
 			fixtureErr = err
-		}
-		mu.Unlock()
-		if err != nil {
+			mu.Unlock()
 			http.Error(w, "invalid local fixture", http.StatusBadRequest)
 			return
 		}
+		// Claude can also send non-streaming background requests summarizing
+		// the conversation. Their copy of the text is not another prompt.
+		if !request.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "msg_aux", "type": "message", "role": "assistant", "model": request.Model,
+				"content":     []any{map[string]any{"type": "text", "text": "Local fixture"}},
+				"stop_reason": "end_turn", "usage": map[string]any{"input_tokens": 10, "output_tokens": 2},
+			})
+			return
+		}
+		mu.Lock()
+		if request.Model != model {
+			fixtureErr = fmt.Errorf("unexpected streaming model %q", request.Model)
+		}
+		requests = append(requests, string(body))
+		index := len(requests)
+		mu.Unlock()
 		if index == 1 {
-			// Keep the first native turn active while Filo discovers its exact ID.
-			time.Sleep(10 * time.Second)
+			// Hold this in-flight request until the native queue accepts the input.
+			close(firstRequest)
+			select {
+			case <-queued:
+			case <-r.Context().Done():
+				return
+			case <-ctx.Done():
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher, _ := w.(http.Flusher)
@@ -110,11 +143,11 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 			}
 		}
 		event("message_start", map[string]any{"message": map[string]any{
-			"id": "msg_local", "type": "message", "role": "assistant", "content": []any{},
+			"id": fmt.Sprintf("msg_local_%d", index), "type": "message", "role": "assistant", "content": []any{},
 			"model": request.Model, "stop_reason": nil, "stop_sequence": nil,
 			"usage": map[string]any{"input_tokens": 20, "output_tokens": 0},
 		}})
-		if index == 1 {
+		if index == 1 && continueWithTool {
 			event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{
 				"type": "tool_use", "id": "toolu_native_context", "name": "Read", "input": map[string]any{},
 			}})
@@ -125,13 +158,16 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 			event("message_delta", map[string]any{"delta": map[string]any{"stop_reason": "tool_use", "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 10}})
 		} else {
 			event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
-			event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "text_delta", "text": "FILO_NATIVE_CONTEXT_COMPLETE"}})
+			event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "text_delta", "text": fmt.Sprintf("FILO_NATIVE_REPLY_%d", index)}})
 			event("content_block_stop", map[string]any{"index": 0})
 			event("message_delta", map[string]any{"delta": map[string]any{"stop_reason": "end_turn", "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 10}})
 		}
 		event("message_stop", map[string]any{})
 	}))
-	defer server.Close()
+	defer func() {
+		cancel()
+		server.Close()
+	}()
 	tokenFile := filepath.Join(plugin, "token")
 	if err := os.WriteFile(tokenFile, []byte(fixtureToken), 0600); err != nil {
 		t.Fatal(err)
@@ -144,8 +180,6 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(plugin, "filo-config.json"), config, 0600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-	defer cancel()
 	name, err := randomNonce()
 	if err != nil {
 		t.Fatal(err)
@@ -187,10 +221,18 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 		stop.Env = environment
 		stop.SysProcAttr = nativeProcessAttributes()
 		_ = stop.Run()
-		if daemon.ProcessState == nil {
+		// The stop command acknowledges shutdown before the daemon releases
+		// the children using the temporary working directory on Windows.
+		select {
+		case <-daemonDone:
+		case <-stopContext.Done():
 			_ = daemon.Process.Kill()
+			<-daemonDone
+			t.Error("fixture daemon did not stop within the cleanup deadline")
 		}
-		<-daemonDone
+		if err := waitForNativeFixtureRelease(stopContext, cwd); err != nil {
+			t.Errorf("fixture working directory still busy: %v", err)
+		}
 	}()
 	for {
 		if info, statErr := os.Stat(filepath.Join(configDir, "daemon.status.json")); statErr == nil && info.Size() > 0 {
@@ -221,7 +263,7 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 	command := exec.CommandContext(ctx, engine, "--bg", "--name", name, "--debug-file", filepath.Join(root, "claude.log"),
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "",
 		"--settings", string(settings), "--plugin-dir", plugin, "--tools", "Read", "--allowedTools", "Read",
-		"--model", "claude-haiku-4-5-20251001", "Local fixture.")
+		"--model", model, "Local fixture.")
 	command.Dir = cwd
 	command.Env = environment
 	command.SysProcAttr = nativeProcessAttributes()
@@ -277,19 +319,27 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 			}
 		}
 	}
+	select {
+	case <-firstRequest:
+	case <-ctx.Done():
+		t.Fatal("native engine did not start the first model request")
+	}
 	bound := protocol.WithAccessBinding(ctx, binding)
-	receipt, err := adapter.Send(bound, id, input, "native-context-client")
-	if err != nil || receipt.State != "submitted" || receipt.TurnID != "" || receipt.MessageID != "" {
+	receipt, err := adapter.Send(bound, id, input, clientID)
+	close(queued)
+	if err != nil || receipt.ClientID != clientID || receipt.State != "submitted" || receipt.TurnID != "" || receipt.MessageID != "" {
 		t.Fatalf("native queue receipt fabricated consumption: %+v %v", receipt, err)
 	}
+	var receivedTurn string
 	for {
 		page, readErr := adapter.Read(ctx, id, "", false, nil)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
 		if len(page.InputReceipts) == 1 && page.InputReceipts[0].State == "observed" {
-			if page.InputReceipts[0].TurnID != turn || page.InputReceipts[0].MessageID != "" {
-				t.Fatalf("wrong native context identity: %+v", page.InputReceipts[0])
+			receivedTurn = page.InputReceipts[0].TurnID
+			if receivedTurn == "" || (receivedTurn == turn) != continueWithTool || page.InputReceipts[0].MessageID != "" {
+				t.Fatalf("wrong turn for queued input: %+v", page.InputReceipts[0])
 			}
 			break
 		}
@@ -319,7 +369,7 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 	for {
 		page, err = adapter.Read(ctx, id, "", false, nil)
 		if err == nil && page.Runtime != nil && page.Runtime.Status == "idle" &&
-			page.Runtime.CompletedTurnID.Known && page.Runtime.CompletedTurnID.Value != nil && *page.Runtime.CompletedTurnID.Value == turn {
+			page.Runtime.CompletedTurnID.Known && page.Runtime.CompletedTurnID.Value != nil && *page.Runtime.CompletedTurnID.Value == receivedTurn {
 			break
 		}
 		if err != nil {
@@ -331,25 +381,42 @@ func TestOfficialModNativeContextInput(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	if len(page.Queued) != 0 || len(page.InputReceipts) != 1 {
+		t.Fatalf("settled input: %d queued, %d receipts", len(page.Queued), len(page.InputReceipts))
+	}
+	observed := page.InputReceipts[0]
+	if observed.State != "observed" || observed.TurnID != receivedTurn || observed.ClientID != clientID || observed.MessageID != "" {
+		t.Fatalf("incorrect settled receipt: %+v", observed)
+	}
+	projected := 0
 	for _, row := range page.Messages {
-		if row.Role == "user" && strings.Contains(string(row.Text), input) {
-			t.Fatal("tool-result context was misrepresented as a native user row")
+		matchesClient := row.ClientID != nil && *row.ClientID == clientID
+		if !matchesClient && !(row.Role == "user" && strings.Contains(string(row.Text), input)) {
+			continue
 		}
+		if row.Role != "user" || string(row.Text) != input {
+			t.Fatal("unexpected queued prompt content")
+		}
+		if continueWithTool {
+			// Mid-turn absorption produces one Filo-owned row without a native UUID.
+			if !matchesClient || row.TurnID != turn || !strings.HasPrefix(row.ID, "filo-input-") || row.NativeID != "" {
+				t.Fatal("absorbed input lost its command, client or running turn")
+			}
+		} else if !nativeUUID.MatchString(row.NativeID) || row.ID != row.NativeID {
+			t.Fatal("next-turn prompt did not use the engine's own message")
+		}
+		projected++
+	}
+	if projected != 1 {
+		t.Fatalf("queued input appeared in %d rows, want one", projected)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if fixtureErr != nil || len(requests) < 2 || strings.Contains(requests[0], input) ||
-		strings.Count(requests[1], input) != 1 || !strings.Contains(requests[1], "toolu_native_context") {
+	if fixtureErr != nil || len(requests) != 2 || strings.Contains(requests[0], input) ||
+		strings.Count(requests[1], input) != 1 || strings.Contains(requests[1], "toolu_native_context") != continueWithTool {
 		t.Fatalf("native model request evidence mismatch: requests=%d fixture error=%v", len(requests), fixtureErr)
 	}
-	total := 0
-	for _, request := range requests {
-		total += strings.Count(request, input)
-	}
-	if total != 1 {
-		t.Fatalf("native input was delivered %d times", total)
-	}
-	t.Logf("shipped Mod and Go adapter confirmed exact-turn context on session=%s turn=%s with one fake-model delivery", id, turn)
+	t.Log("shipped Mod and Go adapter confirmed one prompt row and one delivery to the main loopback model")
 }
 
 func mustNativeFixtureJSON(t *testing.T, value any) []byte {
@@ -359,6 +426,31 @@ func mustNativeFixtureJSON(t *testing.T, value any) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// A background session can keep its working directory open briefly after
+// the daemon exits. Check for delete access before TempDir starts cleanup.
+func waitForNativeFixtureRelease(ctx context.Context, cwd string) error {
+	path, err := windows.UTF16PtrFromString(cwd)
+	if err != nil {
+		return err
+	}
+	for {
+		h, err := windows.CreateFile(path, windows.DELETE,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+		if err == nil {
+			return windows.CloseHandle(h)
+		}
+		if err != windows.ERROR_SHARING_VIOLATION {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func nativeShortFixturePath(path string) string {

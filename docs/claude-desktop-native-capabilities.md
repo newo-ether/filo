@@ -23,8 +23,8 @@ claims above still hold for the inspected build only.
 | Observe existing Code sessions | Source-matching Mod registration and native events | Existing integration; registration-local bounded projection |
 | Full session catalog | Anchor registration calls built-in `list_sessions`, merged with persisted ccd record files | Implemented 2026-12-11; lists dormant, governor-paused and archived sessions, bounded at 256 rows with a 10 s refresh |
 | Cross-session control | Anchor `$.tool.call` to fixed whitelisted `mcp__ccd_session_mgmt__*` names | Implemented 2026-12-11: stop, rename with exact readback, archive and unarchive; send, start, delete and model tools are never dispatched, and Send refuses catalog-only rows because the native send path delivers a peer envelope, not a user message |
-| Idle Send | `prompt.submit({text, asUser:true})` | Existing submitted/observed receipt; no exact native input linkage |
-| Running Insert | One eligible native `tool.call` result's `context`, followed by exact API readback and settled engine request evidence | Exact-turn context consumption with a non-exact public receipt; turn ID only, no synthetic user row or message UUID |
+| Idle Send | `prompt.submit({text, asUser:true, wait:false})` | Registration-bound submitted/observed receipt without an exact native input link. |
+| Running Insert | Same native prompt queue as idle Send | An absorbed prompt uses a single Filo-owned row on the current turn. A new turn uses the engine's own row. The receipt carries the observed turn ID and an empty message ID. |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
 | One-time permission | Active, mounted Code session with an outstanding `classic.PermissionRequest` | The Mod advertises only supported live requests. A local decision takes priority. No persistent approval. The native positive and negative tests used the standalone terminal engine. |
 | Effort | Registration-local `turn.step` rewrite and subsequent request evidence | Existing pending/applied contract; no user settings write |

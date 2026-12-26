@@ -431,17 +431,15 @@ request. Its accepted turns and native tool calls continued to final output whil
 the SYSTEM gateway or private worker was stopped, with original native process
 identities intact.
 
-The previous tool-result context path has separately passed the shipped Mod and
-real Go adapter against Desktop's installed 2.1.309 embedded-engine executable. A
-disposable native home and loopback fake Messages API verified one exact-turn model
-delivery, an `observed` receipt with no message UUID, native completion and no
-synthetic user row. That qualification is historical evidence for the removed
-implementation; the native prompt-queue path that replaced it needs fresh
-qualification, and this does not qualify the running Desktop host. Earlier
-in-app evidence for the removed user-note append implementation is historical and
-is not reused as evidence for it. Fresh in-app and mobile acceptance
-remain separate gates. Installing new helper bytes alone does not prove an existing
-native session has reloaded them.
+The [prompt queue probe](windows-installer.md#native-prompt-queue-test)
+exercised both outcomes with the installed 2.1.358 engine and a loopback
+Messages endpoint. The engine consumed a queued prompt on the next tool step
+or started a new turn following a terminal response. Each path produced one
+user row, an `observed` receipt with the correct turn ID, and exactly one
+delivery to the foreground model. An absorbed prompt has a Filo command ID.
+A new turn uses the native prompt row. The older tool-result and user-note
+implementations have been removed. In-app and mobile acceptance remain
+separate gates. Check the live registration after a helper update.
 
 Desktop's Code model menu uses bootstrap `modelSelectorConfig`, with account
 `model_selector_config` as a fallback, then selects the `code` surface's entries.
