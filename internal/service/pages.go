@@ -429,7 +429,8 @@ func presentationMessage(message protocol.Message) protocol.Message {
 			return message
 		}
 		if absoluteLocal(message.ImageRoot) {
-			message.Text = protocol.Text(previewWorkspaceLinks(string(message.Text)))
+			message.Text = protocol.Text(previewWorkspaceLinks(desktopDirectives(string(message.Text))))
+			message.Artifacts = workspaceArtifacts(string(message.Text), message.ImageRoot)
 		}
 		if links := imageLinks(string(message.Text), absoluteLocal(message.ImageRoot)); len(links) > 0 {
 			message.ImageLinks = links

@@ -110,6 +110,18 @@ func (inbox *questionInbox) take(fields map[string]any, thread, turn string) (fu
 		}
 		result[item.ID] = map[string]any{"answers": values}
 	}
+	if q.prompt.Approval != "" {
+		values := answers["decision"]
+		if len(values) != 1 || (values[0] != "allow-once" && values[0] != "deny") {
+			return nil, invalid
+		}
+		decision := "decline"
+		if values[0] == "allow-once" {
+			decision = "accept"
+		}
+		*inbox = (*inbox)[1:]
+		return func(rpc *Rpc) error { return rpc.Respond(q.requestID, map[string]any{"decision": decision}) }, nil
+	}
 	if q.asyncID != "" {
 		reply, err := asyncReply(thread, q, answers)
 		if err != nil {
@@ -123,18 +135,22 @@ func (inbox *questionInbox) take(fields map[string]any, thread, turn string) (fu
 }
 
 // Ignore requests belonging to another client on a shared app-server.
-func (e *TaskExecutor) receiveQuestion(id any, value any) {
+func (e *TaskExecutor) receiveQuestion(id any, value any, methods ...any) {
 	params, _ := nativejson.Fields(value)
 	thread := executorText(params["threadId"])
-	prompt := readQuestion(value)
+	method := any(NativeQuestionMethod)
+	if len(methods) > 0 {
+		method = methods[0]
+	}
 	e.mu.Lock()
+	prompt := nativePrompt(method, params, e.edits)
 	owned := thread != "" && e.id == thread && e.turn != nil && e.turn.id == executorText(params["turnId"]) &&
 		e.turn.status == "inProgress" && !e.nativeClosed
 	added := owned && e.questions.add(id, prompt)
 	e.mu.Unlock()
 	if added {
 		e.questionChanged(thread)
-	} else if owned && prompt == nil {
+	} else if owned && prompt == nil && method == NativeQuestionMethod {
 		_ = e.rpc.RejectRequest(id, "Unsupported native question")
 	}
 }

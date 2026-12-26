@@ -18,7 +18,10 @@ type NativeLiveState struct {
 	turn        map[string]any
 	hasUser     bool
 	version     uint64
+	predecessor string
 	questions   questionInbox
+	edits       approvalEdits
+	compactTurn string
 	goalOnce    sync.Once
 	initialGoal any
 }
@@ -30,6 +33,7 @@ func (s *NativeLiveState) Receive(method string, params any) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.edits.observe(method, fields, nativejson.Text(s.turn["id"]))
 	s.questions.settle(method, fields)
 	if method == "item/completed" {
 		s.questions.observeAsync(fields, nativejson.Text(s.turn["id"]))
@@ -40,11 +44,23 @@ func (s *NativeLiveState) Receive(method string, params any) {
 		if ok && nativejson.Text(turn["id"]) != "" {
 			same := nativejson.Text(turn["id"]) == nativejson.Text(s.turn["id"])
 			s.hasUser = nativeTurnHasUser(turn) || same && s.hasUser
+			if !same || method == "turn/completed" {
+				s.compactTurn = ""
+			}
+			if !same || method == "turn/completed" {
+				s.predecessor = ""
+			}
 			s.turn = turn
 			s.version++
 		}
 	case "item/started", "item/completed":
 		item, _ := nativejson.Fields(fields["item"])
+		if item["type"] == "contextCompaction" && fields["turnId"] == s.turn["id"] {
+			s.compactTurn = ""
+			if method == "item/started" {
+				s.compactTurn = nativejson.Text(fields["turnId"])
+			}
+		}
 		if nativejson.Text(item["type"]) == "userMessage" &&
 			nativejson.Text(fields["turnId"]) == nativejson.Text(s.turn["id"]) {
 			s.hasUser = true
@@ -57,6 +73,23 @@ func (s *NativeLiveState) Receive(method string, params any) {
 // accepted input before this client had a notification subscription. A late
 // response cannot replace a newer turn or reopen a terminal turn.
 func (s *NativeLiveState) AcceptTurnResponse(result any) {
+	s.acceptTurnResponse(result, nil, "")
+}
+
+// Capture the terminal predecessor immediately before a new turn/start. Only
+// this matching request may advance it when notifications lag the response.
+func (s *NativeLiveState) NewTurnObserver() func(any) {
+	s.mu.Lock()
+	version, prior := s.version, nativejson.Text(s.turn["id"])
+	switch nativejson.Text(s.turn["status"]) {
+	case "completed", "interrupted", "failed":
+	default:
+		prior = ""
+	}
+	s.mu.Unlock()
+	return func(result any) { s.acceptTurnResponse(result, &version, prior) }
+}
+func (s *NativeLiveState) acceptTurnResponse(result any, version *uint64, prior string) {
 	fields, _ := nativejson.Fields(result)
 	turn, ok := nativejson.Fields(fields["turn"])
 	turnID := nativejson.Text(turn["id"])
@@ -67,7 +100,10 @@ func (s *NativeLiveState) AcceptTurnResponse(result any) {
 	defer s.mu.Unlock()
 	currentID := nativejson.Text(s.turn["id"])
 	if currentID != "" && currentID != turnID {
-		return
+		if version == nil || s.version != *version || prior != currentID {
+			return
+		}
+		s.predecessor = prior
 	}
 	currentStatus := nativejson.Text(s.turn["status"])
 	if currentID == turnID && currentStatus != "inProgress" && nativejson.Text(turn["status"]) == "inProgress" {
@@ -157,7 +193,9 @@ func (s *NativeLiveState) State(id string) (any, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.version == version {
+	stale := s.predecessor != "" && (latest == nil || nativejson.Text(latest["id"]) == s.predecessor)
+	if s.version == version && !stale {
+		s.predecessor = ""
 		same := nativejson.Text(latest["id"]) == nativejson.Text(s.turn["id"])
 		s.hasUser = nativeTurnHasUser(latest) || same && s.hasUser
 		s.turn = latest

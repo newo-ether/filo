@@ -18,6 +18,10 @@ var _ userImageSource = (*desktopUserSource)(nil)
 // SYSTEM. Only forward the message identity already validated by the gateway.
 // Neither the caller nor the serialized page supplies a filesystem path.
 func (source *userSource) serveUserImage(w http.ResponseWriter, ctx context.Context, id string, ref PayloadRequest, index int, check func(context.Context) error) error {
+	return source.serveIndexed(w, ctx, id, ref, index, check, "")
+}
+
+func (source *userSource) serveIndexed(w http.ResponseWriter, ctx context.Context, id string, ref PayloadRequest, index int, check func(context.Context) error, artifact string) error {
 	worker := source.worker
 	if err := worker.live(); err != nil {
 		return err
@@ -27,6 +31,9 @@ func (source *userSource) serveUserImage(w http.ResponseWriter, ctx context.Cont
 		return err
 	}
 	query := url.Values{}
+	if artifact != "" {
+		query.Set("artifact", "true")
+	}
 	query.Set("messages", string(Marshal([]any{map[string]any{"id": ref.ID, "revision": ref.Revision, "imageIndex": index}})))
 	ctx, cancel := context.WithTimeout(ctx, worker.timeouts.Read)
 	defer cancel()
@@ -42,6 +49,15 @@ func (source *userSource) serveUserImage(w http.ResponseWriter, ctx context.Cont
 	}
 	defer response.Body.Close()
 	size := response.ContentLength
+	if artifact != "" {
+		if response.StatusCode != http.StatusOK || size <= 0 || size > artifactMax || response.Header.Get("Content-Type") != artifact {
+			return unavailableImage()
+		}
+		if err := check(ctx); err != nil {
+			return err
+		}
+		return writeArtifact(w, response.Body, size, artifact)
+	}
 	if response.StatusCode != http.StatusOK || size < 12 || size > MaxImageBytes {
 		return unavailableImage()
 	}

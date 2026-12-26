@@ -439,6 +439,7 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 			}
 			messages = append(messages, protocol.Message{
 				MessageIdentity: protocol.MessageIdentity{
+					Phase:     messagePhase(item),
 					ID:        identityString(item["id"]),
 					TurnID:    turn.ID,
 					ClientID:  stringPointer(item["clientId"]),
@@ -497,4 +498,11 @@ func turnError(turn NativeTurn) []protocol.Message {
 
 func trimJSWhitespace(value string) string {
 	return strings.Trim(value, "\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+}
+
+func messagePhase(item map[string]any) string {
+	if item["type"] == "agentMessage" && (item["phase"] == "commentary" || item["phase"] == "final_answer") {
+		return nativejson.Text(item["phase"])
+	}
+	return ""
 }

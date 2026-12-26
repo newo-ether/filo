@@ -104,7 +104,7 @@ func validName(name string) bool {
 }
 
 func (s *Store) Begin(meta Metadata) (Metadata, error) {
-	if !validName(meta.Name) || meta.Size < 0 || meta.Size > MaxFileBytes || len(meta.MIME) > 128 || strings.HasPrefix(strings.ToLower(meta.MIME), "video/") {
+	if !validName(meta.Name) || meta.Size < 0 || meta.Size > MaxFileBytes || len(meta.MIME) > 128 {
 		return Metadata{}, ErrInvalid
 	}
 	digest, err := hex.DecodeString(meta.SHA256)

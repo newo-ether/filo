@@ -80,8 +80,8 @@ func TestRejectsUnsafeNamesAndOversizedDeclarations(t *testing.T) {
 	}
 	m := metadata(nil)
 	m.MIME = "video/mp4"
-	if _, e := s.Begin(m); !errors.Is(e, ErrInvalid) {
-		t.Fatal("video accepted")
+	if saved, e := s.Begin(m); e != nil || saved.MIME != m.MIME {
+		t.Fatalf("raw video rejected: %v", e)
 	}
 	if _, e := s.Resolve([]string{"../secret"}); !errors.Is(e, ErrInvalid) {
 		t.Fatal("traversal accepted")

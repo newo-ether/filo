@@ -2,7 +2,9 @@ package history
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/newo-ether/filo/internal/nativejson"
 	"github.com/newo-ether/filo/internal/protocol"
@@ -53,6 +55,15 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 		return page, err
 	}
 	defer db.Close()
+	columns, err := tableColumns(ctx, db, "threads")
+	if err != nil {
+		return page, err
+	}
+	source := "''"
+	if columns["source"] {
+		source = "COALESCE(substr(source,1,8192),'')"
+	}
+	query = strings.Replace(query, "updated_at FROM", "updated_at,"+source+" FROM", 1)
 	rows, err := db.QueryContext(ctx, query+"ORDER BY updated_at DESC,id DESC LIMIT 31", args...)
 	if err != nil {
 		return page, err
@@ -61,9 +72,9 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 	var lastAt int64
 	for rows.Next() {
 		var session protocol.Session
-		var title string
+		var title, rawSource string
 		var at int64
-		if err := rows.Scan(&session.ID, &title, &session.Cwd, &at); err != nil {
+		if err := rows.Scan(&session.ID, &title, &session.Cwd, &at, &rawSource); err != nil {
 			return page, err
 		}
 		if len(page.Sessions) == 30 {
@@ -75,6 +86,7 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 			page.NextCursor = &next
 			break
 		}
+		projectSpawn(&session, rawSource)
 		session.Title = protocol.Text(title)
 		session.UpdatedAt = float64(at)
 		session.Status = protocol.Known[*string](nil)
@@ -86,4 +98,31 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 	}
 	populateCatalogStatus(ctx, home, page.Sessions)
 	return page, ctx.Err()
+}
+
+func projectSpawn(session *protocol.Session, source string) {
+	var origin struct {
+		Subagent struct {
+			Spawn struct {
+				Parent string `json:"parent_thread_id"`
+				Name   string `json:"agent_nickname"`
+				Role   string `json:"agent_role"`
+			} `json:"thread_spawn"`
+		} `json:"subagent"`
+	}
+	if json.Unmarshal([]byte(source), &origin) != nil {
+		return
+	}
+	spawn := origin.Subagent.Spawn
+	if spawn.Parent == "" || spawn.Parent == session.ID || len(spawn.Parent) > 512 {
+		return
+	}
+	session.ParentID = spawn.Parent
+	session.AgentName = spawn.Name
+	if session.AgentName == "" {
+		session.AgentName = spawn.Role
+	}
+	if session.AgentName == "" {
+		session.AgentName = "Agent"
+	}
 }

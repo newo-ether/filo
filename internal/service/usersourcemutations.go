@@ -24,6 +24,9 @@ func (source *userSource) create(ctx context.Context, text string, ids []string,
 		return protocol.Session{}, protocol.SendReceipt{}, errors.New("Invalid private source creation")
 	}
 	payload := map[string]any{"text": text, "clientId": clientID, "nativeScopeId": scope}
+	if mode := initialPermission(ctx); mode != "" {
+		payload["permission"] = mode
+	}
 	if ids != nil {
 		payload["uploadIds"] = ids
 	}

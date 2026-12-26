@@ -38,6 +38,10 @@ The isolated source checkpoint passed 364 Go tests and vet. This proves these
 subsystems with the current base; it does not prove final public runtime assembly,
 real native attachment consumption, service fault isolation, or two-device delivery.
 
+Codex Desktop accepts video as a raw file under the same 128 MiB per-file
+limit. Only images become local-image input. Other files, including video,
+reach the native model as references to verified completed uploads.
+
 ## Desktop history previews
 
 A native user message keeps ordered `attachmentNames`. A typed local image

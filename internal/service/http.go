@@ -614,6 +614,19 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 	if err != nil {
 		return err
 	}
+	if request.URL.Query().Get("artifact") == "true" {
+		if index == nil || s.scoped == nil || s.scoped.ID != codexDesktopSource || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
+			return unavailableImage()
+		}
+		if source, ok := s.scoped.Sessions.(*desktopUserSource); ok {
+			native, err := s.scoped.nativeID(id)
+			if err != nil {
+				return err
+			}
+			return source.serveIndexed(w, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
+		}
+		return serveArtifact(w, page.Messages[0], *index)
+	}
 	if index != nil && s.scoped != nil {
 		if source, ok := s.scoped.Sessions.(userImageSource); ok {
 			native, err := s.scoped.nativeID(id)
@@ -679,7 +692,7 @@ func sessionRoute(path string) (id, action string, ok bool) {
 		return "", "", false
 	}
 	switch action {
-	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "topology", "payloads", "image", "rename", "archive", "unarchive":
+	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "compact", "permission", "topology", "payloads", "image", "rename", "archive", "unarchive":
 		return id, action, true
 	}
 	return "", "", false

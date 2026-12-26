@@ -210,6 +210,20 @@ func (s *TaskSessions) create(ctx context.Context, input []any, clientID string,
 		if err := protocol.ValidateScope(ctx); err != nil {
 			return err
 		}
+		_, desktop := s.factory.(*desktopConnections)
+		var draft protocol.SessionSettings
+		if desktop && settings.Model.Known {
+			// Validate before creating anything. An empty thread cannot reliably
+			// confirm thread/settings/update until its first turn is materialized.
+			models, err := s.Models(ctx)
+			if err != nil {
+				return err
+			}
+			if err := codex.ValidateSettings(settings, models, nil); err != nil {
+				return err
+			}
+			draft, settings = settings, protocol.SessionSettings{}
+		}
 		recordCreateStage(ctx, createStageHelperAllocationStarted, nil)
 		connection, err := s.factory.Open(ctx, nil)
 		if err != nil {
@@ -298,7 +312,7 @@ func (s *TaskSessions) create(ctx context.Context, input []any, clientID string,
 			connection.Close()
 			return err
 		}
-		value, err := entry.sessions.StartTurn(session.ID, input, clientID)
+		value, err := entry.sessions.StartConfiguredTurn(session.ID, input, clientID, draft, initialPermission(ctx))
 		if err != nil {
 			return err
 		}
@@ -308,7 +322,10 @@ func (s *TaskSessions) create(ctx context.Context, input []any, clientID string,
 		if !ok || turnID == "" {
 			return errors.New("Native send outcome is unconfirmed")
 		}
-		receipt = protocol.SendReceipt{TurnID: turnID, ClientID: clientID}
+		receipt = protocol.SendReceipt{TurnID: turnID, ClientID: clientID, MessageID: startedMessageID(turn, clientID)}
+		if desktop && protocol.ValidateScope(ctx) == nil {
+			setInitialTitle(entry.native, &created, input)
+		}
 		return nil
 	})
 	if err != nil {
@@ -429,7 +446,7 @@ func (s *TaskSessions) send(ctx context.Context, id string, input []any, clientI
 		if !ok || turnID == "" {
 			return errors.New("Native send outcome is unconfirmed")
 		}
-		receipt = protocol.SendReceipt{TurnID: turnID, ClientID: clientID}
+		receipt = protocol.SendReceipt{TurnID: turnID, ClientID: clientID, MessageID: startedMessageID(turn, clientID)}
 		return nil
 	})
 	if err != nil {
@@ -761,38 +778,4 @@ func (s *TaskSessions) isDraining() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.draining
-}
-
-// shuttingDown is the RPC refusal of a draining helper.
-func shuttingDown() *codex.RpcError {
-	return &codex.RpcError{Message: taskSessionsShuttingDown, Code: f64(-32600)}
-}
-
-// drainingError refuses an acquisition after the factory handed it a connection.
-func drainingError() error { return errors.New(taskSessionsShuttingDown) }
-
-// notReady is the refusal of a message the native runtime cannot accept.
-func notReady() *codex.RpcError {
-	return &codex.RpcError{Message: "Native task is not ready", Code: f64(-32600)}
-}
-
-// activeTurnChanged is the refusal of a stop that names a turn the native runtime
-// no longer reports.
-func activeTurnChanged() *codex.RpcError {
-	return &codex.RpcError{Message: "Native active turn changed", Code: f64(-32600)}
-}
-
-// pendingOperation is the refusal of a shutdown while a native mutation runs.
-func pendingOperation() *codex.RpcError {
-	return &codex.RpcError{Message: "A native operation is still pending", Code: f64(-32600)}
-}
-
-// containsTurn reports whether one turn identity is excluded from a page.
-func containsTurn(turns []string, id string) bool {
-	for _, turn := range turns {
-		if turn == id {
-			return true
-		}
-	}
-	return false
 }

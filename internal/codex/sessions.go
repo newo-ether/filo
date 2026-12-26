@@ -23,6 +23,7 @@ type hostConnection interface {
 // native wildcard that consumed them treats null the same way; an explicit null
 // service tier is the native default and is a known value.
 type nativeSessionSettings struct {
+	Permission  string
 	Model       *string
 	Effort      *string
 	ServiceTier protocol.Optional[*string]
@@ -51,17 +52,18 @@ type taskAttachment struct {
 // Notifications and close causes arrive through Receive and Disconnected; the
 // connection owner dispatches them from the transport's single handler slot.
 type NativeTaskSession struct {
-	rpc             hostConnection
-	metadata        *NativeMetadata
-	mu              sync.Mutex
-	attached        map[string]*taskAttachment
-	settings        map[string]nativeSessionSettings
-	usage           map[string]taskUsage
-	receipts        map[string][]protocol.InputReceipt
-	settingsChanged chan struct{}
-	settingsVersion map[string]uint64
-	changed         func(string)
-	closed          func()
+	rpc                hostConnection
+	metadata           *NativeMetadata
+	mu                 sync.Mutex
+	attached           map[string]*taskAttachment
+	settings           map[string]nativeSessionSettings
+	usage              map[string]taskUsage
+	receipts           map[string][]protocol.InputReceipt
+	settingsChanged    chan struct{}
+	settingsVersion    map[string]uint64
+	pendingPermissions map[string]string
+	changed            func(string)
+	closed             func()
 	// shared marks a connection to an already running native daemon, where the
 	// original app owns thread loading. Attach calls thread/resume without
 	// overrides only to subscribe this connection to the same loaded thread.
@@ -75,7 +77,7 @@ func NewNativeTaskSession(rpc hostConnection) *NativeTaskSession {
 	return &NativeTaskSession{rpc: rpc, metadata: NewNativeMetadata(rpc),
 		attached: map[string]*taskAttachment{}, settings: map[string]nativeSessionSettings{},
 		usage: map[string]taskUsage{}, receipts: map[string][]protocol.InputReceipt{},
-		settingsChanged: make(chan struct{}), settingsVersion: map[string]uint64{},
+		settingsChanged: make(chan struct{}), settingsVersion: map[string]uint64{}, pendingPermissions: map[string]string{},
 		unsubscribed: map[string]bool{}, resubscribing: map[string]bool{}}
 }
 
@@ -119,6 +121,9 @@ func (s *NativeTaskSession) Receive(method string, params any) {
 		return
 	}
 	s.attached[id].progress.receive(id, method, fields)
+	if method == "thread/closed" || method == "turn/started" || method == "thread/settings/updated" {
+		delete(s.pendingPermissions, id)
+	}
 	switch method {
 	case "thread/tokenUsage/updated":
 		s.usage[id] = readTaskUsage(fields["tokenUsage"])
@@ -161,6 +166,7 @@ func (s *NativeTaskSession) Disconnected() {
 	s.unsubscribed = map[string]bool{}
 	s.resubscribing = map[string]bool{}
 	s.settings = map[string]nativeSessionSettings{}
+	clear(s.pendingPermissions)
 	s.usage = map[string]taskUsage{}
 	s.receipts = map[string][]protocol.InputReceipt{}
 	close(s.settingsChanged)
@@ -397,6 +403,7 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 	}
 	s.mu.Lock()
 	settings, hasSettings := s.settings[threadID]
+	pendingPermission := s.pendingPermissions[threadID]
 	usage, hasUsage := s.usage[threadID]
 	receipts := append([]protocol.InputReceipt(nil), s.receipts[threadID]...)
 	s.mu.Unlock()
@@ -422,6 +429,7 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 	}
 	if status == "active" && turnStatus == "inProgress" {
 		runtime.ActiveTurnID = &turnID
+		runtime.Compacting, _ = state["compacting"].(bool)
 		if value := state["question"]; value != nil {
 			if prompt := readQuestion(value); prompt != nil && prompt.ID != "" && prompt.TurnID == turnID {
 				runtime.Question = prompt
@@ -431,6 +439,8 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 	if turnStatus == "completed" || turnStatus == "failed" || turnStatus == "interrupted" {
 		runtime.CompletedTurnID = protocol.Known(&turnID)
 	}
+	runtime.Permission = settings.Permission
+	runtime.PendingPermission = pendingPermission
 	if hasSettings && settings.Model != nil {
 		runtime.Model = settings.Model
 	} else if text, ok := thread["model"].(string); ok {
@@ -536,6 +546,7 @@ func settledAttachment() *taskAttachment {
 func readNativeSettings(value any, effortKey string) nativeSessionSettings {
 	fields, _ := nativejson.Fields(value)
 	var settings nativeSessionSettings
+	settings.Permission = readPermission(fields)
 	if text, ok := fields["model"].(string); ok {
 		settings.Model = &text
 	}

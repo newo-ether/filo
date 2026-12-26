@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"github.com/newo-ether/filo/internal/nativejson"
 	"net/http"
 	"strings"
 
@@ -106,6 +107,7 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 			return err
 		}
 	}
+	v.previewTools = v.root.layer != "worker" && v.Capabilities.LazyMessages && r.URL.Query().Get("toolDetails") == "lazy"
 	key := v.key(id)
 	switch action {
 	case "":
@@ -211,6 +213,14 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	ctx, err := v.expectedScope(r.Context(), input)
 	if err != nil {
 		return err
+	}
+	if raw, present := input["permission"]; present {
+		mode := nativejson.Text(raw)
+		if v.ID != codexDesktopSource || codex.PermissionPreset(mode) == nil {
+			return CodexRpcError("Invalid desktop permission", -32602)
+		}
+		ctx = context.WithValue(ctx, initialPermissionKey{}, mode)
+		delete(input, "permission")
 	}
 	if _, present := input["accessBinding"]; present {
 		return CodexRpcError("A new session cannot carry an existing binding", -32602)
@@ -336,6 +346,10 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	switch action {
 	case "messages":
 		allowed = caps.IdleSend || caps.ActiveSend == "native-steer"
+	case "compact":
+		allowed = v.ID == codexDesktopSource && caps.IdleSend
+	case "permission":
+		allowed = v.ID == codexDesktopSource && len(caps.Settings) > 0
 	case "answer":
 		allowed = v.ID == codexDesktopSource && caps.Live && caps.ActiveSend == "native-steer"
 	case "stop":
@@ -375,6 +389,9 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	if err := v.Sessions.(SessionAccessProvider).ValidateAccess(ctx, id, binding); err != nil {
 		return err
+	}
+	if action == "permission" || action == "compact" {
+		return v.desktopControl(w, ctx, id, action, input)
 	}
 	if action == "answer" {
 		return v.answer(w, ctx, id, input)

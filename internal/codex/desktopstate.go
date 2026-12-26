@@ -219,6 +219,18 @@ func ProjectDesktop(value any, includeActivity bool, turnLimit float64) (protoco
 		ServiceTier:     serviceTier(state),
 		CompletedTurnID: protocol.Known(status.CompletedTurnID),
 	}
+	if runtime.ActiveTurnID != nil {
+		for _, t := range native {
+			if t.ID != *runtime.ActiveTurnID {
+				continue
+			}
+			for _, item := range t.Items {
+				if item["type"] == "contextCompaction" {
+					runtime.Compacting = item["completed"] == false || item["status"] == "inProgress"
+				}
+			}
+		}
+	}
 	if usage, isMap := asMap(state["latestTokenUsageInfo"]); isMap {
 		last, _ := asMap(usage["last"])
 		if tokens, isNum := last["totalTokens"].(float64); isNum {

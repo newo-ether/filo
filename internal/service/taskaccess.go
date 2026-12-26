@@ -132,13 +132,14 @@ func taskAccessChanged() error {
 // resolves or reconnects a native owner. Mutations carry their request context
 // all the way through NativeTaskSession's internal settings/turn calls.
 type nativeTaskSessionsConnection struct {
-	rpc         *codex.Rpc
-	mu          sync.Mutex
-	ctx         context.Context
-	validate    func(context.Context, string, string, any) error
-	state       func(string) (any, error)
-	observeTurn func(any)
-	answer      func(any) (any, error)
+	rpc           *codex.Rpc
+	mu            sync.Mutex
+	ctx           context.Context
+	validate      func(context.Context, string, string, any) error
+	state         func(string) (any, error)
+	observeTurn   func(any)
+	startObserver func() func(any)
+	answer        func(any) (any, error)
 }
 
 func (c *nativeTaskSessionsConnection) Request(method string, params any) (any, error) {
@@ -151,7 +152,7 @@ func (c *nativeTaskSessionsConnection) RequestTimeout(method string, params any,
 	c.mu.Unlock()
 	if ctx != nil && protocol.AccessBinding(ctx) != "" {
 		switch method {
-		case "thread/resume", "turn/start", "turn/steer", "turn/interrupt", "filo/task/answer", "thread/settings/update":
+		case "thread/resume", "turn/start", "turn/steer", "turn/interrupt", "filo/task/answer", "thread/settings/update", "thread/compact/start":
 			if c.validate == nil {
 				return nil, taskAccessChanged()
 			}
@@ -172,9 +173,13 @@ func (c *nativeTaskSessionsConnection) RequestTimeout(method string, params any,
 		fields, _ := nativejson.Fields(params)
 		return c.state(nativejson.Text(fields["threadId"]))
 	}
+	observer := c.observeTurn
+	if method == "turn/start" && c.startObserver != nil {
+		observer = c.startObserver()
+	}
 	result, err := c.rpc.RequestTimeout(method, params, timeout)
-	if err == nil && method == "turn/start" && c.observeTurn != nil {
-		c.observeTurn(result)
+	if err == nil && method == "turn/start" && observer != nil {
+		observer(result)
 	}
 	return result, err
 }
@@ -211,6 +216,7 @@ func (s *TaskSessions) taskNative(connection TaskSessionsConnection) *nativeTask
 	native := &nativeTaskSessionsConnection{rpc: connection.Transport()}
 	if owner, ok := connection.(*desktopOwner); ok {
 		native.answer = owner.answer
+		native.startObserver = owner.state.NewTurnObserver
 	}
 	if state, ok := connection.(interface{ TaskState(string) (any, error) }); ok {
 		native.state = state.TaskState
@@ -235,7 +241,7 @@ func (s *TaskSessions) registerTaskAccess(id string, entry *taskSessionsEntry) {
 			return taskAccessChanged()
 		}
 		caps := access.Capabilities
-		allowed := method == "turn/start" && caps.IdleSend ||
+		allowed := (method == "turn/start" || method == "thread/compact/start") && caps.IdleSend ||
 			(method == "turn/steer" || method == "filo/task/answer") && caps.ActiveSend == "native-steer" ||
 			method == "turn/interrupt" && caps.Stop ||
 			method == "thread/settings/update" && len(caps.Settings) > 0

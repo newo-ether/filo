@@ -133,6 +133,9 @@ func (a *TaskActivity) Receive(method string, params any) {
 			StartedAt: &started,
 		}}, true)
 		if len(messages) > 0 {
+			if previous := a.entries[messages[0].ID]; previous != nil && messages[0].Phase == "" {
+				messages[0].Phase = previous.message.Phase
+			}
 			a.put(messages[0], method == "item/completed", taskActivitySummary(item["summary"]))
 		}
 		return
@@ -255,12 +258,17 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	for index, id := range a.order {
 		positions[id] = index
 	}
+	messages = orderLiveItems(messages, a.turnID, positions)
 	anchor := -1
+	first := len(a.order)
 	present := make(map[string]bool, len(messages))
 	currentTurnPersisted := false
 	for _, message := range messages {
 		if index, exists := positions[message.ID]; exists && index > anchor {
 			anchor = index
+		}
+		if pos, ok := positions[message.ID]; ok && pos < first {
+			first = pos
 		}
 		present[message.ID] = true
 		if message.TurnID == a.turnID {
@@ -281,7 +289,7 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 			continue
 		}
 		entry := a.entries[id]
-		if entry.complete && currentTurnPersisted && !(anchor >= 0 && index > anchor) {
+		if entry.complete && currentTurnPersisted && (anchor < 0 || index < first) {
 			continue
 		}
 		pending = append(pending, entry.message)
@@ -289,9 +297,12 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	merged := make([]protocol.Message, 0, len(messages)+len(a.order))
 	for _, message := range messages {
 		merged = append(merged, before[message.ID]...)
-		if entry := a.entries[message.ID]; entry != nil && !entry.complete && !preferPersisted {
+		if entry := a.entries[message.ID]; entry != nil && !preferPersisted && (!entry.complete || message.Activity != nil && message.Activity.State == "running") {
 			merged = append(merged, entry.message)
 			continue
+		}
+		if entry := a.entries[message.ID]; entry != nil && message.Phase == "" {
+			message.Phase = entry.message.Phase
 		}
 		merged = append(merged, message)
 	}

@@ -6,21 +6,21 @@ import (
 )
 
 // The Desktop connection receives requests directly from the loaded owner.
-// Approval requests and secrets remain on Desktop.
+// Unsupported grant scopes and secrets remain on Desktop.
 func (s *NativeLiveState) ReceiveQuestion(packet map[string]any) bool {
-	if packet["method"] != NativeQuestionMethod {
+	if !NativeInteraction(packet["method"]) {
 		return false
 	}
 	params, _ := nativejson.Fields(packet["params"])
 	if nativejson.Text(params["threadId"]) != s.ID {
 		return false
 	}
-	prompt := readQuestion(params)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prompt := nativePrompt(packet["method"], params, s.edits)
 	if prompt == nil {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.turn != nil && (nativejson.Text(s.turn["id"]) != prompt.TurnID || nativejson.Text(s.turn["status"]) != "inProgress") {
 		return false
 	}
@@ -46,6 +46,7 @@ func (s *NativeLiveState) WithQuestion(id string) (any, error) {
 	turn, _ := nativejson.Fields(state["turn"])
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	state["compacting"] = s.compactTurn != "" && s.compactTurn == nativejson.Text(turn["id"])
 	if len(s.questions) > 0 && s.questions[0].prompt.TurnID == nativejson.Text(turn["id"]) &&
 		nativejson.Text(turn["status"]) == "inProgress" {
 		state["question"] = s.questions[0].prompt

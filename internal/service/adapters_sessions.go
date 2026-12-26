@@ -115,6 +115,9 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 }
 
 func (v *adapterView) projectPage(id string, page protocol.ConversationPage) protocol.ConversationPage {
+	if v.previewTools {
+		previewToolBodies(&page)
+	}
 	if page.NextCursor != nil && *page.NextCursor != "" {
 		token := v.seal("history", id, *page.NextCursor)
 		page.NextCursor = &token

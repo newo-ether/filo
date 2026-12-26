@@ -282,7 +282,7 @@ An active Codex Desktop runtime can include a `question` with an opaque `id`,
 the current `turnId` and ordered `questions`. Each item carries an `id`, a
 `question`, an optional `header` and optional label/description pairs in
 `options`. Only the current authenticated native owner may publish this card.
-Historical tool text, permission prompts and secret input are excluded.
+Historical tool text, secret input and grants that persist beyond one request are excluded.
 
 Use `POST /v1/adapters/codex-desktop/sessions/{id}/answer` with the current
 `accessBinding`, the opaque `requestId`, the exact `turnId` and an `answers`
@@ -313,3 +313,40 @@ when there is no explicit image for the same destination. The selected worker
 resolves the reference within the thread's catalog working directory using
 a confined open. The gateway sends only the message identity, revision and
 image index to the worker. The working directory stays out of message payloads.
+
+## Desktop controls and media
+
+Codex Desktop desktop-owner and executor connections can project command or
+file approvals on the active question channel. An approval carries
+`approval=commandExecution` or `fileChange`. The sole answer key is
+`decision`, with one value of `allow-once` or `deny`. Only an original RPC
+can create a pending approval. A new turn, lost connection or native
+resolution invalidates it. Full-session grants, including `grantRoot`,
+remain on Desktop. Status queries expose only the opaque request ID and a
+boolean indicating approval.
+
+Bound sessions accept POST actions `compact` (idle only) and `permission`
+(with `mode` set to `ask`, `guardian` or `full`). The same presets are
+available through the optional `permission` property on scoped Desktop creation.
+Map them to the respective native profile, approval policy and reviewer as
+one request. Only a structured `thread_settings_require_turn_start` refusal
+can defer a mode to the next turn on this connection. Runtime projects
+`compacting`, `permission` and `pendingPermission` when known.
+
+On initial creation, validate drafted model settings before opening the
+thread and pass them on the first turn. Once native acceptance is confirmed,
+an unnamed thread can receive a short title from the first line through
+`thread/name/set`. Title failure does not change the send outcome.
+
+Message `phase` preserves native commentary and final answers. The latest
+observed item updates its original slot within the same assistant run.
+Catalog rows can carry `parentId` and `agentName` for native thread spawns.
+Metadata GET and paged SSE support `toolDetails=lazy`. The outer projection
+shortens fields larger than 4 KiB and marks the activity `deferred`. Resolve
+the original bounded activity via the scoped payload route and its revision.
+
+Desktop answers may include indexed `artifacts` entries with a name and MIME.
+Use the same authenticated image selector and `artifact=true` for a document,
+video, audio or HTML preview. Only native Markdown destinations inside the
+session workspace can qualify. The user worker enforces containment at open,
+a fixed extension list, a 128 MiB file limit and a 2 MiB HTML limit.

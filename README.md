@@ -39,8 +39,10 @@ in a chat message stays in the transcript. For generated image previews, use Fil
 
 The adapter checks application identity, account ownership and actual protocol
 capabilities. It does not pin a Codex version or take over another writer.
-Unavailable operations return explicit errors, and approvals stay in Codex. This
-is not full Codex Desktop parity.
+Unavailable operations return explicit errors. Codex Desktop and Remote can
+resolve the same verified command or file edit request once. Session grants,
+secret input and unsupported prompts stay in Codex. See the
+[Desktop controls and media contract](docs/encrypted-public-api.md#desktop-controls-and-media).
 
 ### Codex CLI
 

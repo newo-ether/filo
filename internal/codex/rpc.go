@@ -21,8 +21,9 @@ import (
 // RpcError mirrors CodexRpcError: an RPC error object carried by the transport.
 // Code is nil when the native error object omitted it.
 type RpcError struct {
-	Message string
-	Code    *float64
+	RequiresTurnStart bool
+	Message           string
+	Code              *float64
 }
 
 func (e *RpcError) Error() string { return e.Message }
@@ -337,7 +338,8 @@ func decodeRpcError(rawError any) *RpcError {
 			message = "Codex RPC error undefined"
 		}
 	}
-	return &RpcError{Message: message, Code: code}
+	data, _ := nativejson.Fields(fields["data"])
+	return &RpcError{Message: message, Code: code, RequiresTurnStart: data["errorType"] == "thread_settings_require_turn_start"}
 }
 
 func responseKey(id any) (string, bool) {

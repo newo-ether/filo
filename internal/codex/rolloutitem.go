@@ -54,7 +54,9 @@ func RolloutItem(value any) (map[string]any, error) {
 				parts = append(parts, jsCoalesce(fields["text"], ""))
 			}
 		}
-		item["text"] = nativejson.SurrogateText(strings.Join(parts, "\n"))
+		if _, ok := source["text"].(string); !ok || len(parts) > 0 {
+			item["text"] = nativejson.SurrogateText(strings.Join(parts, "\n"))
+		}
 	}
 	delete(item, "summary")
 	if summary, ok := source["summary_text"].([]any); ok {

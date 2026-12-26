@@ -24,6 +24,8 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 }
 
 type Session struct {
+	ParentID  string            `json:"parentId,omitempty"`
+	AgentName string            `json:"agentName,omitempty"`
 	Access    *SessionAccess    `json:"access,omitempty"`
 	ID        string            `json:"id"`
 	Title     Text              `json:"title"`
@@ -33,6 +35,7 @@ type Session struct {
 }
 
 type MessageIdentity struct {
+	Phase         string         `json:"phase,omitempty"`
 	ID            string         `json:"id"`
 	TurnID        string         `json:"turnId"`
 	GroupID       string         `json:"groupId,omitempty"`
@@ -46,6 +49,7 @@ type MessageIdentity struct {
 }
 
 type Activity struct {
+	Deferred   bool              `json:"deferred,omitempty"`
 	Type       string            `json:"type"`
 	ToolName   string            `json:"toolName,omitempty"`
 	Arguments  Optional[Text]    `json:"arguments,omitzero"`
@@ -55,8 +59,15 @@ type Activity struct {
 	ImagePath  Optional[string]  `json:"imagePath,omitzero"`
 }
 
+type Artifact struct {
+	Name     string `json:"name"`
+	MIME     string `json:"mime"`
+	Relative string `json:"-"`
+}
+
 type Message struct {
-	ImageRoot string `json:"-"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+	ImageRoot string     `json:"-"`
 	MessageIdentity
 	Text Text `json:"text"`
 	// Native paths remain in the ordinary-user process. The gateway receives
@@ -84,6 +95,8 @@ type MessageNode struct {
 }
 
 type SessionStatus struct {
+	RequestID       string  `json:"requestId,omitempty"`
+	Approval        bool    `json:"approval,omitempty"`
 	ID              string  `json:"id"`
 	Status          *string `json:"status"`
 	ActiveTurnID    *string `json:"activeTurnId"`
@@ -114,6 +127,9 @@ type ThreadGoal struct {
 }
 
 type Runtime struct {
+	PendingPermission        string            `json:"pendingPermission,omitempty"`
+	Compacting               bool              `json:"compacting,omitempty"`
+	Permission               string            `json:"permission,omitempty"`
 	Plan                     []PlanStep        `json:"plan,omitempty"`
 	Goal                     *ThreadGoal       `json:"goal,omitempty"`
 	Question                 *Question         `json:"question,omitempty"`

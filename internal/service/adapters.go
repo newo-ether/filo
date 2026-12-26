@@ -50,6 +50,7 @@ type adapterSurface struct {
 }
 
 type adapterView struct {
+	previewTools bool
 	*adapterSurface
 	scope        string
 	Capabilities protocol.AdapterCapabilities

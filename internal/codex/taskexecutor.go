@@ -41,7 +41,7 @@ var (
 
 var executorThreadMethods = map[string]bool{
 	"thread/read": true, "thread/turns/list": true, "thread/items/list": true,
-	"thread/queue/list": true, "thread/settings/update": true, "thread/name/set": true,
+	"thread/compact/start": true, "thread/queue/list": true, "thread/settings/update": true, "thread/name/set": true,
 	"thread/archive": true, "turn/start": true, "turn/steer": true, "turn/interrupt": true,
 }
 
@@ -97,11 +97,13 @@ type TaskExecutor struct {
 	idle              time.Duration
 	completed         time.Duration
 
-	mu        sync.Mutex
-	id        string
-	turn      *executorTurn
-	questions questionInbox
-	timer     *time.Timer
+	mu         sync.Mutex
+	id         string
+	turn       *executorTurn
+	questions  questionInbox
+	edits      approvalEdits
+	compacting bool
+	timer      *time.Timer
 
 	hasUser      bool
 	materialized bool
@@ -295,7 +297,12 @@ func (e *TaskExecutor) receive(socket *WebSocket, text string) {
 	result, err := e.request(packet.method, packet.params)
 	if err != nil {
 		code, message := executorFailure(err)
-		e.write(socket, map[string]any{"id": packet.id, "error": map[string]any{"code": code, "message": message}})
+		failure := map[string]any{"code": code, "message": message}
+		var native *RpcError
+		if errors.As(err, &native) && native.RequiresTurnStart {
+			failure["data"] = map[string]any{"errorType": "thread_settings_require_turn_start"}
+		}
+		e.write(socket, map[string]any{"id": packet.id, "error": failure})
 	} else {
 		e.write(socket, map[string]any{"id": packet.id, "result": result})
 	}
@@ -345,6 +352,9 @@ func (e *TaskExecutor) request(method string, params any) (any, error) {
 		turn := e.turn
 		nativeClosed := e.nativeClosed
 		state := map[string]any{"hasUser": e.hasUser, "materialized": e.materialized}
+		if e.compacting {
+			state["compacting"] = true
+		}
 		if !nativeClosed && turn != nil && turn.status == "inProgress" && len(e.questions) > 0 && e.questions[0].prompt.TurnID == turn.id {
 			state["question"] = e.questions[0].prompt
 		}
@@ -459,14 +469,16 @@ func (e *TaskExecutor) handleRequest(packet map[string]any) {
 	if !hasID {
 		return
 	}
-	if packet["method"] == NativeQuestionMethod {
+	if NativeInteraction(packet["method"]) {
 		switch id.(type) {
 		case float64, string, json.Number:
-			e.receiveQuestion(id, packet["params"])
+			e.receiveQuestion(id, packet["params"], packet["method"])
 		}
 		return
 	}
-	_ = e.rpc.RejectRequest(id, "Remote approval/input is unavailable")
+	if packet["method"] != "item/permissions/requestApproval" {
+		_ = e.rpc.RejectRequest(id, "Remote approval/input is unavailable")
+	}
 }
 
 func (e *TaskExecutor) handleNotification(packet map[string]any) {
@@ -483,6 +495,9 @@ func (e *TaskExecutor) handleNotification(packet map[string]any) {
 		return
 	}
 	turnID := executorText(params["turnId"])
+	if method == "turn/started" || executorTerminalMethods[method] {
+		e.compacting = false
+	}
 	if method == "turn/started" {
 		e.active = true
 		e.settled = false
@@ -501,6 +516,9 @@ func (e *TaskExecutor) handleNotification(packet map[string]any) {
 	}
 	if turnID != "" && e.turn != nil && turnID == e.turn.id {
 		item, _ := nativejson.Fields(params["item"])
+		if item["type"] == "contextCompaction" && (method == "item/started" || method == "item/completed") {
+			e.compacting = method == "item/started"
+		}
 		if executorText(item["type"]) == "userMessage" {
 			e.hasUser = true
 			e.materialized = true
@@ -512,6 +530,9 @@ func (e *TaskExecutor) handleNotification(packet map[string]any) {
 	if executorTerminalMethods[method] {
 		e.active = false
 		e.settled = true
+	}
+	if e.turn != nil {
+		e.edits.observe(method, params, e.turn.id)
 	}
 	changed := e.questions.settle(method, params)
 	if method == "item/completed" && e.turn != nil && e.turn.status == "inProgress" {
