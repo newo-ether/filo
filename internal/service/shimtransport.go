@@ -273,6 +273,12 @@ func (t *shimTransport) attempt(ctx context.Context) (*codex.CodexHost, string, 
 func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
 	t.mu.Lock()
 	previous := t.host
+	// A loss notification queued while the next socket was opening belongs
+	// to the previous host. Its handler also holds mu when signaling.
+	select {
+	case <-t.signal:
+	default:
+	}
 	t.host, t.source = host, source
 	t.mu.Unlock()
 	host.Rpc.SetHandlers(func(packet map[string]any) {
@@ -282,10 +288,10 @@ func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
 	}, nil)
 	host.Rpc.SetClosedHandler(func(error) {
 		t.mu.Lock()
-		current := t.host == host
-		t.mu.Unlock()
-		if !current {
-			host.Close()
+		defer t.mu.Unlock()
+		if t.host != host {
+			// adopt and retire own disposal. Close can synchronously notify
+			// this handler while still holding the host's sync.Once.
 			return
 		}
 		select {

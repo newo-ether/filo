@@ -295,3 +295,34 @@ func TestShimTransportPeripheralPortsRefuseWithoutAHost(t *testing.T) {
 		t.Fatal("prepare shutdown resolved without a host")
 	}
 }
+
+// A local Close may synchronously notify the closed handler while it owns
+// CodexHost.closeOnce. A stale notification also must not retire a newer host.
+func TestShimTransportRetiresExactlyOnceAcrossReplacementAndStop(t *testing.T) {
+	url, _ := startFakeAppServer(t, false)
+	transport := newShimTransport(noShimProbe, url, 2*time.Second)
+	if err := transport.acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next, err := codex.ConnectCodexHost(context.Background(), url, codex.HostOptions{Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport.signal <- struct{}{} // previous connection closed just before adoption
+	done := make(chan struct{})
+	go func() {
+		transport.adopt(next, "legacy")
+		transport.close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("retirement blocked re-entering the host close callback")
+	}
+	select {
+	case <-transport.signal:
+		t.Fatal("retired connection woke the new owner")
+	default:
+	}
+}
