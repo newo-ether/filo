@@ -27,6 +27,36 @@ Filo never starts that daemon implicitly. The public `filo codex` launcher is
 removed; hidden legacy owner lifecycle support preserves accepted native work.
 Discovering history or an executable grants no control over an existing session.
 
+## Native session qualification (2026-12-26)
+
+Target the four original sources above plus Agora Desktop, OpenCode, DeepSeek
+Harness and Antigravity. Keep this target list distinct from the implemented
+capability table. Before working with a harness, check the official release
+channel and use the current supported version. Record the platform, version,
+entry point and test results. Use disposable conversations and temporary test
+configuration. Never write provider secrets to receipts or ship test overrides.
+
+* The user starts the stock client normally and continues using it. Attach to
+  the existing session in place. Prove identity by observing both directions
+  in that same native conversation, including a local follow-up after Remote.
+  A new session, separate server, transcript import or replay is insufficient.
+* Prefer official native APIs, plugins and hooks. One installer selection and
+  confirmation provisions everything Filo needs. No special launch, shell flags,
+  file editing, token copying or user-run setup steps. Keep native configuration,
+  sessions and unrelated plugins intact. Verify installation into a running
+  client and normal startup after installation.
+* Extend shared session interfaces, grants, event projection and encrypted routes
+  before adding source-specific plumbing. Keep native details in providers.
+  Clients reuse Remote presentation and derive controls from live capabilities.
+  Codex Desktop is the coding experience baseline. Omit absent native features.
+  Agora Desktop targets the fullest native parity, including model-message actions.
+* Exercise real native sessions for history, paging, live generation, a small
+  edit and test, tool results, questions, approvals, stop, settings, attachments
+  and reconnect where supported. Verify that loss of Filo leaves native work
+  intact. Iterate on failures and rerun affected cases. Track unsupported
+  operations, environment blockers and untested paths separately. Mocks and
+  read-only probes qualify only what they actually exercise.
+
 ## Installation and native readiness
 
 An integration is published after its required component installation succeeds.

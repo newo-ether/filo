@@ -1,5 +1,21 @@
 # Windows installer
 
+## Acceptance for each source
+
+One run, source selection and confirmation must cover fresh install, repair and
+upgrade. Discover the native client under the selected Windows account, provision
+its required components and private registration, and verify readiness or show
+an accurate offline reason. Never require a custom launcher or manual endpoint,
+plugin, key or token setup. Detect and migrate older Filo-owned registrations
+and helpers. Repeat installation without duplicating them. On failure, restore
+the previous working integration. Deselect and uninstall must preserve native
+data, pre-existing configuration and unrelated components. Test the real
+installer as well as its failure branches, including mixed selections, reruns,
+stale workers and a native session open during installation. See the
+[native qualification contract](agent-connection-architecture.md#native-session-qualification-2026-12-26).
+
+## Current implementation
+
 Filo can discover Codex Desktop, Codex CLI, Claude Code, Claude Desktop and three
 [opt-in session providers](session-providers.md) under one original
 Windows account and offers each installed native client for selection. Selection is per native
