@@ -10,7 +10,7 @@ not patch Codex, change its normal startup configuration, or automate the deskto
 
 ## Supported clients
 
-The Windows installer discovers four clients and lets you pick any of them under
+The Windows installer discovers up to seven sources and lets you pick any of them under
 one Windows account. Their Filo components install automatically.
 
 | Client | What Agora can do |
@@ -19,6 +19,11 @@ one Windows account. Their Filo components install automatically.
 | **Codex CLI** | Control terminals you start normally: send, steer, exact-turn stop and model/effort changes on loaded threads. Read history by task ID. No new conversations. |
 | **Claude Code** | Mod sessions in the terminal: live text, current model and effort, send/insert, exact-turn stop. Previously Filo-created sessions also support model and effort selection, rename and attachments. No new conversations. |
 | **Claude Desktop** | **Code** only (no Chat or Cowork): live text, tools and titles, send, insert while running, exact-turn stop, effort changes and rename. No model selection. |
+| **Agora Desktop** | Opt-in preview. Browse, follow text, create, send when idle, stop a specific run, rename, select a model and compact. |
+| **OpenCode** | Opt-in v2 endpoint. Read paged history and follow text. |
+| **DeepSeek Harness** | Opt-in Session Controller endpoint. Read paged history and follow text. |
+
+See [provider prerequisites and limits](docs/session-providers.md) before selecting a preview source.
 
 ### Codex Desktop
 
@@ -105,8 +110,8 @@ Behavior and limits:
 
 ### Configuration and status
 
-Private configuration selects one to four `sources`: `codex-desktop`, `codex-cli`,
-`claude-code` and `claude-desktop`. Omitting it means Desktop only. CLI-only or
+Private configuration selects one to seven `sources` including `codex-desktop`, `codex-cli`,
+`claude-code`, `claude-desktop`, `agora-desktop`, `opencode` and `deepseek-harness`. Omitting it means Desktop only. CLI-only or
 Claude-only setups do not start the Desktop auxiliary host. The selected account
 is still stored as `desktopSid` for compatibility. Optional `codexDaemonSocket`
 points at an existing daemon socket; the default is the official one under the

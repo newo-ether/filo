@@ -29,11 +29,11 @@ Automation must redact the token before retaining installer output.
 ## Selected sources and identity
 
 Both service and private worker configuration use `sources`, an ordered array of
-one to four unique IDs: `codex-desktop`, `codex-cli`, `claude-code` and
-`claude-desktop`. An absent field preserves Desktop-only behavior. An explicit
+one to seven unique IDs including `codex-desktop`, `codex-cli`, `claude-code`,
+`claude-desktop`, `agora-desktop`, `opencode` and `deepseek-harness`. An absent field preserves Desktop-only behavior. An explicit
 empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;
-the existing key name is retained for compatibility. A CLI/Claude worker verifies
+the existing key name is retained for compatibility. The private worker verifies
 its current process SID before any native source connection and refuses SYSTEM or
 a different account. Public LocalSystem code never opens those native sources.
 

@@ -48,6 +48,14 @@ try {
         if ($UserSid -eq $fixtureSid) { [pscustomobject]@{Executable="$fixture\Claude.exe"} }
     }
     $found = @(Get-FiloClients)
+    $local = "$fixture\cli\AppData\Local"
+    New-Item -ItemType Directory -Path "$local\AgoraDesktop","$local\Filo\providers" -Force | Out-Null
+    $markers = @("$local\AgoraDesktop\filo-remote.key","$local\Filo\providers\opencode.json","$local\Filo\providers\deepseek-harness.json")
+    foreach ($marker in $markers) { [IO.File]::WriteAllText($marker,'fixture') }
+    $expanded = @(Get-FiloClients)
+    Assert ($expanded.Count -eq 7) 'Explicit provider markers extend discovery on the selected account'
+    Assert (@(Resolve-FiloSelection $expanded @('agora-desktop,opencode,deepseek-harness')).Count -eq 3) 'Select all configured providers'
+    foreach ($marker in $markers) { Remove-Item -LiteralPath $marker }
     Assert ($found.Count -eq 4) 'One source per installed native kind and account, not per process'
     Assert (@($found | Where-Object Source -eq 'codex-desktop').Count -eq 1) 'Future Codex versions are selectable'
     Assert (@($found | Where-Object Source -eq 'codex-cli').Count -eq 1) 'CLI history source is selectable without claiming Desktop'

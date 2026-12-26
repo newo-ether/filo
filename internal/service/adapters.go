@@ -190,6 +190,11 @@ func (a *adapterSurface) descriptor(ctx context.Context) protocol.AdapterDescrip
 		code := "native_capabilities_unavailable"
 		status.Error = &code
 	}
+	if err != nil && sourceProfiles[a.ID].open != nil {
+		// A configured provider with no current identity is only a chip.
+		caps = readOnlyCaps(caps)
+		caps.History, caps.Live, caps.Models, caps.Usage, caps.LazyMessages = false, false, false, false, false
+	}
 	return protocol.AdapterDescriptor{ID: a.ID, Family: a.Family, Origin: a.Origin,
 		State: status.State, Error: status.Error, NativeScopeID: scope, Capabilities: caps}
 }

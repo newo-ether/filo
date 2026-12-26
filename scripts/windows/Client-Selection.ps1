@@ -48,6 +48,22 @@ function Get-FiloClients {
                 (Join-Path $profile.LocalPath '.local\bin\codex.exe'),
                 (Join-Path $profile.LocalPath 'AppData\Roaming\npm\codex.cmd')) |
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        # Only an explicitly configured private endpoint makes these sources selectable.
+        # Discovery checks file presence and never copies keys into the system configuration.
+        foreach ($entry in @(
+            @{Id='agora-desktop'; Name='Agora Desktop'; File='AgoraDesktop\filo-remote.key'; Detail='Current desktop instance, chat and controls'}
+            @{Id='opencode'; Name='OpenCode'; File='Filo\providers\opencode.json'; Detail='Existing v2 server, read-only'}
+            @{Id='deepseek-harness'; Name='DeepSeek Harness'; File='Filo\providers\deepseek-harness.json'; Detail='Authorized local host, read-only'}
+        )) {
+            $marker = Join-Path $profile.LocalPath ('AppData\Local\' + $entry.File)
+            if (Test-Path -LiteralPath $marker -PathType Leaf) {
+                [pscustomobject]@{
+                    Id=($entry.Id + ':' + $profile.SID); Source=$entry.Id; Name=($entry.Name + " ($account)"); Supported=$true
+                    RuntimeState='configured'; Detail=$entry.Detail
+                    Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=@()
+                }
+            }
+        }
         if ($applications.Count) {
             [pscustomobject]@{
                 Id='codex-desktop:' + $profile.SID; Source='codex-desktop'; Name="Codex Desktop ($account)"; Supported=$true

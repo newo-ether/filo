@@ -16,20 +16,23 @@ type sourceProfile struct {
 }
 
 var sourceProfiles = map[string]sourceProfile{
-	codexDesktopSource: {"codex", "desktop", true, func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, true, nil},
-	codexCLISource: {"codex", "cli", true, func() protocol.AdapterCapabilities {
+	"deepseek-harness": {family: "deepseek", origin: "cli", ceiling: snapshotCapabilities, open: openHarness},
+	"opencode":         {family: "opencode", origin: "cli", ceiling: snapshotCapabilities, open: openCode},
+	"agora-desktop":    {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora},
+	codexDesktopSource: {family: "codex", origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
+	codexCLISource: {family: "codex", origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
 		c := desktopSourceCapabilities(true)
 		c.Create = false
 		c.CodexControls = true
 		return c
-	}, true, nil},
-	claudeCodeSource: {"claude", "cli", true, func() protocol.AdapterCapabilities {
+	}},
+	claudeCodeSource: {family: "claude", origin: "cli", legacy: true, ceiling: func() protocol.AdapterCapabilities {
 		c := claude.ExecutionCapabilities()
 		c.ActiveSend = claude.Capabilities().ActiveSend
 		c.Uploads = true
 		return c
-	}, false, nil},
-	claudeDesktopSource: {"claude", "desktop", true, claude.DesktopCapabilities, false, nil},
+	}},
+	claudeDesktopSource: {family: "claude", origin: "desktop", legacy: true, ceiling: claude.DesktopCapabilities},
 }
 
 // Translate older native implementations once, at admission. New sources
