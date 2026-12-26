@@ -138,7 +138,7 @@ func TestShimTransportAttemptsReportTheMostInformativeCode(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			transport := newShimTransport(test.probe, test.legacy, 2*time.Second)
 			defer transport.close()
-			host, source, _, _, code := transport.attempt(context.Background())
+			host, source, _, code := transport.attempt(context.Background())
 			if host != nil || source != "" {
 				t.Fatalf("attempt adopted host %v from %q", host, source)
 			}
@@ -174,19 +174,18 @@ func TestShimTransportRejoinsAfterTransportLoss(t *testing.T) {
 	if err := transport.acquire(context.Background()); err != nil {
 		t.Fatalf("acquire the shim endpoint: %v", err)
 	}
+	first := transport.current()
 	go transport.run()
-	waitForCondition(t, 10*time.Second, "the first join", func() bool {
-		return fake.connectionCount() >= 1
-	})
 	// Drop the connection server-side: the closed handler wakes the supervisor,
 	// which retires the transport and rejoins the still-published endpoint.
 	fake.dropSockets()
-	waitForCondition(t, 20*time.Second, "the rejoin", func() bool {
-		return fake.connectionCount() >= 2
+	connections := &desktopConnections{transport: transport}
+	waitForCondition(t, 20*time.Second, "adoption of a new socket for the same shim", func() bool {
+		return fake.connectionCount() >= 2 && transport.current() != first && connections.current(record)
 	})
-	waitForCondition(t, 10*time.Second, "connected state after the rejoin", func() bool {
-		return transport.status().State == "connected"
-	})
+	if transport.status().State != "connected" {
+		t.Fatal("rejoined shim is offline")
+	}
 }
 
 // TestShimTransportUpgradesFromLegacyToShim pins the self-healing after a
@@ -264,11 +263,42 @@ func TestShimTransportReconnectsWhenTheRecordChanges(t *testing.T) {
 	if err := codexshim.WriteRuntime(runtimePath, replacement); err != nil {
 		t.Fatalf("republish the rendezvous: %v", err)
 	}
-	waitForCondition(t, 30*time.Second, "the reconnect onto the republished endpoint", func() bool {
-		return second.connectionCount() >= 1
+	// The server counts the WebSocket upgrade before the initialize reply.
+	// Wait for the same authenticated record that Desktop control requires.
+	connections := &desktopConnections{transport: transport}
+	waitForCondition(t, 30*time.Second, "adoption of the republished shim", func() bool {
+		return second.connectionCount() >= 1 && connections.current(replacement)
 	})
-	if !transport.isShim() {
-		t.Fatal("the transport left the shim after the republish")
+	if connections.current(record) || transport.adapterStatus().State != "connected" {
+		t.Fatal("the new shim did not replace the original owner")
+	}
+}
+
+// A successful handshake can finish just as the helper shuts down. Neither
+// the retired socket nor a late replacement may keep the source online.
+func TestShimTransportRejectsLateJoinAfterRetirement(t *testing.T) {
+	record, _ := startFakeShimServer(t)
+	join := joinRuntimePath(publishFakeRendezvous(t, record))
+	transport := newShimTransport(join, "", 2*time.Second)
+	defer transport.close()
+	if err := transport.acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	transport.retire()
+	if transport.adapterStatus().State == "connected" {
+		t.Error("retired transport still advertises a connection during rejoin")
+	}
+	transport.probe = func(ctx context.Context, timeout time.Duration) (*codexshim.Rendezvous, error) {
+		next, err := join(ctx, timeout)
+		if err != nil {
+			t.Fatalf("replacement handshake: %v", err)
+		}
+		transport.close()
+		return next, nil
+	}
+	if err := transport.acquire(context.Background()); err == nil || transport.current() != nil ||
+		transport.status().State == "connected" {
+		t.Fatal("a completed join brought the stopped transport back online")
 	}
 }
 
@@ -311,7 +341,7 @@ func TestShimTransportRetiresExactlyOnceAcrossReplacementAndStop(t *testing.T) {
 	transport.signal <- struct{}{} // previous connection closed just before adoption
 	done := make(chan struct{})
 	go func() {
-		transport.adopt(next, "legacy")
+		transport.adopt(next, "legacy", codexshim.RuntimeRecord{})
 		transport.close()
 		close(done)
 	}()

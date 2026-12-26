@@ -110,14 +110,14 @@ func newShimTransport(probe func(context.Context, time.Duration) (*codexshim.Ren
 // context ends. Startup uses it so a refused credential or a dead endpoint
 // still refuses the helper before its HTTP surface opens.
 func (t *shimTransport) acquire(ctx context.Context) error {
-	host, source, record, hasRecord, code := t.attempt(ctx)
+	host, source, record, code := t.attempt(ctx)
 	if host == nil {
 		t.setState("", code)
 		return errors.New(t.diagnostic(code))
 	}
-	t.adopt(host, source)
-	t.setRecord(record, hasRecord)
-	t.setState("connected", "")
+	if !t.adopt(host, source, record) {
+		return context.Canceled
+	}
 	return nil
 }
 
@@ -136,7 +136,7 @@ func (t *shimTransport) run() {
 			return
 		}
 		if t.current() == nil {
-			host, source, record, hasRecord, code := t.attempt(t.ctx)
+			host, source, record, code := t.attempt(t.ctx)
 			if host == nil {
 				t.setState("unavailable", code)
 				select {
@@ -146,9 +146,9 @@ func (t *shimTransport) run() {
 				}
 				continue
 			}
-			t.adopt(host, source)
-			t.setRecord(record, hasRecord)
-			t.setState("connected", "")
+			if !t.adopt(host, source, record) {
+				return
+			}
 			delay = shimTransportUpgradeMin
 			resetTransportTimer(timer, delay)
 		}
@@ -189,9 +189,7 @@ func (t *shimTransport) watchdog(delay time.Duration) time.Duration {
 			return next
 		}
 		t.retire()
-		t.adopt(rendezvous.Host, "shim")
-		t.setRecord(rendezvous.Record, true)
-		t.setState("connected", "")
+		t.adopt(rendezvous.Host, "shim", rendezvous.Record)
 		return shimTransportUpgradeMin
 	case "shim":
 		record, found := t.discover()
@@ -217,12 +215,6 @@ func (t *shimTransport) sourceOf() string {
 	return t.source
 }
 
-func (t *shimTransport) setRecord(record codexshim.RuntimeRecord, found bool) {
-	t.mu.Lock()
-	t.record, t.haveRecord = record, found
-	t.mu.Unlock()
-}
-
 func sameRuntimeRecord(a, b codexshim.RuntimeRecord) bool {
 	return a.Port == b.Port && a.PID == b.PID && a.Token == b.Token &&
 		a.CodexPath == b.CodexPath && a.StartedAt == b.StartedAt
@@ -243,12 +235,12 @@ func resetTransportTimer(timer *time.Timer, delay time.Duration) {
 // second. It reports the adopted host, its source name, the published shim
 // record of a shim adoption, and on failure the diagnostic code of the most
 // informative refusal.
-func (t *shimTransport) attempt(ctx context.Context) (*codex.CodexHost, string, codexshim.RuntimeRecord, bool, string) {
+func (t *shimTransport) attempt(ctx context.Context) (*codex.CodexHost, string, codexshim.RuntimeRecord, string) {
 	stale := false
 	if t.probe != nil {
 		rendezvous, err := t.probe(ctx, t.timeout)
 		if err == nil && rendezvous != nil && rendezvous.Host != nil {
-			return rendezvous.Host, "shim", rendezvous.Record, true, ""
+			return rendezvous.Host, "shim", rendezvous.Record, ""
 		}
 		stale = err != nil && !errors.Is(err, codexshim.ErrNoRuntimeFile)
 	}
@@ -258,20 +250,26 @@ func (t *shimTransport) attempt(ctx context.Context) (*codex.CodexHost, string, 
 			PacketLimit: nativejson.MaxRetainedBytes,
 		})
 		if err == nil {
-			return host, "legacy", codexshim.RuntimeRecord{}, false, ""
+			return host, "legacy", codexshim.RuntimeRecord{}, ""
 		}
 	}
 	if stale {
-		return nil, "", codexshim.RuntimeRecord{}, false, shimTransportStaleCode
+		return nil, "", codexshim.RuntimeRecord{}, shimTransportStaleCode
 	}
-	return nil, "", codexshim.RuntimeRecord{}, false, shimTransportUnavailableCode
+	return nil, "", codexshim.RuntimeRecord{}, shimTransportUnavailableCode
 }
 
 // adopt installs the transport handlers of one host and replaces the previous
 // one. The closed handler only wakes the supervisor; retirement happens on its
 // goroutine so a socket replacement cannot receive a stale wake.
-func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
+func (t *shimTransport) adopt(host *codex.CodexHost, source string, record codexshim.RuntimeRecord) bool {
 	t.mu.Lock()
+	if t.stopped {
+		// Shutdown won the race with a successful handshake.
+		t.mu.Unlock()
+		host.Close()
+		return false
+	}
 	previous := t.host
 	// A loss notification queued while the next socket was opening belongs
 	// to the previous host. Its handler also holds mu when signaling.
@@ -279,7 +277,9 @@ func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
 	case <-t.signal:
 	default:
 	}
+	// Desktop ownership checks must see the record for this exact socket.
 	t.host, t.source = host, source
+	t.record, t.haveRecord = record, source == "shim"
 	t.mu.Unlock()
 	host.Rpc.SetHandlers(func(packet map[string]any) {
 		if !codex.NativeInteraction(packet["method"]) && packet["method"] != "item/permissions/requestApproval" {
@@ -306,6 +306,7 @@ func (t *shimTransport) adopt(host *codex.CodexHost, source string) {
 	// adoption or swap does not pay the native walk. Failures are irrelevant:
 	// the next read fetches cold.
 	go func() { _, _ = t.models.get(context.Background()) }()
+	return true
 }
 
 // retire clears the adopted host and closes exactly that socket.
@@ -313,6 +314,8 @@ func (t *shimTransport) retire() {
 	t.mu.Lock()
 	host := t.host
 	t.host, t.source = nil, ""
+	t.record, t.haveRecord = codexshim.RuntimeRecord{}, false
+	t.state, t.code = "disconnected", shimTransportUnavailableCode
 	t.mu.Unlock()
 	if host != nil {
 		host.Close()
@@ -360,7 +363,7 @@ func (t *shimTransport) diagnostic(code string) string {
 func (t *shimTransport) status() DesktopStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.host != nil {
+	if t.host != nil && !t.stopped {
 		return DesktopStatus{State: "connected"}
 	}
 	value := DesktopStatus{State: t.state}
