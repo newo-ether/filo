@@ -709,7 +709,7 @@ func sessionRoute(path string) (id, action string, ok bool) {
 		return "", "", false
 	}
 	switch action {
-	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "compact", "permission", "topology", "payloads", "image", "rename", "archive", "unarchive":
+	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "message-action", "compact", "permission", "topology", "payloads", "image", "rename", "archive", "unarchive":
 		return id, action, true
 	}
 	return "", "", false

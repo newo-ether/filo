@@ -15,7 +15,7 @@ import (
 func agoraCapabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, HistoryMode: "complete", Live: true, LazyMessages: true,
 		Create: true, IdleSend: true, ActiveSend: "unsupported", Stop: true, Rename: true, Models: true, Settings: []string{"model"},
-		Controls: &protocol.SessionControls{Compact: true}}
+		Controls: &protocol.SessionControls{Compact: true, MessageActions: true}}
 }
 
 type agoraProvider struct {
@@ -118,4 +118,11 @@ func (p *agoraProvider) Create(ctx context.Context, text, client string, s proto
 		err = errors.New("Invalid Agora Desktop receipt")
 	}
 	return result.Session, result.SendReceipt, err
+}
+
+func (p *agoraProvider) MessageAction(ctx context.Context, id string, action messageAction) (result actionReceipt, err error) {
+	cmd := action.payload()
+	cmd["op"], cmd["id"] = "message-action", id
+	_, err = p.call(ctx, cmd, &result)
+	return
 }

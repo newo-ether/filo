@@ -34,19 +34,34 @@ type Session struct {
 	Status    Optional[*string] `json:"status,omitzero"`
 }
 
+// MessageActions are native authorizations on one visible branch anchor.
+// Revision is opaque and separate from the payload cache digest.
+type MessageActions struct {
+	MessageID   string `json:"messageId"`
+	Revision    string `json:"revision"`
+	Regenerate  bool   `json:"regenerate,omitempty"`
+	Fork        bool   `json:"fork,omitempty"`
+	Edit        bool   `json:"edit,omitempty"`
+	Delete      bool   `json:"delete,omitempty"`
+	BranchIndex int    `json:"branchIndex"`
+	BranchCount int    `json:"branchCount"`
+}
+
 type MessageIdentity struct {
-	Compaction    string         `json:"compaction,omitempty"`
-	Phase         string         `json:"phase,omitempty"`
-	ID            string         `json:"id"`
-	TurnID        string         `json:"turnId"`
-	GroupID       string         `json:"groupId,omitempty"`
-	NativeID      string         `json:"nativeId,omitempty"`
-	TextOffset    Optional[int]  `json:"textOffset,omitzero"`
-	TextContinues Optional[bool] `json:"textContinues,omitzero"`
-	ClientID      *string        `json:"clientId"`
-	Role          string         `json:"role"`
-	Timestamp     Number         `json:"timestamp"`
-	Error         Optional[bool] `json:"error,omitzero"`
+	Actions       *MessageActions `json:"actions,omitempty"`
+	ModelName     string          `json:"modelName,omitempty"`
+	Compaction    string          `json:"compaction,omitempty"`
+	Phase         string          `json:"phase,omitempty"`
+	ID            string          `json:"id"`
+	TurnID        string          `json:"turnId"`
+	GroupID       string          `json:"groupId,omitempty"`
+	NativeID      string          `json:"nativeId,omitempty"`
+	TextOffset    Optional[int]   `json:"textOffset,omitzero"`
+	TextContinues Optional[bool]  `json:"textContinues,omitzero"`
+	ClientID      *string         `json:"clientId"`
+	Role          string          `json:"role"`
+	Timestamp     Number          `json:"timestamp"`
+	Error         Optional[bool]  `json:"error,omitzero"`
 }
 
 type Activity struct {

@@ -353,6 +353,8 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 		allowed = controls.Permission
 	case "answer":
 		allowed = controls.Answer && caps.Live
+	case "message-action":
+		allowed = controls.MessageActions && caps.Live
 	case "stop":
 		allowed = caps.Stop
 	case "rename":
@@ -396,6 +398,9 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	if action == "answer" {
 		return v.answer(w, ctx, id, input)
+	}
+	if action == "message-action" {
+		return v.messageAction(w, ctx, id, input)
 	}
 	// mutateInput uses the original native surface. No source is selected again.
 	native := &Server{sessions: v.Sessions, uploads: v.Uploads, expected: v.root.expected}
