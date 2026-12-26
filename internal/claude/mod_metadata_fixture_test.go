@@ -26,6 +26,19 @@ for(const surface of ['terminal','desktop']) {
     const early=titleEvents(metadataEvents(opening))
     assert.deepEqual(early.map(x=>x.transcriptPath),earlyID===sessionA?[path]:[],'first poll must include only confirmed resume metadata')
   }
+  // The classic hooks may provide the path and title separately while the
+  // Mod is starting. Never carry the path over to a different native ID.
+  for(const earlyID of [sessionA,sessionB]) {
+    const opening=fixture({surfaces:[surface]})
+    const path='/fixture/'+earlyID+'.jsonl'
+    await opening.call('classic.SessionStart',{session_id:earlyID,source:'resume',transcript_path:path})
+    await opening.call('classic.UserPromptSubmit',{session_id:sessionA,session_title:'Latest title'})
+    await opening.call('session.start',{sessionId:sessionA});await settle()
+    const expected=earlyID===sessionA?[{kind:'metadata',transcriptPath:path}]:[]
+    expected.push({kind:'title',title:'Latest title'})
+    assert.deepEqual(titleEvents(metadataEvents(opening)),expected,'split initial metadata must belong to one session')
+    assertEnvelopes(opening)
+  }
   for(const failure of ['pull','push']) {
     const cached=fixture({surfaces:[surface]})
     await cached.call('session.start');await settle()

@@ -616,7 +616,8 @@ async function observeNativeTitle($, state, e, current, stamp) {
     metadata.session_title = e.session_title
   if (metadata.transcript_path === undefined && metadata.session_title === undefined) return
   if (!current) {
-    state.pendingMetadata = metadata
+    const pending = state.pendingMetadata
+    state.pendingMetadata = pending?.session_id === metadata.session_id ? { ...pending, ...metadata } : metadata
     return
   }
   if (metadata.session_id !== current.sessionId || !await matchesBinding($, state, current, stamp)) return
