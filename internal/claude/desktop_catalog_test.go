@@ -528,6 +528,11 @@ func TestDesktopCatalogRowHistoryReadsBoundedNativeTranscript(t *testing.T) {
 
 func TestDesktopCatalogAnchorSwitchMigratesWithoutEmptyListings(t *testing.T) {
 	a, _ := catalogFixture(t)
+	// Two registrations can share a clock tick on Windows. This scenario
+	// specifically needs an older incumbent, not the equal-time tie breaker.
+	a.mu.Lock()
+	a.registrations[fixtureSession].updated = a.registrations[fixtureSession].updated.Add(-time.Second)
+	a.mu.Unlock()
 	secondNonce := registerOriginFixture(t, a, "desktop", fixtureOther)
 	writeCatalogRecord(t, catalogTestHost, catalogTestEngine)
 	a.mu.Lock()
