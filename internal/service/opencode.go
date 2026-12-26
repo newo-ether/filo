@@ -92,13 +92,24 @@ func (p *openCodeProvider) Page(ctx context.Context, id, cursor string) (protoco
 	if !validSessionRef(id) {
 		return page, sourceUnsupported()
 	}
-	if err := p.request(ctx, "session/"+url.PathEscape(id)+"/message"+openCodeQuery(cursor), nil, &raw); err != nil {
+	path := "session/" + url.PathEscape(id) + "/message"
+	if err := p.request(ctx, path+openCodeQuery(cursor), nil, &raw); err != nil {
 		return page, err
 	}
 	if raw.Data == nil || raw.Cursor == nil || len(raw.Data) > 50 {
 		return page, sourceUnsupported()
 	}
 	page.NextCursor = raw.Cursor.Next
+	// At a split pair, inspect only the next native page. If it is not
+	// available, keep the visible failure and the original continuation.
+	if n, next := len(raw.Data), page.NextCursor; n > 1 && raw.Data[n-1].failedIdle() &&
+		next != nil && *next != "" && *next != cursor && len(*next) <= 16384 {
+		var older openCodePage[openCodeMessage]
+		if err := p.request(ctx, path+openCodeQuery(*next), nil, &older); err == nil &&
+			older.Cursor != nil && len(older.Data) > 0 && len(older.Data) <= 50 && raw.Data[n-1].repeatsFailure(older.Data[0]) {
+			raw.Data = raw.Data[:n-1]
+		}
+	}
 	if err := projectOpenCode(&page, raw.Data); err != nil {
 		return protocol.ConversationPage{}, err
 	}

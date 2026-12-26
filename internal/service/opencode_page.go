@@ -45,6 +45,17 @@ type openCodeMessage struct {
 	}
 }
 
+func (row openCodeMessage) failedIdle() bool {
+	return row.Type == "idle" && row.Outcome == "failed" && row.Error != nil && row.Error.Message != ""
+}
+
+// OpenCode can put the assistant failure on both the response and its idle
+// event. Only collapse adjacent, identical failures, retaining the response.
+func (row openCodeMessage) repeatsFailure(previous openCodeMessage) bool {
+	return row.failedIdle() && row.ID != "" && previous.Type == "assistant" && previous.ID != "" &&
+		previous.Error != nil && previous.Error.Message == row.Error.Message
+}
+
 func projectOpenCode(page *protocol.ConversationPage, rows []openCodeMessage) error {
 	turn := ""
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -100,7 +111,7 @@ func projectOpenCode(page *protocol.ConversationPage, rows []openCodeMessage) er
 			page.Messages = append(page.Messages, protocol.Message{MessageIdentity: protocol.MessageIdentity{
 				ID: row.ID, NativeID: row.ID, TurnID: turn, Role: "assistant", Timestamp: at, Compaction: row.Status}})
 		case "idle":
-			if row.Outcome == "failed" && row.Error != nil && row.Error.Message != "" {
+			if row.failedIdle() && (i+1 == len(rows) || !row.repeatsFailure(rows[i+1])) {
 				appendSourceParts(page, row.ID, turn, at, []sourcePart{{Type: "error", Text: row.Error.Message}})
 			}
 			turn = ""
