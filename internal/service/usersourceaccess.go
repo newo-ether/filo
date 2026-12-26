@@ -49,7 +49,7 @@ func (source *userSource) Access(ctx context.Context, id string) (protocol.Sessi
 	}
 	if source.attachments {
 		caps := access.Capabilities
-		access.Capabilities.Uploads = (source.id != claudeCodeSource || caps.Uploads) &&
+		access.Capabilities.Uploads = (sourceProfiles[source.id].gatewayUploads || caps.Uploads) &&
 			(caps.IdleSend || caps.ActiveSend == "native-steer")
 	}
 	return access, nil

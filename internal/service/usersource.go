@@ -42,12 +42,27 @@ func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescr
 	var info struct {
 		Extensions map[string]int               `json:"extensions"`
 		Adapters   []protocol.AdapterDescriptor `json:"adapters"`
+		Sources    []protocol.AdapterDescriptor `json:"sources"`
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
 		return protocol.AdapterDescriptor{}, err
 	}
-	if info.Extensions["multiAdapter"] != protocol.MultiAdapterVersion || len(info.Adapters) > protocol.MaxAdapters {
+	if info.Extensions["multiAdapter"] != protocol.MultiAdapterVersion || len(info.Adapters) > protocol.LegacyMaxAdapters {
 		return protocol.AdapterDescriptor{}, errors.New("Incompatible private source service")
+	}
+	if version, ok := info.Extensions["sourceCatalog"]; ok {
+		if version != protocol.SourceCatalogVersion || len(info.Sources) == 0 || len(info.Sources) > protocol.MaxAdapters {
+			return protocol.AdapterDescriptor{}, errors.New("Incompatible private source catalog")
+		}
+		info.Adapters = info.Sources
+	}
+	seen := map[string]bool{}
+	for _, d := range info.Adapters {
+		profile, ok := sourceProfiles[d.ID]
+		if !ok || seen[d.ID] || d.Family != profile.family || d.Origin != profile.origin {
+			return protocol.AdapterDescriptor{}, errors.New("Invalid private source identity")
+		}
+		seen[d.ID] = true
 	}
 	for _, descriptor := range info.Adapters {
 		if descriptor.ID == source.id {

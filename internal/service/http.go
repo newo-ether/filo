@@ -222,6 +222,7 @@ type infoResponse struct {
 	Build                buildInfo                    `json:"build"`
 	Extensions           map[string]int               `json:"extensions,omitempty"`
 	Adapters             []protocol.AdapterDescriptor `json:"adapters,omitempty"`
+	Sources              []protocol.AdapterDescriptor `json:"sources,omitempty"`
 }
 
 type modelsResponse struct {
@@ -443,10 +444,11 @@ func (s *Server) info(w *tracking, ctx context.Context) error {
 		info.Desktop = &value
 	}
 	if s.adapters != nil {
-		info.Extensions = map[string]int{"multiAdapter": protocol.MultiAdapterVersion}
+		var descriptors []protocol.AdapterDescriptor
 		for _, id := range s.adapterOrder {
-			info.Adapters = append(info.Adapters, s.adapters[id].descriptor(ctx))
+			descriptors = append(descriptors, s.adapters[id].descriptor(ctx))
 		}
+		info.addSources(descriptors)
 		if s.sessions == nil {
 			info.ServiceInfo = protocol.ServiceInfo{ProtocolVersion: 2, SessionMode: "multi-source"}
 			info.SupportsRawUploads = false

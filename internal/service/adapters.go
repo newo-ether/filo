@@ -86,6 +86,7 @@ func normalizedCaps(c protocol.AdapterCapabilities) (protocol.AdapterCapabilitie
 }
 
 func readOnlyCaps(c protocol.AdapterCapabilities) protocol.AdapterCapabilities {
+	c.Controls = &protocol.SessionControls{}
 	c.CodexControls = false
 	c.Create, c.IdleSend, c.Stop, c.Rename, c.Archive, c.Uploads = false, false, false, false, false, false
 	c.ActiveSend, c.Settings = "unsupported", []string{}
@@ -97,13 +98,12 @@ func (s *Server) configureAdapters(configured []Adapter) error {
 		return nil
 	}
 	if len(configured) == 0 || len(configured) > protocol.MaxAdapters {
-		return errors.New("Expected one to four configured adapters")
+		return errors.New("Invalid configured adapter count")
 	}
 	s.adapters = make(map[string]*adapterSurface, len(configured))
 	for _, a := range configured {
-		validID := a.ID == codexDesktopSource || a.ID == codexCLISource || a.ID == claudeCodeSource || a.ID == claudeDesktopSource
-		if !validID || s.adapters[a.ID] != nil || a.Family != "codex" && a.Family != "claude" ||
-			a.Origin != "desktop" && a.Origin != "cli" || a.Scope == nil && !opaquePattern.MatchString(a.NativeScopeID) {
+		profile, registered := sourceProfiles[a.ID]
+		if !registered || s.adapters[a.ID] != nil || profile.family != a.Family || profile.origin != a.Origin || a.Scope == nil && !opaquePattern.MatchString(a.NativeScopeID) {
 			return errors.New("Invalid configured adapter identity")
 		}
 		caps, err := normalizedCaps(a.Capabilities)
@@ -134,7 +134,7 @@ func (s *Server) configureAdapters(configured []Adapter) error {
 		if a.Uploads == nil && s.layer != "worker" {
 			caps.Uploads = false
 		}
-		a.Capabilities = caps
+		a.Capabilities = withControls(a.ID, caps)
 		s.adapters[a.ID] = &adapterSurface{Adapter: a, root: s}
 		s.adapterOrder = append(s.adapterOrder, a.ID)
 	}
@@ -284,7 +284,7 @@ func (v *adapterView) projectAccess(id string, value protocol.SessionAccess) (*p
 	if err != nil {
 		return nil, err
 	}
-	value.Capabilities = intersectCaps(caps, v.Capabilities)
+	value.Capabilities = intersectCaps(withControls(v.ID, caps), v.Capabilities)
 	value.Binding = v.seal("binding", id, value.Binding)
 	return &value, nil
 }
@@ -325,6 +325,11 @@ func (s *Server) AdapterReset(adapterID string) {
 }
 
 func intersectCaps(c, allowed protocol.AdapterCapabilities) protocol.AdapterCapabilities {
+	if c.Controls != nil && allowed.Controls != nil {
+		c.Controls = c.Controls.Intersect(*allowed.Controls)
+	} else if c.Controls != nil || allowed.Controls != nil {
+		c.Controls = &protocol.SessionControls{}
+	}
 	c.CodexControls = c.CodexControls && allowed.CodexControls
 	c.Create = c.Create && allowed.Create
 	c.History = c.History && allowed.History

@@ -60,6 +60,22 @@ The private Claude broker marks this format with `timestampVersion:1`. An upgrad
 adapter converts an unversioned older broker's seconds on read without replacing
 that broker or interrupting accepted work. Unknown time remains null across forwarding.
 
+## Ordered source catalog and controls
+
+When additional sources are configured, protocol 2 adds `extensions.sourceCatalog=1`
+and an ordered `sources` list of at most seven descriptors. The original `adapters`
+projection retains the original four identities only, in their relative order.
+A new-only installation omits that projection and has no legacy Desktop routes.
+Clients validate unique registered identities and the matching original projection.
+A configured source can be unavailable. No other provider takes over its route.
+
+Optional `capabilities.controls` has independent boolean `compact`, `permission`,
+`answer` and `restore` grants. Explicit empty controls grant nothing. Pre-extension
+Codex and Claude adapters translate their old flags at admission. Static, observed
+and session grants intersect before dispatch. The original handler must also
+implement that operation and validate current native ownership. An answer is
+bound to its request and turn independently of active message delivery.
+
 ## Optional multi-source extension
 
 Protocol 2 discovery may include `extensions: {"multiAdapter": 1}` and up to four

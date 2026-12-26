@@ -44,26 +44,45 @@ func NativeScopeID(ctx context.Context) string {
 
 // MultiAdapterVersion is an optional extension to application protocol 2.
 const MultiAdapterVersion = 1
-const MaxAdapters = 4
+const LegacyMaxAdapters = 4
+const SourceCatalogVersion = 1
+const MaxAdapters = 7
+
+// SessionControls are independent of message delivery. An explicit empty
+// object revokes all controls, including compatibility defaults.
+type SessionControls struct {
+	Compact    bool `json:"compact"`
+	Permission bool `json:"permission"`
+	Answer     bool `json:"answer"`
+	Restore    bool `json:"restore"`
+}
+
+func (c SessionControls) Intersect(other SessionControls) *SessionControls {
+	return &SessionControls{
+		Compact: c.Compact && other.Compact, Permission: c.Permission && other.Permission,
+		Answer: c.Answer && other.Answer, Restore: c.Restore && other.Restore,
+	}
+}
 
 // AdapterCapabilities describes only operations proven by a native adapter.
 // An absent boolean is false; activeSend and historyMode have explicit values.
 type AdapterCapabilities struct {
-	CodexControls bool     `json:"codexControls,omitempty"`
-	Create        bool     `json:"create"`
-	History       bool     `json:"history"`
-	Live          bool     `json:"live"`
-	IdleSend      bool     `json:"idleSend"`
-	ActiveSend    string   `json:"activeSend"`
-	Stop          bool     `json:"stop"`
-	Settings      []string `json:"settings"`
-	Rename        bool     `json:"rename"`
-	Archive       bool     `json:"archive"`
-	Uploads       bool     `json:"uploads"`
-	Models        bool     `json:"models"`
-	Usage         bool     `json:"usage"`
-	LazyMessages  bool     `json:"lazyMessages"`
-	HistoryMode   string   `json:"historyMode"`
+	Controls      *SessionControls `json:"controls,omitempty"`
+	CodexControls bool             `json:"codexControls,omitempty"`
+	Create        bool             `json:"create"`
+	History       bool             `json:"history"`
+	Live          bool             `json:"live"`
+	IdleSend      bool             `json:"idleSend"`
+	ActiveSend    string           `json:"activeSend"`
+	Stop          bool             `json:"stop"`
+	Settings      []string         `json:"settings"`
+	Rename        bool             `json:"rename"`
+	Archive       bool             `json:"archive"`
+	Uploads       bool             `json:"uploads"`
+	Models        bool             `json:"models"`
+	Usage         bool             `json:"usage"`
+	LazyMessages  bool             `json:"lazyMessages"`
+	HistoryMode   string           `json:"historyMode"`
 }
 
 // AdapterDescriptor is configured source discovery, not execution authority.

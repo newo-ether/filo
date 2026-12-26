@@ -52,7 +52,7 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 		return nil, err
 	}
 	assembly := &userSourceAssembly{}
-	if !hasConfiguredSource(ids, codexCLISource) && !hasConfiguredSource(ids, claudeCodeSource) && !hasConfiguredSource(ids, claudeDesktopSource) {
+	if len(ids) == 1 && ids[0] == codexDesktopSource {
 		return assembly, nil
 	}
 	sid, _ := config["desktopSid"].(string)
@@ -64,6 +64,10 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 	}
 	var claudeSurfaces []*claude.Adapter
 	for _, id := range ids {
+		if sourceProfiles[id].open != nil {
+			assembly.adapters = append(assembly.adapters, providerAdapter(id, directory, changed))
+			continue
+		}
 		switch id {
 		case codexCLISource:
 			socket, err := configuredDaemonSocket(config)

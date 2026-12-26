@@ -164,7 +164,7 @@ func newSourceMutationChain(t *testing.T, id string) *sourceMutationChain {
 	chain.source = newUserSource(worker, id, nil)
 	// Fixture ceilings let every forwarding action run through both production
 	// servers. Real source assembly independently narrows these permissions.
-	publicAdapter := Adapter{ID: id, Family: adapter.Family, Origin: "cli", Scope: chain.source.scope,
+	publicAdapter := Adapter{ID: id, Family: adapter.Family, Origin: adapter.Origin, Scope: chain.source.scope,
 		Sessions: chain.source, Capabilities: fixtureCaps(), CapabilitySource: chain.source.capabilities}
 	_, chain.publicURL, chain.client = encryptedAdapterServer(t, []Adapter{publicAdapter}, nil)
 	return chain

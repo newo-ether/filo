@@ -19,14 +19,14 @@ func (a *adapterSurface) currentCapabilities(ctx context.Context) (protocol.Adap
 	if err != nil {
 		return protocol.AdapterCapabilities{ActiveSend: "unsupported", Settings: []string{}, HistoryMode: "bounded"}, err
 	}
-	return intersectCaps(caps, a.Capabilities), nil
+	return intersectCaps(withControls(a.ID, caps), a.Capabilities), nil
 }
 
 func (source *userSource) capabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {
 	descriptor, err := source.descriptor(ctx)
 	caps := descriptor.Capabilities
 	if err == nil && source.attachments && (caps.Create || caps.IdleSend) &&
-		(source.id != claudeCodeSource || caps.Uploads) {
+		(sourceProfiles[source.id].gatewayUploads || caps.Uploads) {
 		caps.Uploads = true
 	}
 	return caps, err

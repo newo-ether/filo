@@ -43,7 +43,7 @@ func TestAssemblyPrivateStreamReleaseAndReplacementRemainIndependent(t *testing.
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"extensions": map[string]int{"multiAdapter": 1},
-				"adapters":   []protocol.AdapterDescriptor{{ID: claudeCodeSource, NativeScopeID: current}},
+				"adapters":   []protocol.AdapterDescriptor{{ID: claudeCodeSource, Family: "claude", Origin: "cli", NativeScopeID: current}},
 			})
 			return
 		}

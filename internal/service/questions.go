@@ -14,7 +14,7 @@ type questionSource interface {
 
 func (v *adapterView) answer(w *tracking, ctx context.Context, id string, input map[string]any) error {
 	target, ok := v.Sessions.(questionSource)
-	if !ok || (v.ID != codexDesktopSource && v.ID != codexCLISource) {
+	if !ok {
 		return v.unsupported(w)
 	}
 	if len(input) != 3 || nativejson.Text(input["requestId"]) == "" || nativejson.Text(input["turnId"]) == "" || input["answers"] == nil {

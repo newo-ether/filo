@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/newo-ether/filo/internal/claude"
 	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/newo-ether/filo/internal/sessions"
 	"github.com/newo-ether/filo/internal/uploads"
@@ -83,32 +82,16 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		}
 		sourceID := id
 		proxy := newUserSource(worker, id, func(session string) { changed(sourceID, session) })
-		family, origin, caps := "codex", "cli", desktopSourceCapabilities(attachments != nil)
-		caps.Create = false
+		profile := sourceProfiles[id]
+		family, origin, caps := profile.family, profile.origin, profile.ceiling()
 		var store *uploads.Store
-		caps.CodexControls = id == codexCLISource
-		if id == codexCLISource || id == claudeCodeSource {
-			// Only controlled sources receive path references. Claude additionally
-			// proves its native upload-directory permission in session access.
+		if caps.Uploads {
 			store = attachments
 			proxy.attachments = store != nil
-		} else {
-			caps.Uploads = false
-		}
-		// The CLI surface also checks per-task native control and metadata grants.
-		if id == claudeCodeSource {
-			family, caps = "claude", claude.ExecutionCapabilities()
-			caps.ActiveSend = claude.Capabilities().ActiveSend
-			caps.Uploads = store != nil
-		}
-		if id == claudeDesktopSource {
-			family, caps = "claude", claude.DesktopCapabilities()
-		}
-		if id == claudeDesktopSource {
-			origin = "desktop"
+			caps.Uploads = proxy.attachments
 		}
 		var usage func(context.Context) (protocol.AccountUsage, error)
-		if id == codexCLISource {
+		if caps.Usage {
 			usage = proxy.Usage
 		}
 		result = append(result, Adapter{ID: id, Family: family, Origin: origin, Scope: proxy.scope,

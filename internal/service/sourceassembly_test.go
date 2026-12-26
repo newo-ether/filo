@@ -140,7 +140,7 @@ func TestAssemblyGatewaySourcesUsePrivateMetadataWithoutPerRowInfo(t *testing.T)
 		case "/v1/info":
 			infoReads++
 			_ = json.NewEncoder(w).Encode(map[string]any{"extensions": map[string]int{"multiAdapter": 1},
-				"adapters": []protocol.AdapterDescriptor{{ID: codexCLISource, NativeScopeID: scope, State: "connected"}}})
+				"adapters": []protocol.AdapterDescriptor{{ID: codexCLISource, Family: "codex", Origin: "cli", NativeScopeID: scope, State: "connected"}}})
 		case "/v1/adapters/codex-cli/sessions":
 			page := protocol.SessionPage{Sessions: []protocol.Session{}}
 			for i := 0; i < 30; i++ {

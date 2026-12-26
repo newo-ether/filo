@@ -112,7 +112,7 @@ func fixtureCaps() protocol.AdapterCapabilities {
 }
 
 func fixtureAdapter(id string, f *adapterFixture, store *uploads.Store) Adapter {
-	return Adapter{ID: id, Family: "codex", Origin: "cli", Scope: f.scopeID, Sessions: f, Uploads: store, Capabilities: fixtureCaps(),
+	return Adapter{ID: id, Family: sourceProfiles[id].family, Origin: sourceProfiles[id].origin, Scope: f.scopeID, Sessions: f, Uploads: store, Capabilities: fixtureCaps(),
 		Status: func() AdapterStatus { return AdapterStatus{State: "connected"} }}
 }
 

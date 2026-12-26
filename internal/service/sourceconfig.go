@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 const (
@@ -24,14 +26,14 @@ func configuredSources(config map[string]any) ([]string, error) {
 		return []string{codexDesktopSource}, nil
 	}
 	values, ok := raw.([]any)
-	if !ok || len(values) < 1 || len(values) > 4 {
-		return nil, errors.New("Expected one to four configured Filo sources")
+	if !ok || len(values) < 1 || len(values) > protocol.MaxAdapters {
+		return nil, errors.New("Invalid number of configured Filo sources")
 	}
 	seen := make(map[string]bool, len(values))
 	result := make([]string, 0, len(values))
 	for _, value := range values {
 		id, ok := value.(string)
-		if !ok || seen[id] || (id != codexDesktopSource && id != codexCLISource && id != claudeCodeSource && id != claudeDesktopSource) {
+		if !ok || seen[id] || sourceProfiles[id].ceiling == nil {
 			return nil, errors.New("Invalid or duplicate configured Filo source")
 		}
 		seen[id] = true

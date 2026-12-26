@@ -216,7 +216,7 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	}
 	if raw, present := input["permission"]; present {
 		mode := nativejson.Text(raw)
-		if v.ID != codexDesktopSource || codex.PermissionPreset(mode) == nil {
+		if !v.Capabilities.Controls.Permission || codex.PermissionPreset(mode) == nil {
 			return CodexRpcError("Invalid desktop permission", -32602)
 		}
 		ctx = context.WithValue(ctx, initialPermissionKey{}, mode)
@@ -343,16 +343,16 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	caps := access.Capabilities
 	allowed := false
-	controls := v.ID == codexDesktopSource || v.ID == codexCLISource && caps.CodexControls && caps.Live
+	controls := caps.Controls
 	switch action {
 	case "messages":
 		allowed = caps.IdleSend || caps.ActiveSend == "native-steer"
 	case "compact":
-		allowed = controls && caps.IdleSend
+		allowed = controls.Compact && caps.IdleSend
 	case "permission":
-		allowed = controls && len(caps.Settings) > 0
+		allowed = controls.Permission
 	case "answer":
-		allowed = controls && caps.Live && caps.ActiveSend == "native-steer"
+		allowed = controls.Answer && caps.Live
 	case "stop":
 		allowed = caps.Stop
 	case "rename":
@@ -360,7 +360,7 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	case "archive":
 		allowed = caps.Archive
 	case "unarchive":
-		allowed = caps.Archive
+		allowed = controls.Restore && caps.Archive
 	case "model":
 		allowed = settingsAllowed(map[string]any{"model": true}, caps) == nil
 	case "settings":
