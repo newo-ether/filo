@@ -393,6 +393,7 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 		turn := turns[i]
 		for _, item := range turn.Items {
 			var activity *protocol.Activity
+			var compaction string
 			var text string
 			var names, links, paths []string
 			typeName, _ := nativejson.AsText(item["type"])
@@ -406,6 +407,22 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 				names, links, paths = userAttachments(content, text)
 			case typeName == "agentMessage":
 				text, _ = nativejson.AsText(item["text"]) // item.text ?? ''
+			case includeActivity && typeName == "contextCompaction":
+				// Indexed and rollout completion records carry only type and id.
+				// A turn may contain several compactions. Never forward its summary.
+				if identityString(item["id"]) == "" {
+					continue
+				}
+				switch {
+				case item["status"] == "failed":
+					compaction = "failed"
+				case item["status"] == "interrupted" || item["status"] == "stopped":
+					compaction = "stopped"
+				case item["completed"] == false || item["status"] == "inProgress":
+					compaction = "running"
+				default:
+					compaction = "completed"
+				}
 			case includeActivity && typeName == "reasoning":
 				summaryParts, _ := item["summary"].([]any)
 				kept := make([]string, 0, len(summaryParts))
@@ -439,12 +456,13 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 			}
 			messages = append(messages, protocol.Message{
 				MessageIdentity: protocol.MessageIdentity{
-					Phase:     messagePhase(item),
-					ID:        identityString(item["id"]),
-					TurnID:    turn.ID,
-					ClientID:  stringPointer(item["clientId"]),
-					Role:      role,
-					Timestamp: protocol.Number(timestamp * 1000),
+					Compaction: compaction,
+					Phase:      messagePhase(item),
+					ID:         identityString(item["id"]),
+					TurnID:     turn.ID,
+					ClientID:   stringPointer(item["clientId"]),
+					Role:       role,
+					Timestamp:  protocol.Number(timestamp * 1000),
 				},
 				AttachmentNames: names, ImageLinks: links, UserImagePaths: paths,
 				Text:     protocol.Text(text),

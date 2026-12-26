@@ -33,7 +33,7 @@ func workspaceArtifacts(markdown, root string) []protocol.Artifact {
 	}
 	doc := markdownParser.Parser().Parse(text.NewReader([]byte(markdown)))
 	var out []protocol.Artifact
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	_ = ast.Walk(doc, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
 		if !enter {
 			return ast.WalkContinue, nil
@@ -75,17 +75,31 @@ func workspaceArtifacts(markdown, root string) []protocol.Artifact {
 		rel := filepath.Clean(filepath.FromSlash(path))
 		mime := artifactTypes[strings.ToLower(filepath.Ext(rel))]
 		name := filepath.Base(rel)
-		if mime != "" && len(name) <= 240 && !seen[rel] {
-			out = append(out, protocol.Artifact{Name: name, MIME: mime, Relative: rel})
-			seen[rel] = true
+		if mime == "" || len(name) > 240 {
+			return ast.WalkContinue, nil
+		}
+		index, found := seen[rel]
+		if !found {
 			if len(out) >= 16 {
-				return ast.WalkStop, nil
+				return ast.WalkContinue, nil
 			}
+			index = len(out)
+			seen[rel] = index
+			out = append(out, protocol.Artifact{Name: name, MIME: mime, Relative: rel})
+		}
+		// Match the destination already in the answer, never the resolved disk path.
+		if _, image := n.(*ast.Image); image && isMediaArtifact(mime) {
+			out[index].InlineLink = dest
 		}
 		return ast.WalkContinue, nil
 	})
 	return out
 }
+
+func isMediaArtifact(mime string) bool {
+	return strings.HasPrefix(mime, "audio/") || strings.HasPrefix(mime, "video/")
+}
+
 func serveArtifact(w http.ResponseWriter, m protocol.Message, index int) error {
 	if index < 0 || index >= len(m.Artifacts) || !absoluteLocal(m.ImageRoot) || m.Role != "assistant" {
 		return unavailableImage()

@@ -133,6 +133,9 @@ func (a *TaskActivity) Receive(method string, params any) {
 			StartedAt: &started,
 		}}, true)
 		if len(messages) > 0 {
+			if messages[0].Compaction != "" && method == "item/started" {
+				messages[0].Compaction = "running"
+			}
 			if previous := a.entries[messages[0].ID]; previous != nil && messages[0].Phase == "" {
 				messages[0].Phase = previous.message.Phase
 			}
@@ -313,7 +316,7 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	// The activity channel is an opt-in addition to the page, never a substitute.
 	filtered := make([]protocol.Message, 0, len(merged))
 	for _, message := range merged {
-		if message.Activity == nil {
+		if message.Activity == nil && message.Compaction == "" {
 			filtered = append(filtered, message)
 		}
 	}

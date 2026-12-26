@@ -28,6 +28,9 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 	var threadID, path, title string
 	var model, effort *string
 	err = catalog.QueryRowContext(ctx, "SELECT id,rollout_path,model,reasoning_effort,COALESCE(cwd,''),COALESCE(NULLIF(name,''),title,'') FROM threads WHERE id=?", id).Scan(&threadID, &path, &model, &effort, &result.ImageRoot, &title)
+	if err == nil && cursor == "" && activity {
+		result.Agents = childAgents(ctx, catalog, id)
+	}
 	catalog.Close()
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, &NativeTaskNotIndexed{TaskID: id}
@@ -57,6 +60,7 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 			}
 			native, err := history.native(ctx, home, id, cursor, activity, excludedTurns)
 			native.ImageRoot = result.ImageRoot
+			native.Agents = result.Agents
 			return native, err
 		}
 		if openErr != nil {

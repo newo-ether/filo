@@ -43,7 +43,7 @@ func MessageNode(message protocol.Message, serialized []byte) protocol.MessageNo
 // hasContent recognizes user turns, tool activity, text beyond JavaScript
 // whitespace and explicit continuation markers.
 func hasContent(message protocol.Message) bool {
-	if message.Role == "user" {
+	if message.Role == "user" || message.Compaction != "" {
 		return true
 	}
 	if message.Activity != nil && message.Activity.Type == "tool" {

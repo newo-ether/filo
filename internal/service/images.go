@@ -52,6 +52,9 @@ func imageLinks(markdown string, workspace bool) []string {
 		// Normalize the parser destination exactly as rendered CommonMark links.
 		// The mobile image map uses this encoded key, not the decoded disk path.
 		link := string(util.URLEscape(image.Destination, true))
+		if isMediaArtifact(artifactTypes[strings.ToLower(filepath.Ext(link))]) {
+			return ast.WalkContinue, nil
+		}
 		_, relative := workspaceImagePath(link)
 		if _, local := LocalImagePath(link); (!local && !(workspace && relative)) || seen[link] {
 			return ast.WalkContinue, nil

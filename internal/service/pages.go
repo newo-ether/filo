@@ -278,6 +278,12 @@ func assignGroupIDs(messages []protocol.Message) []protocol.Message {
 			turn, user, group = message.TurnID, "", ""
 			userSet, groupSet = false, false
 		}
+		if message.Compaction != "" {
+			message.GroupID = message.ID
+			group, groupSet = "remote-after-compact:"+message.ID, true
+			projected = append(projected, message)
+			continue
+		}
 		if message.Role == "user" {
 			user, userSet, group = message.ID, true, ""
 			groupSet = false

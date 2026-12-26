@@ -84,6 +84,7 @@ func (sessions *DesktopSessions) Read(ctx context.Context, id, cursor string, ac
 		return empty, err
 	}
 	live.Messages = mergeTurns(persisted.Messages, live.Messages)
+	live.Agents = persisted.Agents
 	if live.Runtime != nil {
 		runtime := *live.Runtime
 		if persisted.Runtime != nil {

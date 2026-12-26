@@ -35,6 +35,7 @@ type Session struct {
 }
 
 type MessageIdentity struct {
+	Compaction    string         `json:"compaction,omitempty"`
 	Phase         string         `json:"phase,omitempty"`
 	ID            string         `json:"id"`
 	TurnID        string         `json:"turnId"`
@@ -60,9 +61,10 @@ type Activity struct {
 }
 
 type Artifact struct {
-	Name     string `json:"name"`
-	MIME     string `json:"mime"`
-	Relative string `json:"-"`
+	InlineLink string `json:"inlineLink,omitempty"`
+	Name       string `json:"name"`
+	MIME       string `json:"mime"`
+	Relative   string `json:"-"`
 }
 
 type Message struct {
@@ -157,7 +159,13 @@ type InputReceipt struct {
 	MessageID string `json:"messageId"`
 }
 
+type ChildAgent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type ConversationPage struct {
+	Agents        *[]ChildAgent    `json:"agents,omitempty"`
 	ImageRoot     string           `json:"-"`
 	Access        *SessionAccess   `json:"access,omitempty"`
 	PageCursor    Optional[string] `json:"pageCursor,omitzero"`

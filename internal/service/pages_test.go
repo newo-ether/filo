@@ -12,6 +12,23 @@ import (
 	"github.com/newo-ether/filo/internal/toolpreview"
 )
 
+func TestCompactionBreaksGroupingAndSurvivesPaging(t *testing.T) {
+	items := []map[string]any{
+		{"id": "one", "type": "agentMessage", "text": "before"},
+		{"id": "compact", "type": "contextCompaction"},
+		{"id": "two", "type": "agentMessage", "text": "after"},
+	}
+	reader := &fakeReader{page: protocol.ConversationPage{
+		Messages: codex.ProjectMessages([]codex.NativeTurn{{ID: "turn", Items: items}}, true),
+	}}
+	page, err := ReadConversationPage(context.Background(), reader, "task", "", PageOptions{Activity: true, IncludeMetadata: true})
+	if err != nil || len(page.Nodes) != 3 || page.Nodes[1].Compaction != "completed" || !page.Nodes[1].HasContent ||
+		page.Nodes[1].TextLength != 0 || page.Nodes[0].GroupID == page.Nodes[2].GroupID ||
+		page.Nodes[1].ID != "compact" || !strings.Contains(string(Marshal(page.Nodes[1])), `"compaction":"completed"`) {
+		t.Fatalf("compact page: %+v %v", page, err)
+	}
+}
+
 type fakeReader struct {
 	page         protocol.ConversationPage
 	reads        int

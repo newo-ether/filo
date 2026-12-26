@@ -341,11 +341,26 @@ an unnamed thread can receive a short title from the first line through
 Message `phase` preserves native commentary and final answers. The latest
 observed item updates its original slot within the same assistant run.
 Catalog rows can carry `parentId` and `agentName` for native thread spawns.
+With activity enabled, Codex messages and nodes may carry `compaction`
+(`running`, `completed`, `failed` or `stopped`). Each is an ordered assistant
+item with empty text, keyed by the native item ID even within the same turn.
+No summary or replacement history is exposed. The runtime compacting flag
+describes current progress only.
+
+The latest activity-enabled page may include `agents`, up to 256 direct
+unarchived child thread IDs and names in creation order. This parent-scoped
+index is independent of catalog pagination. Missing metadata permits a fallback
+to catalog parent links. An empty array means there are no children. Each
+child requires its own scoped session read and access binding.
+
 Metadata GET and paged SSE support `toolDetails=lazy`. The outer projection
 shortens fields larger than 4 KiB and marks the activity `deferred`. Resolve
 the original bounded activity via the scoped payload route and its revision.
 
 Desktop answers may include indexed `artifacts` entries with a name and MIME.
+An audio or video embed can also carry its existing Markdown destination as
+`inlineLink` for placement. It occupies no image slot. A browser completion
+directive supplies a display title only and cannot authorize file access.
 Use the same authenticated image selector and `artifact=true` for a document,
 video, audio or HTML preview. Only native Markdown destinations inside the
 session workspace can qualify. The user worker enforces containment at open,

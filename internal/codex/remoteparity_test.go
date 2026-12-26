@@ -55,6 +55,38 @@ func TestNativeOrderAndFinalPhase(t *testing.T) {
 		t.Fatalf("%+v", result)
 	}
 }
+func TestCompactionStaysInNativeOrderAfterCompletion(t *testing.T) {
+	activity, send := taskActivityFixture()
+	turn := "turn"
+	item := map[string]any{"type": "contextCompaction", "id": "first"}
+	send("item/started", map[string]any{"item": item})
+	live := activity.Merge(nil, &turn, true, false)
+	if len(live) != 1 || live[0].Compaction != "running" {
+		t.Fatalf("start: %+v", live)
+	}
+	send("item/completed", map[string]any{"item": item})
+	done := activity.Merge(nil, &turn, true, false)
+	if len(done) != 1 || done[0].ID != live[0].ID || done[0].Compaction != "completed" ||
+		len(activity.Merge(nil, &turn, false, false)) != 0 {
+		t.Fatalf("completion: %+v", done)
+	}
+	second, err := RolloutItem(map[string]any{"type": "ContextCompaction", "id": "second", "text": "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := []NativeTurn{{ID: turn, Items: []map[string]any{
+		item, taskActivityItem("report", "update"), second,
+		{"type": "contextCompaction", "id": "third", "completed": false},
+	}}}
+	history := ProjectMessages(turns, true)
+	if len(history) != 4 || history[0].ID != "first" || history[1].ID != "report" ||
+		history[2].ID != "second" || history[2].Text != "" || history[2].Compaction != "completed" ||
+		history[3].Compaction != "running" || len(ProjectMessages(turns, false)) != 1 ||
+		len(activity.Merge(history, &turn, true, false)) != 4 {
+		t.Fatalf("history: %+v", history)
+	}
+}
+
 func TestPermissionRoundTripAndCompaction(t *testing.T) {
 	for _, value := range []string{"ask", "guardian", "full"} {
 		if readPermission(PermissionPreset(value)) != value {

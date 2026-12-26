@@ -9,10 +9,13 @@ import (
 
 var inlineVisualization = regexp.MustCompile(`^::codex-inline-vis\{file="([^"]+)"(?:[ \t]+threadId="[^"]+")?\}$`)
 
+var browserComplete = regexp.MustCompile(`^::browser-complete\{title=("(?:[^"\\]|\\.)*")\}$`)
+var markdownSyntax = regexp.MustCompile(`[\\*_<>{}\[\]()!~|]` + "|`")
+
 // Translate only standalone native directives. Keep examples and unknown
 // syntax intact; a directive never authorizes looking up a different thread.
 func desktopDirectives(body string) string {
-	if !strings.Contains(body, "::codex-") && !strings.Contains(body, "\ue200visualize") {
+	if !strings.Contains(body, "::codex-") && !strings.Contains(body, "::browser-complete") && !strings.Contains(body, "\ue200visualize") {
 		return body
 	}
 	lines := strings.Split(body, "\n")
@@ -30,6 +33,13 @@ func desktopDirectives(body string) string {
 		}
 		if strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~") {
 			fence = trim[:len(trim)-len(strings.TrimLeft(trim, string(trim[0])))]
+			continue
+		}
+		if match := browserComplete.FindStringSubmatch(trim); match != nil {
+			var title string
+			if json.Unmarshal([]byte(match[1]), &title) == nil && len(title) <= 1024 && !strings.ContainsAny(title, "\r\n\x00") && strings.TrimSpace(title) != "" {
+				lines[i] = "✓ " + markdownSyntax.ReplaceAllString(strings.TrimSpace(title), `\$0`)
+			}
 			continue
 		}
 		if trim == "::codex-realtime-inline{}" {
