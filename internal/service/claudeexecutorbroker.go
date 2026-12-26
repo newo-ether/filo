@@ -167,6 +167,9 @@ func (b *claudeBroker) call(ctx context.Context, r claudeBrokerRequest) (claudeB
 		defer b.mu.Unlock()
 		response.Sessions = []protocol.Session{}
 		for _, session := range b.sessions {
+			if !session.Alive() {
+				continue
+			}
 			response.Sessions = append(response.Sessions, session.Session())
 			response.Statuses = append(response.Statuses, session.TurnStatus())
 		}
@@ -178,6 +181,9 @@ func (b *claudeBroker) call(ctx context.Context, r claudeBrokerRequest) (claudeB
 	if r.Operation == "models" {
 		b.mu.Lock()
 		for _, session := range b.sessions {
+			if !session.Alive() {
+				continue
+			}
 			response.Models = session.Models()
 			b.mu.Unlock()
 			return response, nil
@@ -188,7 +194,7 @@ func (b *claudeBroker) call(ctx context.Context, r claudeBrokerRequest) (claudeB
 	b.mu.Lock()
 	session := b.sessions[r.ID]
 	b.mu.Unlock()
-	if session == nil {
+	if session == nil || !session.Alive() {
 		response.Missing = true
 		return response, nil
 	}

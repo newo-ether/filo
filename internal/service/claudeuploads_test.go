@@ -28,7 +28,7 @@ func TestClaudeUploadUpgradePreservesLegacyOwner(t *testing.T) {
 		response := claudeBrokerResponse{}
 		if request.Operation == "read" {
 			response.Page = &protocol.ConversationPage{Access: &protocol.SessionAccess{
-				Binding: "original-owner", Capabilities: protocol.AdapterCapabilities{IdleSend: true},
+				Binding: "original-owner", Capabilities: protocol.AdapterCapabilities{Live: true, IdleSend: true},
 			}}
 		} else if request.Operation == "stop" {
 			if request.Binding != "original-owner" || request.TurnID != "original-turn" {

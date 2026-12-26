@@ -22,7 +22,7 @@ func TestClaudeExecutorAttachNotifiesActivityOnlyChanges(t *testing.T) {
 		if stage.Load() > 0 {
 			state = "succeeded"
 		}
-		page := protocol.ConversationPage{Messages: []protocol.Message{{
+		page := protocol.ConversationPage{Access: &protocol.SessionAccess{Binding: "live", Capabilities: protocol.AdapterCapabilities{Live: true}}, Messages: []protocol.Message{{
 			MessageIdentity: protocol.MessageIdentity{ID: "native-tool", TurnID: "turn", Role: "assistant"},
 			Activity:        &protocol.Activity{Type: "tool", ToolName: "Read", State: state},
 		}}}
@@ -87,7 +87,7 @@ func TestClaudeExecutorReadActivityAndExcludedTurns(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(claudeBrokerResponse{Page: &protocol.ConversationPage{Messages: rows}})
+		_ = json.NewEncoder(w).Encode(claudeBrokerResponse{Page: &protocol.ConversationPage{Access: &protocol.SessionAccess{Binding: "live", Capabilities: protocol.AdapterCapabilities{Live: true}}, Messages: rows}})
 	}))
 	defer broker.Close()
 	directory := t.TempDir()

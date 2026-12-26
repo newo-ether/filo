@@ -28,7 +28,12 @@ func (s *ClaudeExecutorSessions) List(ctx context.Context, cursor string) (proto
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return page, err
 	}
-	page.Sessions = append(page.Sessions, response.Sessions...)
+	// A broker can survive a worker upgrade and retain exited processes.
+	for _, row := range response.Sessions {
+		if row.Access != nil && row.Access.Capabilities.Live {
+			page.Sessions = append(page.Sessions, row)
+		}
+	}
 	sort.Slice(page.Sessions, func(i, j int) bool { return page.Sessions[i].ID < page.Sessions[j].ID })
 	return page, nil
 }
@@ -38,7 +43,7 @@ func (s *ClaudeExecutorSessions) Read(ctx context.Context, id, cursor string, ac
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return protocol.ConversationPage{}, err
 	}
-	if response.Page != nil {
+	if response.Page != nil && response.Page.Access != nil && response.Page.Access.Capabilities.Live {
 		if cursor != "" {
 			return protocol.ConversationPage{}, errors.New("Claude execution history is bounded")
 		}
@@ -226,7 +231,9 @@ func (s *ClaudeExecutorSessions) Statuses(ctx context.Context, ids []string) ([]
 	}
 	owned := make(map[string]protocol.SessionStatus)
 	for _, session := range response.Sessions {
-		owned[session.ID] = protocol.SessionStatus{ID: session.ID, Status: session.Status.Value}
+		if session.Access != nil && session.Access.Capabilities.Live {
+			owned[session.ID] = protocol.SessionStatus{ID: session.ID, Status: session.Status.Value}
+		}
 	}
 	for _, status := range response.Statuses {
 		if _, ok := owned[status.ID]; ok {

@@ -220,7 +220,7 @@ async function registerSession($, state, nativeID, origin, headless) {
   state.pendingMetadata = undefined
   state.knownMetadata = known
   if (known || pending)
-    void observeNativeTitle($, state, { ...known, ...pending }, state.binding, state.generation).catch(() => {})
+    await observeNativeTitle($, state, { ...known, ...pending }, state.binding, state.generation).catch(() => {})
 }
 
 function modelOptions(rows) {
@@ -632,7 +632,12 @@ export function register(on) {
       state.timer = undefined
       state.terminal = false
       state.endedSession = undefined
+      // A resumed engine may report classic.SessionStart before the first
+      // Mod session.start. Preserve that one hint only until registerSession
+      // verifies the current native ID, surface and binding.
+      const initial = state.generation === 0 ? state.pendingMetadata : undefined
       clearLocal(state)
+      state.pendingMetadata = initial
       state.config = undefined
       state.instance = crypto.randomUUID()
       void initialize($, state, state.generation).catch(() => {})

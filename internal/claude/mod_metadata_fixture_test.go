@@ -18,6 +18,14 @@ async function reconnectMetadata(f, action='pull') {
   return f.requests.slice(boundary)
 }
 for(const surface of ['terminal','desktop']) {
+  for(const earlyID of [sessionA,sessionB]) {
+    const opening=fixture({surfaces:[surface]})
+    const path='/fixture/'+earlyID+'.jsonl'
+    await opening.call('classic.SessionStart',{session_id:earlyID,source:'resume',transcript_path:path})
+    await opening.call('session.start',{sessionId:sessionA});await settle()
+    const early=titleEvents(metadataEvents(opening))
+    assert.deepEqual(early.map(x=>x.transcriptPath),earlyID===sessionA?[path]:[],'first poll must include only confirmed resume metadata')
+  }
   for(const failure of ['pull','push']) {
     const cached=fixture({surfaces:[surface]})
     await cached.call('session.start');await settle()
