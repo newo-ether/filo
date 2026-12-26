@@ -6,6 +6,13 @@ configuration. These preview sources require an existing opt-in endpoint.
 Removing a configuration revokes access on subsequent reads. A configured
 source without a usable endpoint stays visible as unavailable.
 
+## CLI admission
+
+Follow the [live-only CLI design](agent-connection-architecture.md#cli-sources-connect-only-to-live-sessions).
+Bind each conversation to the open native client. Hide cold records even when
+the same service exposes them for a desktop. Never create or resume a CLI
+conversation as part of connection, browsing or sending.
+
 ## Common contract
 
 Register a family, origin, capability ceiling and factory in `sourceProfiles`.

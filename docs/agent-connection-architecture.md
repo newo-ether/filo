@@ -57,6 +57,30 @@ configuration. Never write provider secrets to receipts or ship test overrides.
   operations, environment blockers and untested paths separately. Mocks and
   read-only probes qualify only what they actually exercise.
 
+## CLI sources connect only to live sessions
+
+Offer the terminal and desktop clients as separate installation choices and
+Remote sources, including OpenCode and Antigravity. A shared native server
+or backing store may supply common code and data. It grants no cross-client
+authority. Select the source explicitly and bind it to the actual native owner.
+
+* A CLI lists only sessions currently attached to a live terminal or active
+  native CLI task under the selected account. An idle session open at the
+  terminal prompt is online. A closed terminal's saved history is offline even
+  when its daemon, shared server, desktop client or credential file survives.
+* Never create, resume, fork or replay a CLI session on behalf of a Remote
+  request. Pagination, search, attachments and subscriptions all require a
+  current owner. Revalidate before dispatch and reject stale registrations.
+  Discard the old binding on detach, terminal exit, profile change or ambiguous
+  ownership. A new registration of the same ID must obtain fresh access.
+* Client presence alone cannot attest session ownership. Where the native API
+  lacks attachment identity, install an in-client observer or keep the CLI
+  unavailable. Never fall back to the entire desktop or daemon catalog.
+* Test with a live terminal, another saved conversation, both clients open,
+  switching away, terminal exit with the server left running, a stale send
+  and a normal reopen. The CLI source remains installed while offline. The
+  desktop's history and accepted native work must survive each transition.
+
 ## Installation and native readiness
 
 An integration is published after its required component installation succeeds.
@@ -65,7 +89,7 @@ may be hidden. Their descriptors are not filtered by process presence, readable
 history or successful observation. Native online state requires independent,
 source-specific native readiness evidence. Gateway health, executable discovery
 and readable historical files cannot supply that evidence. An offline descriptor
-can still advertise supported creation for Codex Desktop; neither CLI source
+can still advertise supported creation for Codex Desktop. No CLI source
 permits creation. Constructing an adapter does not launch a native session or send
 a model request.
 
