@@ -50,6 +50,20 @@ func TestMediaAndBrowserDirectivesStayInTheirOwnSlots(t *testing.T) {
 	}
 }
 
+func TestDeferredShellKeepsRealExitCodeWithoutOutput(t *testing.T) {
+	for _, code := range []string{"0", "1", "-7"} {
+		raw := protocol.Text(`{"output":"` + strings.Repeat("x", 6000) + `","exit_code":` + code + `}`)
+		m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "item"}, Activity: &protocol.Activity{
+			Type: "tool", ToolName: "execute_shell_command", Result: protocol.Known(raw)}}
+		page := protocol.ConversationPage{Messages: []protocol.Message{m}, Nodes: []protocol.MessageNode{MessageNode(m, nil)}}
+		previewToolBodies(&page)
+		a := page.Messages[0].Activity
+		if !a.Deferred || string(a.Result.Value) != `{"exit_code":`+code+`}` || m.Activity.Result.Value != raw {
+			t.Fatal(code)
+		}
+	}
+}
+
 func TestPreviewDoesNotAlterRevisionOrRetainedTool(t *testing.T) {
 	m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "item"}, Activity: &protocol.Activity{Type: "tool", Result: protocol.Known(protocol.Text(strings.Repeat("长", 5000)))}}
 	node := MessageNode(m, nil)
