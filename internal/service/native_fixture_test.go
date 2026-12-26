@@ -25,6 +25,9 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 		t.Fatal("unknown session provider")
 	}
 	a := providerAdapter(source, t.TempDir(), nil)
+	if key := os.Getenv("FILO_TEST_AGORA_KEY_PATH"); key != "" && source == "agora-desktop" {
+		a.Sessions.(*providerSurface).snapshotProvider.(*agoraProvider).keyPath = key
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	scope, err := a.Scope(ctx)

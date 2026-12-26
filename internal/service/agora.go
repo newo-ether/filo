@@ -14,8 +14,8 @@ import (
 
 func agoraCapabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, HistoryMode: "complete", Live: true, LazyMessages: true,
-		Create: true, IdleSend: true, ActiveSend: "unsupported", Stop: true, Rename: true, Models: true, Settings: []string{"model"},
-		Controls: &protocol.SessionControls{Compact: true, MessageActions: true}}
+		Create: true, IdleSend: true, ActiveSend: "unsupported", Stop: true, Rename: true, Models: true, Settings: []string{"model", "effort", "serviceTier"},
+		Controls: &protocol.SessionControls{Compact: true, Answer: true, MessageActions: true}}
 }
 
 type agoraProvider struct {
@@ -87,11 +87,21 @@ func (p *agoraProvider) DesktopControl(ctx context.Context, id, action string, i
 	}
 	return p.confirm(ctx, map[string]any{"op": "compact", "id": id})
 }
-func (p *agoraProvider) UpdateSettings(ctx context.Context, id string, s protocol.SessionSettings) error {
-	if !s.Model.Known || s.Effort.Known || s.ServiceTier.Known {
-		return sourceUnsupported()
+func agoraSettings(cmd map[string]any, s protocol.SessionSettings) map[string]any {
+	if s.Model.Known {
+		cmd["model"] = s.Model.Value
 	}
-	return p.confirm(ctx, map[string]any{"op": "settings", "id": id, "model": s.Model.Value})
+	if s.Effort.Known {
+		cmd["effort"] = s.Effort.Value
+	}
+	if s.ServiceTier.Known {
+		cmd["serviceTier"] = s.ServiceTier.Value
+	}
+	return cmd
+}
+
+func (p *agoraProvider) UpdateSettings(ctx context.Context, id string, s protocol.SessionSettings) error {
+	return p.confirm(ctx, agoraSettings(map[string]any{"op": "settings", "id": id}, s))
 }
 func (p *agoraProvider) Rename(ctx context.Context, id, title string) (v protocol.Session, err error) {
 	_, err = p.call(ctx, map[string]any{"op": "rename", "id": id, "title": title}, &v)
@@ -110,10 +120,7 @@ func (p *agoraProvider) Create(ctx context.Context, text, client string, s proto
 		protocol.SendReceipt
 	}
 	cmd := map[string]any{"op": "create", "text": text, "clientId": client}
-	if s.Model.Known {
-		cmd["model"] = s.Model.Value
-	}
-	_, err := p.call(ctx, cmd, &result)
+	_, err := p.call(ctx, agoraSettings(cmd, s), &result)
 	if err == nil && (!validSessionRef(result.Session.ID) || result.TurnID == "" || result.ClientID != client) {
 		err = errors.New("Invalid Agora Desktop receipt")
 	}
@@ -125,4 +132,26 @@ func (p *agoraProvider) MessageAction(ctx context.Context, id string, action mes
 	cmd["op"], cmd["id"] = "message-action", id
 	_, err = p.call(ctx, cmd, &result)
 	return
+}
+
+func (p *agoraProvider) Answer(ctx context.Context, id string, input map[string]any) error {
+	page, err := p.Page(ctx, id, "")
+	if err != nil {
+		return err
+	}
+	if page.Runtime == nil {
+		return activeTurnChanged()
+	}
+	q := page.Runtime.Question
+	answers, err := parseNativeAnswers(input, q)
+	if err != nil {
+		return err
+	}
+	if q.Approval != "" {
+		choice := answers["decision"]
+		if q.Async || len(choice) != 1 || (choice[0] != "allow-once" && choice[0] != "deny") {
+			return sourceUnsupported()
+		}
+	}
+	return p.confirm(ctx, map[string]any{"op": "answer", "id": id, "requestId": q.ID, "turnId": q.TurnID, "answers": answers})
 }
