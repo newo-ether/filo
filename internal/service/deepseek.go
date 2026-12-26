@@ -250,5 +250,5 @@ func (p *harnessProvider) lookup(ctx context.Context, id string, write bool) (ha
 			return row, nil
 		}
 	}
-	return harnessSession{}, sourceAccessChanged()
+	return harnessSession{}, protocol.ErrSessionGone
 }

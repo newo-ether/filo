@@ -155,6 +155,11 @@ func TestClaudeCodeOpenThroughExecutorWorkerAndEncryptedGateway(t *testing.T) {
 			}
 		})
 	}
+	code, body = adapterRequest(t, client, http.MethodGet, catalogURL+"/"+messageID, nil, nil)
+	var failure struct{ Code string }
+	if code != http.StatusNotFound || json.Unmarshal(body, &failure) != nil || failure.Code != "not_found" {
+		t.Fatalf("a session without a Mod registration must be absent: status=%d data=%s", code, body)
+	}
 	if launches != 0 {
 		t.Fatal("opening an existing Mod conversation started a broker", launches)
 	}

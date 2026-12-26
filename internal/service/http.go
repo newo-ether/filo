@@ -279,15 +279,20 @@ func (s *Server) respond(w *tracking, status int, value any) error {
 	return err
 }
 
+func failureStatus(err error) int {
+	if errors.Is(err, protocol.ErrSessionGone) {
+		return http.StatusNotFound
+	}
+	var rpc *codex.RpcError
+	if errors.As(err, &rpc) && rpc.Code != nil && (*rpc.Code == -32600 || *rpc.Code == -32602) {
+		return http.StatusConflict
+	}
+	return http.StatusBadGateway
+}
+
 // fail preserves native conflict and upstream status semantics.
 func (s *Server) fail(w *tracking, err error) {
-	status := http.StatusBadGateway
-	var rpc *codex.RpcError
-	if errors.As(err, &rpc) {
-		if rpc.Code != nil && (*rpc.Code == -32600 || *rpc.Code == -32602) {
-			status = http.StatusConflict
-		}
-	}
+	status := failureStatus(err)
 	if writeErr := s.respond(w, status, errorResponse{Error: err.Error()}); writeErr != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")

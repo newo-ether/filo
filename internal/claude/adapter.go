@@ -200,7 +200,7 @@ func (a *Adapter) findLocked(id string) (*registration, error) {
 	a.pruneLocked()
 	r := a.registrations[id]
 	if r == nil {
-		return nil, errors.New("Claude Mod session is no longer registered")
+		return nil, protocol.ErrSessionGone
 	}
 	return r, nil
 }

@@ -45,9 +45,9 @@ type desktopToolResult struct {
 // survives without native confirmation once its anchor is gone.
 type catalogEntry struct {
 	HostID, Title, Cwd, EngineID, State string
-	Model, Effort                        string
-	Archived, Running                    bool
-	LastActivity, seen                   time.Time
+	Model, Effort                       string
+	Archived, Running                   bool
+	LastActivity, seen                  time.Time
 }
 
 type desktopRecordFile struct {
@@ -120,7 +120,7 @@ func (a *Adapter) resolveLocked(id string) (string, *catalogEntry, error) {
 			return "", &entry, nil
 		}
 	}
-	return "", nil, errors.New("Claude Mod session is no longer registered")
+	return "", nil, protocol.ErrSessionGone
 }
 
 func (a *Adapter) resolveID(ctx context.Context, id string) (string, *catalogEntry, error) {

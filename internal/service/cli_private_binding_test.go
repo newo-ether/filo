@@ -53,7 +53,13 @@ func TestCLISettingsBindingSurvivesPrivateDiscoveryAndEncryptedGateway(t *testin
 					t.Fatalf("initial discovery %s: status=%d data=%s", route, status, data)
 				}
 			}
-			status, data := adapterRequest(t, client, "GET", path, nil, nil)
+			missing := base + "/v1/adapters/codex-cli/sessions/30000000-0000-4000-8000-000000000003"
+			status, data := adapterRequest(t, client, "GET", missing, nil, nil)
+			var failure struct{ Code string }
+			if status != 404 || json.Unmarshal(data, &failure) != nil || failure.Code != "not_found" {
+				t.Fatalf("absent terminal looked like a gateway failure: status=%d data=%s", status, data)
+			}
+			status, data = adapterRequest(t, client, "GET", path, nil, nil)
 			var page protocol.ConversationPage
 			if status != 200 || json.Unmarshal(data, &page) != nil || page.Access == nil || len(page.Access.Capabilities.Settings) == 0 {
 				t.Fatalf("initial access unavailable: status=%d data=%s", status, data)

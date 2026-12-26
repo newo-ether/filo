@@ -118,14 +118,14 @@ func (s *CLIControlledSessions) Access(ctx context.Context, id string) (protocol
 		return protocol.SessionAccess{}, err
 	}
 	if !owned {
-		return protocol.SessionAccess{}, codexcli.ErrUnavailable
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	access, err := s.TaskSessions.Access(ctx, id)
 	if err != nil {
 		return protocol.SessionAccess{}, err
 	}
 	if !access.Capabilities.Live {
-		return protocol.SessionAccess{}, codexcli.ErrUnavailable
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	// Source metadata is read-only and remains available while a task narrows control.
 	caps := s.Capabilities()

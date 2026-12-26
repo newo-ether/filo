@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"slices"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 // Admission comes from the terminal that owned the row at discovery time.
@@ -66,7 +68,7 @@ func (s *CLIControlledSessions) sameTerminal(id string) bool {
 
 // Reading through the generic TaskSessions fallback without a current entry
 // would reopen a historical page. Keep the exact owner across each read.
-func (s *CLIControlledSessions) liveEntry(ctx context.Context, id string) (*TaskSessions, *taskSessionsEntry) {
+func (s *CLIControlledSessions) liveEntry(ctx context.Context, id string) (*TaskSessions, *taskSessionsEntry, error) {
 	target := s.TaskSessions
 	if s.isShared(id) {
 		target = s.shared
@@ -75,12 +77,15 @@ func (s *CLIControlledSessions) liveEntry(ctx context.Context, id string) (*Task
 	entry := target.entries[id]
 	target.mu.Unlock()
 	if entry == nil {
-		return nil, nil
+		return nil, nil, protocol.ErrSessionGone
 	}
-	if _, err := s.Access(ctx, id); err != nil || (target == s.shared) != s.isShared(id) {
-		return nil, nil
+	if _, err := s.Access(ctx, id); err != nil {
+		return nil, nil, err
 	}
-	return target, entry
+	if (target == s.shared) != s.isShared(id) {
+		return nil, nil, taskAccessChanged()
+	}
+	return target, entry, nil
 }
 
 func (s *TaskSessions) sameEntry(id string, entry *taskSessionsEntry) bool {

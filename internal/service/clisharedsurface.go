@@ -16,7 +16,7 @@ func (s *CLIControlledSessions) Statuses(ctx context.Context, ids []string) ([]p
 	result := make([]protocol.SessionStatus, 0, len(ids))
 	for _, id := range ids {
 		status := protocol.SessionStatus{ID: id}
-		if target, entry := s.liveEntry(ctx, id); entry != nil {
+		if target, entry, err := s.liveEntry(ctx, id); err == nil {
 			if snapshot, err := entry.sessions.Snapshot(id); err == nil && target.sameEntry(id, entry) {
 				status = statusFromRuntime(status, snapshot.Page.Runtime)
 			}
@@ -28,7 +28,7 @@ func (s *CLIControlledSessions) Statuses(ctx context.Context, ids []string) ([]p
 
 func (s *CLIControlledSessions) sharedAccess(ctx context.Context, id string) (protocol.SessionAccess, error) {
 	if !s.selectedTerminal(ctx, id) {
-		return protocol.SessionAccess{}, codexcli.ErrUnavailable
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	return s.sharedCatalogAccess(ctx, id)
 }
@@ -44,7 +44,7 @@ func (s *CLIControlledSessions) sharedCatalogAccess(ctx context.Context, id stri
 		return protocol.SessionAccess{}, err
 	}
 	if !access.Capabilities.Live || !s.sameTerminal(id) {
-		return protocol.SessionAccess{}, codexcli.ErrUnavailable
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	identity := codexReadIdentity(scope, id)
 	caps := s.Capabilities()

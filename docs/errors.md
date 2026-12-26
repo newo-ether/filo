@@ -26,6 +26,12 @@ availability or retry policy. A timeout, pending operation or unconfirmed receip
 never authorizes automatically sending the input again. Read retry remains
 separate from mutation delivery reconciliation.
 
+When the native owner no longer lists the selected session, Filo returns HTTP
+404 with `not_found`. An open event stream reports the same code. Refresh the
+catalog to find a current session. This applies to terminal switches and
+expired Mod registrations as well as removed entries. A missing helper endpoint
+or an unavailable account store still reports an upstream error.
+
 Transport authentication failures remain authentication failures. A provider's
 own unauthorized response is a native error, not proof of an invalid Filo token.
 Attachment and image errors use the same presentation contract. Shared Conch

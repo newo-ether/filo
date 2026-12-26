@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 // terminalService implements the same session API as the Desktop service.
@@ -110,7 +112,7 @@ func (p *terminalService) do(ctx context.Context, method, path string, input, ou
 	}
 	host, ok := owners[command.SessionID]
 	if !ok {
-		return sourceAccessChanged()
+		return protocol.ErrSessionGone
 	}
 	return host.call(ctx, "session", command, out)
 }

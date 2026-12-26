@@ -144,7 +144,7 @@ func (s *Server) stream(ctx context.Context, w http.ResponseWriter, id string,
 }
 
 func (s *Server) writeStreamError(w io.Writer, err error) {
-	value := apierror.New(http.StatusBadGateway, err.Error(), strings.TrimPrefix(s.expected, "Bearer "))
+	value := apierror.New(failureStatus(err), err.Error(), strings.TrimPrefix(s.expected, "Bearer "))
 	data, encodeErr := EncodeResponse(value)
 	if encodeErr == nil {
 		_, _ = io.WriteString(w, "event: error\ndata: "+data+"\n\n")

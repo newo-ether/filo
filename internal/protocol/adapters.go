@@ -1,6 +1,13 @@
 package protocol
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrSessionGone means the requested native identity is absent from its
+// owner. A stale selection must refresh the catalog, never re-open a session.
+var ErrSessionGone = errors.New("Session is no longer available")
 
 type accessBindingKey struct{}
 

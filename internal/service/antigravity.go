@@ -216,7 +216,7 @@ func (p *gravityProvider) lookup(ctx context.Context, id string) (gravityRow, er
 	}
 	r, ok := d.rows[id]
 	if !ok {
-		return gravityRow{}, sourceAccessChanged()
+		return gravityRow{}, protocol.ErrSessionGone
 	}
 	return r, nil
 }

@@ -51,13 +51,16 @@ func (s *CLIControlledSessions) Read(ctx context.Context, id, cursor string, act
 	}
 	// A known ID is not an admission. Only an existing live connection may
 	// supply the current page and the historical turns behind it.
-	target, entry := s.liveEntry(ctx, id)
-	if entry == nil {
-		return protocol.ConversationPage{}, codexcli.ErrUnavailable
+	target, entry, err := s.liveEntry(ctx, id)
+	if err != nil {
+		return protocol.ConversationPage{}, err
 	}
 	inner, err := target.Access(ctx, id)
-	if err != nil || !inner.Capabilities.Live {
-		return protocol.ConversationPage{}, codexcli.ErrUnavailable
+	if err != nil {
+		return protocol.ConversationPage{}, err
+	}
+	if !inner.Capabilities.Live {
+		return protocol.ConversationPage{}, protocol.ErrSessionGone
 	}
 	page, err := target.Read(protocol.WithAccessBinding(ctx, inner.Binding), id, cursor, activity, excluded)
 	if err != nil {

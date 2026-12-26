@@ -54,3 +54,14 @@ func TestHttpAndStreamShareUsefulErrorsWithoutRetryingNativeMutations(t *testing
 		t.Fatalf("mutation: %d %+v count=%d", r.StatusCode, failure, fake.mutations)
 	}
 }
+
+func TestSessionGoneStreamOffersCatalogRefresh(t *testing.T) {
+	var data strings.Builder
+	server := &Server{}
+	server.writeStreamError(&data, protocol.ErrSessionGone)
+	var failure apierror.Response
+	text := strings.TrimSpace(strings.TrimPrefix(data.String(), "event: error\ndata: "))
+	if json.Unmarshal([]byte(text), &failure) != nil || failure.Code != "not_found" || failure.Message == "" {
+		t.Fatalf("stream: %s", data.String())
+	}
+}

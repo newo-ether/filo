@@ -227,6 +227,11 @@ func (worker *UserWorker) call(ctx context.Context, path string, input any) (jso
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
+		// Only restore the worker's explicit session absence. A missing
+		// endpoint (an older worker, for example) remains an upstream error.
+		if response.StatusCode == http.StatusNotFound && userWorkerFailure(value) == protocol.ErrSessionGone.Error() {
+			return nil, protocol.ErrSessionGone
+		}
 		code := float64(-32000)
 		if response.StatusCode == http.StatusConflict {
 			code = -32600
