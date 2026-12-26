@@ -17,10 +17,15 @@ func TestNativeInteropServer(t *testing.T) {
 	if path == "" || id == "" || os.Getenv("FILO_TEST_NATIVE_DISPOSABLE") != "1" {
 		t.Skip("isolated native profile required")
 	}
-	if sourceProfiles[id].open == nil {
-		t.Fatal("expected a snapshot provider")
+	var adapter Adapter
+	if id == claudeCodeSource {
+		adapter = claudeInteropAdapter(t, path)
+	} else {
+		if sourceProfiles[id].open == nil {
+			t.Fatal("expected a snapshot provider")
+		}
+		adapter = providerAdapter(id, t.TempDir(), nil)
 	}
-	adapter := providerAdapter(id, t.TempDir(), nil)
 	if key := os.Getenv("FILO_TEST_AGORA_KEY_PATH"); key != "" && id == "agora-desktop" {
 		adapter.Sessions.(*providerSurface).snapshotProvider.(*agoraProvider).keyPath = key
 	}
@@ -47,8 +52,13 @@ func TestNativeInteropServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Remove(path)
+	// Readers with read-only access to the credential file may signal
+	// completion separately. Cleanup stays with its owner either way.
 	for end := time.Now().Add(210 * time.Second); time.Now().Before(end); {
 		if _, err = os.Stat(path); os.IsNotExist(err) {
+			return
+		}
+		if info, statErr := os.Lstat(path + ".done"); statErr == nil && info.Mode().IsRegular() && info.Size() == 0 {
 			return
 		}
 		time.Sleep(150 * time.Millisecond)

@@ -119,6 +119,15 @@ func (s *ClaudeExecutorSessions) SetModel(ctx context.Context, id, model string)
 	return err
 }
 
+// Only the native Mod holding this exact prompt can answer it. The legacy
+// stream-json executor must never acquire a permission through this route.
+func (s *ClaudeExecutorSessions) Answer(ctx context.Context, id string, input map[string]any) error {
+	if native, ok := s.options.ReadOnly.(*claude.Adapter); ok {
+		return native.Answer(ctx, id, input)
+	}
+	return sourceUnsupported()
+}
+
 func (s *ClaudeExecutorSessions) Stop(ctx context.Context, id, turn string) error {
 	if native, ok := s.options.ReadOnly.(*claude.Adapter); ok {
 		if access, err := native.Access(ctx, id); err == nil {

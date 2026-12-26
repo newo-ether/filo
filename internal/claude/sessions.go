@@ -205,7 +205,7 @@ func runtimeView(r *registration) *protocol.Runtime {
 		value := r.completedTurn
 		completed = &value
 	}
-	result := &protocol.Runtime{Status: r.status, ActiveTurnID: active,
+	result := &protocol.Runtime{Status: r.status, ActiveTurnID: active, Question: r.approval,
 		ActiveTurnHasUserMessage: protocol.Known(active != nil && r.activeHasUser), Title: r.title}
 	if r.settingsChange != nil {
 		value := *r.settingsChange
@@ -256,8 +256,12 @@ func (a *Adapter) Statuses(ctx context.Context, ids []string) ([]protocol.Sessio
 		}
 		runtime := runtimeView(a.registrations[engine])
 		status := runtime.Status
-		result = append(result, protocol.SessionStatus{ID: id, Status: &status,
-			ActiveTurnID: runtime.ActiveTurnID, CompletedTurnID: runtime.CompletedTurnID.Value})
+		item := protocol.SessionStatus{ID: id, Status: &status,
+			ActiveTurnID: runtime.ActiveTurnID, CompletedTurnID: runtime.CompletedTurnID.Value}
+		if q := runtime.Question; q != nil {
+			item.RequestID, item.Approval = q.ID, true
+		}
+		result = append(result, item)
 	}
 	return result, nil
 }

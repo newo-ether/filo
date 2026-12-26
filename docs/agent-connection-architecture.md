@@ -193,6 +193,16 @@ remains unknown until the next native `system/init` readback. Stop requires both
 the matching interrupt acknowledgment and a native terminal result for that same
 admitted execution.
 
+A live, mounted Mod on either Claude source can publish a one-time
+`classic.PermissionRequest` for an interactive command or file edit. The native
+dialog remains active. The Mod first yields to native hooks. It keeps each
+undecided callback in memory and exports only the first open request with its
+exact registration, main turn and request UUID. The original AbortSignal, a
+session change or a 34-second timeout withdraws the offer. Neither the catalog
+nor a legacy stream-json executor can grant this control. A lost acknowledgment
+never causes a retry. Claude Code 2.1.358 was checked with native Write, remote
+denial, one-time allowance and local refusal while the remote offer was open.
+
 Claude `filo.claude.execution.*` turn values are Filo correlation IDs, not native
 Claude turn IDs. Native replayed input UUIDs are retained as
 `inputReceipts[].messageId` (`InputReceipt.MessageID`); input acceptance and terminal

@@ -45,6 +45,7 @@ var sourceProfiles = map[string]sourceProfile{
 	claudeCodeSource: {family: "claude", origin: "cli", legacy: true, ceiling: func() protocol.AdapterCapabilities {
 		c := claude.ExecutionCapabilities()
 		c.ActiveSend = claude.Capabilities().ActiveSend
+		c.Controls = claude.Capabilities().Controls
 		c.Uploads = true
 		return c
 	}},

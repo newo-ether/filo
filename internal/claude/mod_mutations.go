@@ -132,9 +132,13 @@ func (a *Adapter) queueMutation(ctx context.Context, id string, command modComma
 		command.TurnID = r.activeTurn
 		r.inputs = append(r.inputs, modInput{ClientID: command.ClientID, Text: command.Text, CommandID: commandID,
 			AfterSequence: r.sequence,
-			Receipt: protocol.InputReceipt{ClientID: command.ClientID, Kind: "submitted_observed", State: "unconfirmed"}})
+			Receipt:       protocol.InputReceipt{ClientID: command.ClientID, Kind: "submitted_observed", State: "unconfirmed"}})
 		if len(r.inputs) > maxRows {
 			r.inputs = append([]modInput(nil), r.inputs[len(r.inputs)-maxRows:]...)
+		}
+	} else if command.Operation == "answer" {
+		if !r.matchesApproval(command) {
+			return nil, "", errApprovalChanged
 		}
 	} else if !r.canSettings {
 		return nil, "", errors.New("Claude native settings unavailable")

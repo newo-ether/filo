@@ -1,4 +1,4 @@
 {
-  "description": "Official Mod observation and exact native turn abort; no terminal input or Send receipt inference",
+  "description": "Official Mod observation, one-time permission answers and exact turn abort",
   "modules": ["./register.js"]
 }

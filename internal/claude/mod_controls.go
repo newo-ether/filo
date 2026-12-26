@@ -11,6 +11,8 @@ import (
 
 // Commands are delivered once. A lost response never permits a native replay.
 type modCommand struct {
+	RequestID     string                    `json:"requestId,omitempty"`
+	Decision      string                    `json:"decision,omitempty"`
 	HostSessionID string                    `json:"hostSessionId,omitempty"`
 	ID            string                    `json:"id"`
 	Operation     string                    `json:"operation"`
@@ -172,6 +174,7 @@ func (a *Adapter) pull(w http.ResponseWriter, input envelope) {
 		(pending.command.Operation == "send" && r.canInput &&
 			(r.status == "active" || r.status == "idle" || r.status == "unknown")) ||
 		(pending.command.Operation == "settings" && r.canSettings) ||
+		(pending.command.Operation == "answer" && r.matchesApproval(pending.command)) ||
 		((pending.command.Operation == "desktop-metadata" || pending.command.Operation == "desktop-rename") &&
 			r.origin == "desktop" && pending.desktopIdentity.unchanged())) {
 		pending.delivered = true
@@ -235,6 +238,9 @@ func (a *Adapter) commandResultLocked(r *registration, input envelope) error {
 				}
 			}
 		}
+		if pending.command.Operation == "answer" && r.matchesApproval(pending.command) {
+			r.approval = nil
+		}
 		if pending.command.Operation == "settings" && !result.OK && r.settingsChange != nil {
 			r.settingsChange.State = "failed"
 		}
@@ -255,6 +261,7 @@ func (a *Adapter) registrationCapabilities(r *registration) protocol.AdapterCapa
 		// exact active turn, so a stale declaration fails with a clear refusal.
 		caps.Stop = r.canStop && r.status != "idle"
 	}
+	caps.Controls.Answer = r.approval != nil
 	caps.IdleSend = r.canInput
 	if r.canInput {
 		caps.ActiveSend = "native-steer"

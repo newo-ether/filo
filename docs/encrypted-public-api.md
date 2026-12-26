@@ -245,7 +245,13 @@ Media output rows remain unsupported. The owned executor denies native approval
 requests. Original or unknown native sessions gain no control from a shared ID or
 readable history. Source-matching Mod registration independently admits bounded
 text observation, current model, observed main-loop request
-effort and exact-turn Stop. Mod `config.list` choices are unresolved configuration
+effort and exact-turn Stop. On either Claude Mod route, require
+`controls.answer` and the current `runtime.question`. The existing answer
+route accepts one `decision` of `allow-once` or `deny` for a supported native
+command or file change. Match the current binding, turn and request. No rule
+updates, rewritten tool arguments or answers to a different prompt are allowed.
+The native UI keeps control when the remote offer expires.
+Mod `config.list` choices are unresolved configuration
 aliases, not provider-ready model IDs. Mod sessions advertise `models:false` and
 only `effort` in settings; model updates are refused before dispatch. Desktop's
 model route returns HTTP 501 rather than borrowing the CLI catalog. Effort remains

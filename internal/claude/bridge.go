@@ -37,6 +37,7 @@ type envelope struct {
 }
 
 type modEvent struct {
+	Approval        *modApproval      `json:"approval,omitempty"`
 	Discovery       *desktopDiscovery `json:"discovery,omitempty"`
 	TranscriptPath  string            `json:"transcriptPath,omitempty"`
 	Block           *modBlock         `json:"block,omitempty"`
@@ -285,6 +286,7 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 				return err
 			}
 		case "snapshot":
+			working.approval = event.Approval.question(&working)
 			working.canStop = event.CanStop != nil && *event.CanStop
 			working.canInput = event.CanInput != nil && *event.CanInput
 			working.canSettings = event.CanSettings != nil && *event.CanSettings
@@ -320,18 +322,24 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 		case "title":
 			working.title, working.renameReadback = event.Title, nil
 		case "start":
+			if working.activeTurn != event.TurnID {
+				working.approval = nil
+			}
 			working.activeTurn, working.status = event.TurnID, "active"
 			working.activeHasUser = strings.TrimSpace(string(event.Text)) != ""
 		case "complete":
 			finishObservedBlocks(&working, event.TurnID, event.Aborted)
 			if working.activeTurn == event.TurnID {
 				working.activeTurn, working.completedTurn, working.status = "", event.TurnID, "idle"
+				working.approval = nil
 			}
 		case "truncated":
 			working.dropped = true
 		case "gap":
+			working.approval = nil
 			working.dropped, working.status = true, "unknown"
 		case "busy":
+			working.approval = nil
 			working.status = "unknown"
 		}
 		for i := range working.inputs {
@@ -386,6 +394,9 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 }
 
 func validateEvent(e modEvent) error {
+	if e.Approval != nil && (e.Kind != "snapshot" || !e.Approval.valid()) {
+		return errors.New("Invalid Claude permission request")
+	}
 	if e.Kind == "discovery" || e.Discovery != nil {
 		return validateDesktopDiscovery(e)
 	}

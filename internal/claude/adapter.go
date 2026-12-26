@@ -68,12 +68,12 @@ type Adapter struct {
 }
 
 type registration struct {
-	nativeID          string
-	nonce             string
-	instance          string
-	canonical         string
-	cwd               string
-	origin            string
+	nativeID  string
+	nonce     string
+	instance  string
+	canonical string
+	cwd       string
+	origin    string
 	// headless marks a Desktop registration whose engine has no mounted
 	// surface. It receives direct control but never the catalog anchor slot.
 	headless          bool
@@ -88,6 +88,7 @@ type registration struct {
 	dropped           bool
 	status            string
 	activeTurn        string
+	approval          *protocol.Question
 	activeHasUser     bool
 	title             *protocol.Text
 	renameReadback    *protocol.Text
@@ -148,7 +149,7 @@ func New(config Config) (*Adapter, error) {
 // registration, its abort API, an exact active turn and terminal confirmation.
 func Capabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, Live: true, Stop: true, IdleSend: true, ActiveSend: "native-steer",
-		Settings: []string{"effort"}, HistoryMode: "bounded", LazyMessages: true}
+		Controls: &protocol.SessionControls{Answer: true}, Settings: []string{"effort"}, HistoryMode: "bounded", LazyMessages: true}
 }
 
 // DesktopCapabilities is the supported source ceiling. Every Rename still needs
@@ -159,6 +160,7 @@ func DesktopCapabilities() protocol.AdapterCapabilities {
 	caps := Capabilities()
 	caps.Rename = true
 	caps.Archive = true
+	caps.Controls.Restore = true
 	return caps
 }
 

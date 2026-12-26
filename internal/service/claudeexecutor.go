@@ -244,6 +244,7 @@ func (s *ClaudeExecutorSessions) Capabilities() protocol.AdapterCapabilities {
 		// The source also routes live Mod sessions; session access keeps owned
 		// stream-json sessions from acquiring unsupported steering.
 		caps.ActiveSend = claude.Capabilities().ActiveSend
+		caps.Controls = claude.Capabilities().Controls
 	}
 	caps.Uploads = s.options.UploadDirectory != ""
 	return caps

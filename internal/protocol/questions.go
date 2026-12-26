@@ -1,5 +1,7 @@
 package protocol
 
+import "encoding/json"
+
 // Question is an outstanding native request. Its opaque ID is meaningful only
 // to the task executor that still holds the original JSON-RPC request.
 type Question struct {
@@ -23,4 +25,28 @@ type QuestionItem struct {
 type QuestionOption struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+}
+
+// NewApproval describes one native operation awaiting a one-time decision.
+// The entire description must fit the card. Never authorize a truncated operation.
+func NewApproval(id, turn, kind, summary string) *Question {
+	if id == "" || turn == "" || summary == "" || len(summary) > 24000 {
+		return nil
+	}
+	return &Question{ID: id, TurnID: turn, Approval: kind, Questions: []QuestionItem{{ID: "decision", Header: kind, Question: summary}}}
+}
+
+// Answers requires exactly the fields of this pending, non-secret question.
+func (q *Question) Answers(input any) (map[string][]string, bool) {
+	data, err := json.Marshal(input)
+	var answers map[string][]string
+	if q == nil || err != nil || json.Unmarshal(data, &answers) != nil || len(answers) != len(q.Questions) {
+		return nil, false
+	}
+	for _, item := range q.Questions {
+		if _, ok := answers[item.ID]; !ok || item.Secret {
+			return nil, false
+		}
+	}
+	return answers, true
 }

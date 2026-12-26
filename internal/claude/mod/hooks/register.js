@@ -1,7 +1,7 @@
 // Filo official Claude Code Mod. No Node.js, npm or external runtime.
 import { desktopMetadata, desktopRename } from './desktop.mjs'
 import { observeDesktopTools, executeDesktopTool } from './desktop-tools.mjs'
-import { submitActive } from './steering.mjs'
+import { submitActive, registerApprovals } from './steering.mjs'
 // API evidence: https://code.claude.com/docs/en/plugins/mods/reference
 const MAX_EVENTS = 96
 const MAX_QUEUE_CHARS = 8 * 1024 * 1024
@@ -86,6 +86,7 @@ async function post($, state, action, payload) {
 }
 
 function clearLocal(state, keepMetadata = false) {
+  state.cancelApprovals?.()
   state.generation += 1
   state.binding = undefined
   state.bindingOrigin = undefined
@@ -246,6 +247,8 @@ async function observeRuntime($, state, current, stamp) {
   try { options = modelOptions(await $.config.list()) } catch {}
   if (!await matchesBinding($, state, current, stamp)) return
   const snapshot = { kind: 'snapshot', canStop: true, canInput: true, canSettings: true }
+  const approval = state.currentApproval?.()
+  if (approval) snapshot.approval = approval
   if (state.observedStep?.effort !== undefined) snapshot.effort = state.observedStep.effort
   if (options?.length) snapshot.modelOptions = options
   if (typeof model === 'string' && model.length > 0 && model.trim() === model &&
@@ -262,13 +265,15 @@ async function executeControl($, state, current, stamp, commands) {
   for (const command of commands) {
     if (!await matchesBinding($, state, current, stamp)) return
     if (typeof command.id !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(command.id) ||
-        !['stop', 'send', 'settings', 'desktop-metadata', 'desktop-rename', 'desktop-tool'].includes(command.operation)) throw new Error('Invalid native control')
+        !['stop', 'send', 'settings', 'answer', 'desktop-metadata', 'desktop-rename', 'desktop-tool'].includes(command.operation)) throw new Error('Invalid native control')
     // Mark before invoking. Neither bridge retries nor lifecycle changes replay it.
     if (state.commandID === command.id) continue
     state.commandID = command.id
     let ok = false
     let refusal, metadata, rename, toolResult
-    if (command.operation === 'desktop-tool') {
+    if (command.operation === 'answer') {
+      ok = state.answerApproval(command)
+    } else if (command.operation === 'desktop-tool') {
       if (state.bindingOrigin !== 'desktop') return
       toolResult = await executeDesktopTool($, state, command, () => matchesBinding($, state, current, stamp))
       ok = toolResult.status === 'matched' || toolResult.status === 'applied'
@@ -507,7 +512,10 @@ async function observeComplete($, state, e, stamp, revision) {
         if (matches && state.activeTurn === e.turnId) publishSettledRequest(state, settled)
         else state.settledRequest = undefined
       }
-      if (state.activeTurn === e.turnId) state.activeTurn = undefined
+      if (state.activeTurn === e.turnId) {
+        state.cancelApprovals?.()
+        state.activeTurn = undefined
+      }
       enqueue(state, { kind: 'complete', turnId: e.turnId, aborted: e.isAborted === true })
     }
   } catch {}
@@ -626,6 +634,7 @@ export function register(on) {
     bindingOrigin: undefined, sequence: 0, generation: 0, queue: [], queueChars: 0,
     pumping: false, terminal: false, timer: undefined, dropped: false, endedSession: undefined,
   }
+  registerApprovals(on, state)
   on('session.start', async ($, e, next) => {
     try {
       try { state.timer?.cancel() } catch {}

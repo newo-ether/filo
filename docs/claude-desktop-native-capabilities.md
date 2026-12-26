@@ -26,6 +26,7 @@ claims above still hold for the inspected build only.
 | Idle Send | `prompt.submit({text, asUser:true})` | Existing submitted/observed receipt; no exact native input linkage |
 | Running Insert | One eligible native `tool.call` result's `context`, followed by exact API readback and settled engine request evidence | Exact-turn context consumption with a non-exact public receipt; turn ID only, no synthetic user row or message UUID |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
+| One-time permission | Active, mounted Code session with an outstanding `classic.PermissionRequest` | The Mod advertises only supported live requests. A local decision takes priority. No persistent approval. The native positive and negative tests used the standalone terminal engine. |
 | Effort | Registration-local `turn.step` rewrite and subsequent request evidence | Existing pending/applied contract; no user settings write |
 | Historical messages | Source-bound lifecycle transcript path, or exact persisted Desktop host/engine mapping to one unique native transcript; native UUIDs and `tool_use.id` | Bounded older text/thinking/tool pages with exactly qualified tool results plus live registration rows; historical media/branch ancestry remain unsupported |
 | Read-only tool discovery | Official Mod `tool.list` with exact registration binding | Bounded unverified names only; no host identity or control grant |

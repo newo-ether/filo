@@ -1,5 +1,5 @@
 {
   "name": "filo-observer",
   "version": "0.1.0",
-  "description": "Filo native session observation, model catalog, request effort and exact-turn Stop"
+  "description": "Filo native sessions, one-time permission answers, request effort and exact-turn Stop"
 }

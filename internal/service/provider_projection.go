@@ -85,23 +85,15 @@ func parseNativeAnswers(input map[string]any, question *protocol.Question) (map[
 	if question == nil || input["requestId"] != question.ID || input["turnId"] != question.TurnID || question.ID == "" {
 		return nil, activeTurnChanged()
 	}
-	data, err := json.Marshal(input["answers"])
-	var answers map[string][]string
-	if err != nil || json.Unmarshal(data, &answers) != nil || len(answers) != len(question.Questions) {
+	answers, ok := question.Answers(input["answers"])
+	if !ok {
 		return nil, sourceUnsupported()
-	}
-	for _, q := range question.Questions {
-		if _, ok := answers[q.ID]; !ok || q.Secret {
-			return nil, sourceUnsupported()
-		}
 	}
 	return answers, nil
 }
+
 func nativeApproval(id, turn, kind, summary string) *protocol.Question {
-	if id == "" || turn == "" || summary == "" || len(summary) > 24000 {
-		return nil
-	}
-	return &protocol.Question{ID: id, TurnID: turn, Approval: kind, Questions: []protocol.QuestionItem{{ID: "decision", Header: kind, Question: summary}}}
+	return protocol.NewApproval(id, turn, kind, summary)
 }
 
 func supportsSelection(models []protocol.Model, key, effort string) bool {

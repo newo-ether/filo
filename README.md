@@ -95,6 +95,10 @@ they load it.
 
 Behavior and limits:
 
+- An active Mod may expose a pending native Bash, PowerShell, Write or Edit
+  permission. Approve once or decline from the phone. The local dialog stays
+  available. A local decision, source change or timeout closes the remote offer.
+  This never adds a permission rule.
 - Idle Send and running Insert use `submitted_observed` receipts without an exact
   public input linkage. Running Insert is delivered once through native tool-result
   context. Its `observed` receipt requires a settled engine request and exact API
