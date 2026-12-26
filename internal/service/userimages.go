@@ -58,19 +58,26 @@ func (source *userSource) serveIndexed(w http.ResponseWriter, ctx context.Contex
 		}
 		return writeArtifact(w, response.Body, size, artifact)
 	}
-	if response.StatusCode != http.StatusOK || size < 12 || size > MaxImageBytes {
-		return unavailableImage()
-	}
-	var header [12]byte
-	if _, err := io.ReadFull(response.Body, header[:]); err != nil {
-		return unavailableImage()
-	}
-	mime := imageMIME(header[:])
-	if mime == "" || mime != response.Header.Get("Content-Type") {
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") == "" {
 		return unavailableImage()
 	}
 	if err := check(ctx); err != nil {
 		return err
+	}
+	return writeIndexedImage(w, response.Body, size, response.Header.Get("Content-Type"))
+}
+
+func writeIndexedImage(w http.ResponseWriter, r io.Reader, size int64, declared string) error {
+	if size < 12 || size > MaxImageBytes {
+		return unavailableImage()
+	}
+	var header [12]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil {
+		return unavailableImage()
+	}
+	mime := imageMIME(header[:])
+	if mime == "" || declared != "" && mime != declared {
+		return unavailableImage()
 	}
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
@@ -79,6 +86,6 @@ func (source *userSource) serveIndexed(w http.ResponseWriter, ctx context.Contex
 	if _, err := w.Write(header[:]); err != nil {
 		return err
 	}
-	_, err = io.CopyN(w, response.Body, size-12)
+	_, err := io.CopyN(w, r, size-12)
 	return err
 }

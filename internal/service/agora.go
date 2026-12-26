@@ -14,7 +14,7 @@ import (
 
 func agoraCapabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, HistoryMode: "complete", Live: true, LazyMessages: true,
-		Create: true, IdleSend: true, ActiveSend: "unsupported", Stop: true, Rename: true, Models: true, Settings: []string{"model", "effort", "serviceTier"},
+		Create: true, Uploads: true, IdleSend: true, ActiveSend: "native-steer", Stop: true, Rename: true, Models: true, Settings: []string{"model", "effort", "serviceTier"},
 		Controls: &protocol.SessionControls{Compact: true, Answer: true, MessageActions: true}}
 }
 
@@ -111,15 +111,35 @@ func (p *agoraProvider) Rename(ctx context.Context, id, title string) (v protoco
 	return
 }
 func (p *agoraProvider) Send(ctx context.Context, id, text, client string) (v protocol.SendReceipt, err error) {
-	_, err = p.call(ctx, map[string]any{"op": "send", "id": id, "text": text, "clientId": client}, &v)
+	return p.SendWithAttachments(ctx, id, text, nil, client)
+}
+
+func (p *agoraProvider) SendWithAttachments(ctx context.Context, id, text string, ids []string, client string) (v protocol.SendReceipt, err error) {
+	cmd := map[string]any{"op": "send", "id": id, "text": text, "clientId": client}
+	if len(ids) > 0 {
+		// Distinct operations fail closed on older Desktop builds. A text-only
+		// dispatch must never be acknowledged for a request with files.
+		cmd["op"], cmd["uploadIds"] = "send-files", ids
+	}
+	_, err = p.call(ctx, cmd, &v)
+	if err == nil && !validInputReceipt(v, client, true) {
+		err = errors.New("Invalid Agora Desktop receipt")
+	}
 	return
 }
 func (p *agoraProvider) Create(ctx context.Context, text, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
+	return p.CreateWithAttachments(ctx, text, nil, client, s)
+}
+
+func (p *agoraProvider) CreateWithAttachments(ctx context.Context, text string, ids []string, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	var result struct {
 		Session protocol.Session
 		protocol.SendReceipt
 	}
 	cmd := map[string]any{"op": "create", "text": text, "clientId": client}
+	if len(ids) > 0 {
+		cmd["op"], cmd["uploadIds"] = "create-files", ids
+	}
 	_, err := p.call(ctx, agoraSettings(cmd, s), &result)
 	if err == nil && (!validSessionRef(result.Session.ID) || result.TurnID == "" || result.ClientID != client) {
 		err = errors.New("Invalid Agora Desktop receipt")
@@ -154,4 +174,9 @@ func (p *agoraProvider) Answer(ctx context.Context, id string, input map[string]
 		}
 	}
 	return p.confirm(ctx, map[string]any{"op": "answer", "id": id, "requestId": q.ID, "turnId": q.TurnID, "answers": answers})
+}
+
+func (p *agoraProvider) ReadAttachment(ctx context.Context, id, messageID, ref string, write nativeStream) error {
+	_, err := p.call(ctx, map[string]any{"op": "attachment", "id": id, "messageId": messageID, "reference": ref}, write)
+	return err
 }

@@ -235,7 +235,7 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	if wire && v.root.layer != "worker" {
 		return CodexRpcError("Attachment identities are invalid for this boundary", -32602)
 	}
-	carrier, structured := v.Sessions.(AttachmentSource)
+	carrier, structured := attachmentCarrier(v.Sessions)
 	structured = structured && len(ids) > 0
 	if structured && !v.Capabilities.Uploads {
 		return CodexRpcError("Attachments are unsupported by this source/session", -32602)
@@ -286,7 +286,7 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return v.server.respond(w, http.StatusCreated, createSessionResponse{Session: session, TurnID: receipt.TurnID, ClientID: receipt.ClientID})
+	return v.server.respond(w, http.StatusCreated, createSessionResponse{Session: session, SendReceipt: receipt})
 }
 
 func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) error {

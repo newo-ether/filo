@@ -2,10 +2,12 @@ package service
 
 import (
 	"bytes"
-	"github.com/newo-ether/filo/internal/protocol"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 func TestWorkspacePreviewLinks(t *testing.T) {
@@ -58,5 +60,44 @@ func TestWorkspacePreviewScope(t *testing.T) {
 	index := 0
 	if _, err := serveImage(t, protocol.Message{ImageRoot: root, ImageLinks: []string{"./escape.png"}}, &index); err == nil {
 		t.Fatal("served link outside root")
+	}
+}
+
+func TestWorkspaceProviderImagesRequireCurrentRootEvenForAbsoluteLinks(t *testing.T) {
+	root := t.TempDir()
+	png := pngBytes(t)
+	inside, outside := filepath.Join(root, "frame one.png"), filepath.Join(t.TempDir(), "other.png")
+	hidden := filepath.Join(root, ".private.png")
+	for _, path := range []string{inside, outside, hidden} {
+		if err := os.WriteFile(path, png, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escaped := filepath.Join(root, "escape.png")
+	linked := os.Symlink(outside, escaped) == nil
+	for source, profile := range sourceProfiles {
+		if profile.artifacts != workspaceOnly || profile.legacy {
+			continue
+		}
+		v := &adapterView{adapterSurface: &adapterSurface{Adapter: Adapter{ID: source}}}
+		check := func(dir, ref string, allow bool) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			m := protocol.Message{ImageRoot: dir, ImageLinks: []string{ref}}
+			m.Role = "assistant"
+			i := 0
+			err := serveScopedImage(w, v, m, &i)
+			if (err == nil) != allow || (allow && !bytes.Equal(w.Body.Bytes(), png)) || (!allow && w.Body.Len() > 0) {
+				t.Fatalf("unexpected image result %q %q: %v", source, ref, err)
+			}
+		}
+		check(root, "frame%20one.png", true)
+		check(root, filepath.ToSlash(inside), true)
+		check(root, filepath.ToSlash(hidden), false)
+		check(root, filepath.ToSlash(outside), false)
+		check("", filepath.ToSlash(inside), false)
+		if linked {
+			check(root, filepath.ToSlash(escaped), false)
+		}
 	}
 }

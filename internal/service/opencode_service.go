@@ -36,7 +36,7 @@ func newCodeService() *codeService {
 			dir = filepath.Join(home, ".local", "state")
 		}
 	}
-	return &codeService{filepath.Join(dir, "opencode", "service.json"),localApplicationClient("opencode.exe", "opencode-cli.exe")}
+	return &codeService{filepath.Join(dir, "opencode", "service.json"), localApplicationClient("opencode.exe", "opencode-cli.exe")}
 }
 
 func (p *codeService) endpoint() (codeEndpoint, string, error) {
@@ -104,7 +104,7 @@ func (p *codeService) do(ctx context.Context, method, path string, input, out an
 		}
 		body = bytes.NewReader(raw)
 	}
-	ctx = (nativePeer{ep.URL,ep.PID}).context(ctx)
+	ctx = (nativePeer{ep.URL, ep.PID}).context(ctx)
 	req, err := http.NewRequestWithContext(ctx, method, ep.URL+"/api/"+path, body)
 	if err != nil {
 		return sourceUnsupported()

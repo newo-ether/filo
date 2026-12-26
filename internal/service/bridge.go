@@ -30,6 +30,10 @@ func readBridgeKey(path string) ([]byte, error) {
 	return key, nil
 }
 
+// A stream reply follows the authenticated JSON envelope on this connection.
+// Only a named operation with a declared, bounded size may use it.
+type nativeStream func(io.Reader, int64) error
+
 // All local pipe providers authenticate both ends before sending native data.
 // Cancellation closes only this request, never the owning application.
 func bridgeCall(ctx context.Context, dial func(context.Context, string) (net.Conn, error), name string, key []byte, command map[string]any, out any) error {
@@ -96,6 +100,13 @@ func exchangeNative(c net.Conn, key []byte, command map[string]any, out any) err
 	var status struct{ Refused bool }
 	if json.Unmarshal(body, &status) != nil || status.Refused {
 		return errors.New("Native host refused this operation")
+	}
+	if receive, ok := out.(nativeStream); ok {
+		var header struct{ Size int64 }
+		if json.Unmarshal(body, &header) != nil || header.Size <= 0 || header.Size > artifactMax {
+			return unavailableImage()
+		}
+		return receive(io.LimitReader(c, header.Size), header.Size)
 	}
 	if out == nil {
 		return nil

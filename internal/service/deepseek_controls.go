@@ -235,7 +235,9 @@ func (row harnessSession) prompt(ctx context.Context, text, client string) (prot
 	if err := row.accepted(ctx, "session/prompt", args); err != nil {
 		return protocol.SendReceipt{}, err
 	}
-	return protocol.SendReceipt{ClientID: client, TurnID: client}, nil
+	// The RPC acknowledges submission. The numeric turn only exists in the
+	// native event stream, correlated by Source.RPCID.
+	return protocol.SendReceipt{ClientID: client, Kind: "submitted_observed", State: "submitted"}, nil
 }
 func (p *harnessProvider) Create(ctx context.Context, text, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	var empty protocol.Session

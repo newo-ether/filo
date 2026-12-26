@@ -17,13 +17,14 @@ const (
 // A profile is a static ceiling, never evidence that a specific owner is live.
 // A new provider supplies its own ceiling and a private session implementation.
 type sourceProfile struct {
-	artifacts      artifactAccess
-	family, origin string
-	legacy         bool
-	splitClient    bool
-	ceiling        func() protocol.AdapterCapabilities
-	gatewayUploads bool
-	open           providerFactory
+	artifacts         artifactAccess
+	family, origin    string
+	legacy            bool
+	splitClient       bool
+	ceiling           func() protocol.AdapterCapabilities
+	gatewayUploads    bool
+	structuredUploads bool
+	open              providerFactory
 }
 
 var sourceProfiles = map[string]sourceProfile{
@@ -33,7 +34,7 @@ var sourceProfiles = map[string]sourceProfile{
 	"deepseek-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
 	"opencode":            {artifacts: workspaceOnly, family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
 	"opencode-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
-	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora},
+	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora, structuredUploads: true, artifacts: nativeAttachments},
 	codexDesktopSource:    {family: "codex", artifacts: workspaceAndVideoCache, origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
 	codexCLISource: {family: "codex", artifacts: workspaceOnly, origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
 		c := desktopSourceCapabilities(true)

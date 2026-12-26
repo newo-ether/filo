@@ -110,7 +110,7 @@ func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string
 			return s.respond(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 		}
 		if len(ids) > 0 {
-			if carrier, ok := s.sessions.(AttachmentSource); ok {
+			if carrier, ok := attachmentCarrier(s.sessions); ok {
 				text, clientID, serr := structuredText(input)
 				if serr != nil {
 					return s.respond(w, http.StatusBadRequest, errorResponse{Error: serr.Error()})

@@ -14,9 +14,24 @@ import (
 // keeps the legacy fold or the upload wall.
 type AttachmentSource interface {
 	SessionAPI
+	attachmentCommands
+}
+
+type attachmentCommands interface {
 	CreateWithAttachments(ctx context.Context, text string, ids []string, clientID string,
 		settings protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error)
 	SendWithAttachments(ctx context.Context, id, text string, ids []string, clientID string) (protocol.SendReceipt, error)
+}
+
+// Snapshot providers opt into the same commands as a legacy session surface.
+// Other providers retain the gateway's path reference conversion.
+func attachmentCarrier(s SessionAPI) (attachmentCommands, bool) {
+	if p, ok := s.(*providerSurface); ok {
+		carrier, ok := p.snapshotProvider.(attachmentCommands)
+		return carrier, ok && p.caps.Uploads
+	}
+	carrier, ok := s.(AttachmentSource)
+	return carrier, ok
 }
 
 // desktopUserSource carries the desktop source's raw upload identities on the

@@ -153,7 +153,7 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 		}
 		code, b := adapterRequest(t, client, "POST", base+"/v1/adapters/"+source+"/sessions", draft, nil)
 		var created createSessionResponse
-		if code != 201 || json.Unmarshal(b, &created) != nil || created.ClientID != clientID || created.Access == nil || created.ID == id {
+		if code != 201 || json.Unmarshal(b, &created) != nil || !validInputReceipt(created.SendReceipt, clientID, true) || created.Access == nil || created.ID == id {
 			t.Fatalf("creation: %d", code)
 		}
 		t.Log("confirmed new session")
@@ -170,7 +170,7 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 			input["attachments"] = []string{sendUpload(t, client, base+"/v1/adapters/"+source, page.Access.NativeScopeID)}
 		}
 		b := post("messages", input)
-		if json.Unmarshal(b, &receipt) != nil || receipt.ClientID != clientID || receipt.TurnID == "" {
+		if json.Unmarshal(b, &receipt) != nil || !validInputReceipt(receipt, clientID, true) {
 			t.Fatal("missing native input receipt")
 		}
 	}
@@ -191,6 +191,17 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 		for _, m := range page.Messages {
 			if m.ClientID != nil && *m.ClientID == clientID {
 				sawInput = true
+				if source == "deepseek-desktop" || source == "deepseek-harness" || source == "opencode" || source == "opencode-desktop" || source == "agora-desktop" {
+					ok := false
+					for _, ack := range page.InputReceipts {
+						if ack.ClientID == clientID && ack.Kind == "submitted_observed" && ack.State == "observed" && ack.MessageID == m.ID && ack.TurnID == m.TurnID {
+							ok = true
+						}
+					}
+					if !ok {
+						t.Fatal("missing exact observed receipt for native message")
+					}
+				}
 			}
 			if !oldMessages[m.ID] && m.Role == "assistant" && strings.Contains(string(m.Text), wait) {
 				matched = true

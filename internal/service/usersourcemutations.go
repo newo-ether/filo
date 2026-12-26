@@ -44,14 +44,14 @@ func (source *userSource) create(ctx context.Context, text string, ids []string,
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return protocol.Session{}, protocol.SendReceipt{}, err
 	}
-	if !validSessionRef(value.ID) || value.TurnID == "" || value.ClientID != clientID {
+	if !validSessionRef(value.ID) || !validInputReceipt(value.SendReceipt, clientID, sourceProfiles[source.id].open != nil) {
 		return protocol.Session{}, protocol.SendReceipt{}, errors.New("Unconfirmed private source creation")
 	}
 	if err := source.checkScope(ctx, scope); err != nil {
 		return protocol.Session{}, protocol.SendReceipt{}, err
 	}
 	source.remember(value.ID, value.Access)
-	return value.Session, protocol.SendReceipt{TurnID: value.TurnID, ClientID: value.ClientID}, nil
+	return value.Session, value.SendReceipt, nil
 }
 
 // callMutation keeps the private worker's sealed binding intact. The public
@@ -94,13 +94,8 @@ func (source *userSource) send(ctx context.Context, id, text string, ids []strin
 	if err := json.Unmarshal(raw, &receipt); err != nil {
 		return protocol.SendReceipt{}, err
 	}
-	valid := receipt.Kind == "" && receipt.State == "" && receipt.TurnID != ""
-	if source.id == "claude-code" || source.id == "claude-desktop" {
-		valid = valid || receipt.Kind == "submitted_observed" &&
-			(receipt.State == "submitted" || receipt.State == "unconfirmed" ||
-				receipt.State == "observed" && (receipt.TurnID != "" || receipt.MessageID != ""))
-	}
-	if !valid || receipt.ClientID != clientID || len(receipt.TurnID) > 1024 || len(receipt.MessageID) > 1024 {
+	profile := sourceProfiles[source.id]
+	if !validInputReceipt(receipt, clientID, profile.open != nil || profile.family == "claude") {
 		return protocol.SendReceipt{}, errors.New("Unconfirmed private source input")
 	}
 	return receipt, nil

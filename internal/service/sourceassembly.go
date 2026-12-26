@@ -90,12 +90,16 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 			proxy.attachments = store != nil
 			caps.Uploads = proxy.attachments
 		}
+		var surface SessionAPI = proxy
+		if profile.structuredUploads && store != nil {
+			surface = &desktopUserSource{proxy}
+		}
 		var usage func(context.Context) (protocol.AccountUsage, error)
 		if caps.Usage {
 			usage = proxy.Usage
 		}
 		result = append(result, Adapter{ID: id, Family: family, Origin: origin, Scope: proxy.scope,
-			Sessions: proxy, StatusSource: proxy.status, Capabilities: caps, CapabilitySource: proxy.capabilities, Usage: usage, Uploads: store})
+			Sessions: surface, StatusSource: proxy.status, Capabilities: caps, CapabilitySource: proxy.capabilities, Usage: usage, Uploads: store})
 	}
 	return result
 }

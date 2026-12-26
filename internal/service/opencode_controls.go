@@ -196,7 +196,8 @@ func (p *openCodeProvider) Send(ctx context.Context, id, text, client string) (p
 	if resp.Data.SessionID != id || resp.Data.Type != "user" || resp.Data.ID == "" || resp.Data.Payload.Text != text {
 		return receipt, errors.New("OpenCode did not confirm input")
 	}
-	return protocol.SendReceipt{ClientID: client, TurnID: resp.Data.ID, MessageID: resp.Data.ID}, nil
+	// The returned inbox receipt is not the active conversation turn.
+	return protocol.SendReceipt{ClientID: client, Kind: "submitted_observed", State: "submitted", MessageID: resp.Data.ID}, nil
 }
 
 func (p *openCodeProvider) Create(ctx context.Context, text, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {

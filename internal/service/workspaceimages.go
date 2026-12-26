@@ -1,11 +1,14 @@
 package service
 
 import (
+	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 )
@@ -92,4 +95,39 @@ func previewWorkspaceLinks(markdown string) string {
 	}
 	result.WriteString(markdown[last:])
 	return result.String()
+}
+
+// Absolute Markdown destinations produced by a workspace provider must obey
+// the same root as relative ones, including after symlink resolution.
+func serveScopedImage(w http.ResponseWriter, v *adapterView, m protocol.Message, index *int) error {
+	if v == nil || sourceProfiles[v.ID].artifacts != workspaceOnly || sourceProfiles[v.ID].legacy {
+		return ServeConversationImage(w, m, index)
+	}
+	root := filepath.Clean(m.ImageRoot)
+	if index == nil || *index < 0 || *index >= len(m.ImageLinks) || m.Role != "assistant" ||
+		!absoluteLocal(root) || filepath.Dir(root) == root {
+		return unavailableImage()
+	}
+	link := m.ImageLinks[*index]
+	if path, ok := LocalImagePath(link); ok {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			return unavailableImage()
+		}
+		link = (&url.URL{Path: filepath.ToSlash(rel)}).EscapedPath()
+	}
+	rel, ok := workspaceImagePath(link)
+	if !ok {
+		return unavailableImage()
+	}
+	for _, segment := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.HasPrefix(segment, ".") && segment != "." {
+			return unavailableImage()
+		}
+	}
+	f, err := os.OpenInRoot(root, rel)
+	if err != nil {
+		return unavailableImage()
+	}
+	return serveOpenedImage(w, f)
 }

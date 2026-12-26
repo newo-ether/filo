@@ -124,6 +124,7 @@ func (s *providerSurface) Read(ctx context.Context, id, cursor string, activity 
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
+	projectInputReceipts(&page)
 	g := s.grant(scope, id)
 	page.Access = &g
 	if page.Messages == nil {
@@ -159,7 +160,7 @@ func (s *providerSurface) Attach(ctx context.Context, id string) (func(), error)
 func (s *providerSurface) Send(ctx context.Context, id, text, client string) (protocol.SendReceipt, error) {
 	if p, ok := s.snapshotProvider.(inputProvider); ok && s.caps.IdleSend {
 		receipt, err := p.Send(ctx, id, text, client)
-		if err == nil && (receipt.ClientID != client || receipt.TurnID == "") {
+		if err == nil && !validInputReceipt(receipt, client, true) {
 			err = errors.New("Unconfirmed native receipt")
 		}
 		return receipt, err

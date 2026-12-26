@@ -253,8 +253,7 @@ type stoppedResponse struct {
 
 type createSessionResponse struct {
 	protocol.Session
-	TurnID   string `json:"turnId"`
-	ClientID string `json:"clientId"`
+	protocol.SendReceipt
 }
 
 func (s *Server) authorized(value string) bool {
@@ -411,7 +410,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		}
 		recordCreateStage(request.Context(), s.createLayer+"_create_completed", nil)
 		return s.respond(w, http.StatusCreated, createSessionResponse{
-			Session: session, TurnID: receipt.TurnID, ClientID: receipt.ClientID,
+			Session: session, SendReceipt: receipt,
 		})
 	case request.Method == http.MethodGet && path == "/v1/models":
 		models, err := s.sessions.Models(request.Context())
@@ -602,6 +601,9 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 			}
 			return source.serveIndexed(output, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
 		}
+		if sourceProfiles[s.scoped.ID].artifacts == nativeAttachments {
+			return s.scoped.nativeAttachment(output, request.Context(), id, page.Messages[0], index, true)
+		}
 		// An external cache exception is never inherited by another source.
 		if sourceProfiles[s.scoped.ID].artifacts != workspaceAndVideoCache && page.Messages[0].Artifacts[*index].CacheVideo {
 			return unavailableImage()
@@ -617,7 +619,10 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 			return source.serveUserImage(w, request.Context(), native, requests[0], *index, s.scoped.check)
 		}
 	}
-	return ServeConversationImage(w, page.Messages[0], index)
+	if s.scoped != nil && sourceProfiles[s.scoped.ID].artifacts == nativeAttachments {
+		return s.scoped.nativeAttachment(w, request.Context(), id, page.Messages[0], index, false)
+	}
+	return serveScopedImage(w, s.scoped, page.Messages[0], index)
 }
 
 // inlineImageIndex reads the optional inline selector from the first request

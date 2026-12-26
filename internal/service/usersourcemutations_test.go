@@ -441,9 +441,9 @@ func TestUserSourceMutationsRejectUnconfirmedReceiptsWithoutRetry(t *testing.T) 
 		{"model", "model", map[string]any{"model": "fixture-model"}, map[string]any{"updated": false}},
 		{"rename", "rename", map[string]any{"name": "fixture renamed"}, protocol.Session{ID: "different-session"}},
 		{"archive", "archive", map[string]any{}, map[string]any{"archived": true, "cwd": nil}},
-		{"create-session", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: ".."}, TurnID: "turn", ClientID: payloadSession}},
-		{"create-client", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: payloadSession}, TurnID: "turn", ClientID: "other-client"}},
-		{"create-turn", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: payloadSession}, ClientID: payloadSession}},
+		{"create-session", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: ".."}, SendReceipt: protocol.SendReceipt{TurnID: "turn", ClientID: payloadSession}}},
+		{"create-client", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: payloadSession}, SendReceipt: protocol.SendReceipt{TurnID: "turn", ClientID: "other-client"}}},
+		{"create-turn", "", map[string]any{"text": "first input", "clientId": payloadSession}, createSessionResponse{Session: protocol.Session{ID: payloadSession}, SendReceipt: protocol.SendReceipt{ClientID: payloadSession}}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

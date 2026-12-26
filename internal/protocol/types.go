@@ -76,6 +76,7 @@ type Activity struct {
 }
 
 type Artifact struct {
+	Reference  string `json:"reference,omitempty"`
 	CacheVideo bool   `json:"-"`
 	InlineLink string `json:"inlineLink,omitempty"`
 	Name       string `json:"name"`
