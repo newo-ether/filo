@@ -15,6 +15,7 @@ func liveHarnessCapabilities() protocol.AdapterCapabilities {
 }
 func harnessCapabilities() protocol.AdapterCapabilities {
 	c := snapshotCapabilities()
+	c.Uploads = true
 	c.IdleSend, c.Stop, c.Create, c.Models, c.Rename = true, true, true, true, true
 	c.ActiveSend = "native-steer"
 	c.Settings = []string{"model", "effort"}

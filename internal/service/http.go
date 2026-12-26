@@ -369,7 +369,11 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		}
 		return s.respond(w, http.StatusOK, value)
 	case request.Method == http.MethodGet && path == "/v1/info":
-		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2")
+		var only string
+		if s.layer == "worker" {
+			only = query.Get("source")
+		}
+		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2", only)
 	case request.Method == http.MethodPost && path == "/v1/shutdown" && s.onShutdown != nil && s.local(request):
 		return s.shutdownRequest(w, request)
 	case request.Method == http.MethodGet && path == "/v1/sessions/status":
@@ -421,46 +425,6 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		return s.respond(w, http.StatusNotFound, errorResponse{Error: "Not found"})
 	}
 	return s.session(w, request, id, action, cursor, excludedTurns)
-}
-
-func (s *Server) info(w *tracking, ctx context.Context, splitClients bool) error {
-	ctx = withSourceInfoSnapshot(ctx)
-	info := infoResponse{
-		SupportsRawUploads:   s.uploads != nil,
-		ServiceInfo:          protocol.CodexServiceInfo,
-		Device:               s.hostname,
-		SupportsSafeShutdown: s.shutdown != nil,
-		Build:                currentBuildInfo("gateway"),
-	}
-	if s.identity != nil {
-		info.SessionMode = s.identity.SessionMode
-		info.Device = s.identity.Device
-		if s.identity.SessionMode == "standalone" {
-			info.Build.Component = "helper"
-		}
-	}
-	if s.desktopStatus != nil {
-		value := s.desktopStatus()
-		info.Desktop = &value
-	}
-	if s.adapters != nil {
-		var descriptors []protocol.AdapterDescriptor
-		for _, id := range s.adapterOrder {
-			// Older clients reject the entire host if even one source
-			// falls outside their catalog. Keep their original projection.
-			if !splitClients && sourceProfiles[id].splitClient {
-				continue
-			}
-			descriptors = append(descriptors, s.adapters[id].descriptor(ctx))
-		}
-		info.addSources(descriptors)
-		if s.sessions == nil {
-			info.ServiceInfo = protocol.ServiceInfo{ProtocolVersion: 2, SessionMode: "multi-source"}
-			info.SupportsRawUploads = false
-			info.Desktop = nil
-		}
-	}
-	return s.respond(w, http.StatusOK, info)
 }
 
 func (s *Server) shutdownRequest(w *tracking, request *http.Request) error {
@@ -622,7 +586,7 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 		return err
 	}
 	if request.URL.Query().Get("artifact") == "true" {
-		if index == nil || s.scoped == nil || (s.scoped.ID != codexDesktopSource && s.scoped.ID != codexCLISource) || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
+		if index == nil || s.scoped == nil || sourceProfiles[s.scoped.ID].artifacts == noArtifacts || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
 			return unavailableImage()
 		}
 		var output http.ResponseWriter = w
@@ -638,8 +602,8 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 			}
 			return source.serveIndexed(output, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
 		}
-		// The Desktop-only external cache exception must not follow a CLI link.
-		if s.scoped.ID == codexCLISource && page.Messages[0].Artifacts[*index].CacheVideo {
+		// An external cache exception is never inherited by another source.
+		if sourceProfiles[s.scoped.ID].artifacts != workspaceAndVideoCache && page.Messages[0].Artifacts[*index].CacheVideo {
 			return unavailableImage()
 		}
 		return serveArtifact(output, page.Messages[0], *index)

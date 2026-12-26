@@ -42,6 +42,7 @@ func gravity(profile, kind, image string) *gravityProvider {
 }
 func gravityCLICapabilities() protocol.AdapterCapabilities {
 	c := snapshotCapabilities()
+	c.Uploads = true
 	c.IdleSend, c.Stop, c.Models = true, true, true
 	c.Settings = []string{"model"}
 	c.Controls.Answer = true

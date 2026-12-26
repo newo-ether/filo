@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
+	"github.com/newo-ether/filo/internal/uploads"
 )
 
 // Opt-in: use a disposable native profile whose app was launched normally.
@@ -46,7 +47,15 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 	if err != nil || scope == "" {
 		t.Fatalf("native scope unavailable: %v", err)
 	}
-	_, base, client := extendedServer(t, []string{source}, []Adapter{a})
+	var store *uploads.Store
+	if os.Getenv("FILO_TEST_NATIVE_UPLOAD") == "1" && os.Getenv("FILO_TEST_NATIVE_DISPOSABLE") == "1" {
+		store, err = uploads.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+	}
+	_, base, client := extendedServerWithStore(t, []string{source}, []Adapter{a}, store)
 	path := base + "/v1/adapters/" + source + "/sessions"
 	code, raw := adapterRequest(t, client, "GET", path, nil, nil)
 	var list protocol.SessionPage
@@ -156,7 +165,11 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 	}
 	if prompt := os.Getenv("FILO_TEST_NATIVE_PROMPT"); prompt != "" {
 		var receipt protocol.SendReceipt
-		b := post("messages", map[string]any{"text": prompt, "clientId": clientID})
+		input := map[string]any{"text": prompt, "clientId": clientID}
+		if store != nil {
+			input["attachments"] = []string{sendUpload(t, client, base+"/v1/adapters/"+source, page.Access.NativeScopeID)}
+		}
+		b := post("messages", input)
 		if json.Unmarshal(b, &receipt) != nil || receipt.ClientID != clientID || receipt.TurnID == "" {
 			t.Fatal("missing native input receipt")
 		}
@@ -215,6 +228,9 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 			post("answer", map[string]any{"turnId": q.TurnID, "requestId": q.ID, "answers": map[string][]string{q.Questions[0].ID: {answer}}})
 			answer = ""
 		} else if !active && matched && !stop && decision == "" && answer == "" {
+			if os.Getenv("FILO_TEST_NATIVE_DOWNLOAD") == "1" {
+				verifyFixtureArtifact(t, client, path)
+			}
 			t.Logf("settled active=%t, tool=%t, input=%t", sawActive, sawTool, sawInput)
 			return
 		}

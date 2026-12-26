@@ -5,6 +5,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -59,9 +60,16 @@ func ownedProcess(pid uint32, executables ...string) bool {
 	return true
 }
 
+// A hint avoids repeated full process snapshots during one request. Always
+// reopen and check the process and its user before accepting it.
+var desktopProcessHint atomic.Uint32
+
 // Service records survive the GUI. Only the selected user's open Desktop
 // may expose the Desktop scope, even when a TUI uses the same service.
 func nativeAppRunning(name string) bool {
+	if pid := desktopProcessHint.Load(); pid != 0 && ownedProcess(pid, name) {
+		return true
+	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false
@@ -70,6 +78,7 @@ func nativeAppRunning(name string) bool {
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) && ownedProcess(entry.ProcessID, name) {
+			desktopProcessHint.Store(entry.ProcessID)
 			return true
 		}
 	}

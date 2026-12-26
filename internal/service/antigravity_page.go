@@ -244,6 +244,10 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 		page.NextCursor = &v
 	}
 	projectGravity(&page, row, start, steps)
+	// With multiple roots, relative links are ambiguous.
+	if len(row.Workspaces) == 1 {
+		page.ImageRoot = row.session().Cwd
+	}
 	if cursor == "" {
 		page.Runtime = p.runtime(ctx, row, steps)
 	}

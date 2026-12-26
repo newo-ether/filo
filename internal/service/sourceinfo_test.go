@@ -91,3 +91,29 @@ func TestGatewayInfoReadsOneFreshWorkerSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestIndividualSourceReadIsolatesOwnerChecks(t *testing.T) {
+	f := &actionFixture{}
+	a := providerAdapter("agora-desktop", "", nil)
+	a.Scope = f.Scope
+	a.Sessions.(*providerSurface).snapshotProvider = f
+	var reads atomic.Int32
+	other := providerAdapter("deepseek-harness", "", nil)
+	other.Scope = func(context.Context) (string, error) {
+		reads.Add(1)
+		return "other", nil
+	}
+	_, base, c := extendedServer(t, []string{a.ID, other.ID}, []Adapter{a, other})
+	if code, body := adapterRequest(t, c, "GET", base+"/v1/adapters/agora-desktop/sessions/chat/topology", nil, nil); code != 200 || reads.Load() != 0 {
+		t.Fatalf("individual read %d checked another source %d times: %s", code, reads.Load(), body)
+	}
+	// Private filters cannot change public discovery. Both gateway adapters
+	// should share one worker call per discovery, never across calls.
+	for i := int32(1); i <= 2; i++ {
+		code, body := adapterRequest(t, c, "GET", base+"/v1/info?source=agora-desktop&sourceCatalog=2", nil, nil)
+		var info infoResponse
+		if code != 200 || json.Unmarshal(body, &info) != nil || len(info.Sources) != 2 || reads.Load() != i {
+			t.Fatalf("discovery %d read %d times: %s", code, reads.Load(), body)
+		}
+	}
+}

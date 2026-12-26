@@ -68,6 +68,7 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
+	page.ImageRoot = row.Cwd
 	if cursor == "" && p.pool != nil {
 		row.runtime(&page, turn)
 	}

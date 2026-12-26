@@ -5,9 +5,19 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
+type artifactAccess byte
+
+const (
+	noArtifacts artifactAccess = iota
+	workspaceOnly
+	workspaceAndVideoCache
+	nativeAttachments
+)
+
 // A profile is a static ceiling, never evidence that a specific owner is live.
 // A new provider supplies its own ceiling and a private session implementation.
 type sourceProfile struct {
+	artifacts      artifactAccess
 	family, origin string
 	legacy         bool
 	splitClient    bool
@@ -17,15 +27,15 @@ type sourceProfile struct {
 }
 
 var sourceProfiles = map[string]sourceProfile{
-	"antigravity-cli":     {splitClient: true, family: "antigravity", origin: "cli", ceiling: gravityCLICapabilities, open: openGravityCLI},
-	"antigravity-desktop": {splitClient: true, family: "antigravity", origin: "desktop", ceiling: gravityDesktopCapabilities, open: openGravityDesktop},
-	"deepseek-harness":    {family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
-	"deepseek-desktop":    {splitClient: true, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
-	"opencode":            {family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
-	"opencode-desktop":    {splitClient: true, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
+	"antigravity-cli":     {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "cli", ceiling: gravityCLICapabilities, open: openGravityCLI},
+	"antigravity-desktop": {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "desktop", ceiling: gravityDesktopCapabilities, open: openGravityDesktop},
+	"deepseek-harness":    {artifacts: workspaceOnly, family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
+	"deepseek-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
+	"opencode":            {artifacts: workspaceOnly, family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
+	"opencode-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
 	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora},
-	codexDesktopSource:    {family: "codex", origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
-	codexCLISource: {family: "codex", origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
+	codexDesktopSource:    {family: "codex", artifacts: workspaceAndVideoCache, origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
+	codexCLISource: {family: "codex", artifacts: workspaceOnly, origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
 		c := desktopSourceCapabilities(true)
 		c.Create = false
 		c.CodexControls = true
@@ -38,6 +48,15 @@ var sourceProfiles = map[string]sourceProfile{
 		return c
 	}},
 	claudeDesktopSource: {family: "claude", origin: "desktop", legacy: true, ceiling: claude.DesktopCapabilities},
+}
+
+func usesUploadStore(ids []string) bool {
+	for _, id := range ids {
+		if profile, known := sourceProfiles[id]; known && profile.ceiling().Uploads {
+			return true
+		}
+	}
+	return false
 }
 
 // Translate older native implementations once, at admission. New sources

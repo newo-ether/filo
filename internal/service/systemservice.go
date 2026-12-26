@@ -133,7 +133,7 @@ func serveSystemService(options systemServiceOptions) error {
 		return err
 	}
 	var attachments *uploads.Store
-	if desktopEnabled || hasConfiguredSource(ids, codexCLISource) || hasConfiguredSource(ids, claudeCodeSource) {
+	if usesUploadStore(ids) {
 		attachments, err = uploads.New(filepath.Join(filepath.Dir(workerTokenPath), "uploads"))
 		if err != nil {
 			worker.Close()

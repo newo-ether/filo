@@ -14,6 +14,7 @@ import (
 
 func openCodeCapabilities() protocol.AdapterCapabilities {
 	c := snapshotCapabilities()
+	c.Uploads = true
 	c.IdleSend, c.Create, c.Stop, c.Rename, c.Models, c.Archive = true, true, true, true, true, true
 	c.ActiveSend = "native-steer"
 	c.Settings = []string{"model", "effort"}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/newo-ether/filo/internal/protocol"
+	"github.com/newo-ether/filo/internal/uploads"
 )
 
 func TestExtendedProvidersThroughWorkerAndGateway(t *testing.T) {
@@ -131,13 +132,18 @@ func TestLocalReaderRejectsUnsafeProfiles(t *testing.T) {
 
 func extendedServer(t *testing.T, ids []string, private []Adapter) (*Server, string, *http.Client) {
 	t.Helper()
+	return extendedServerWithStore(t, ids, private, nil)
+}
+
+func extendedServerWithStore(t *testing.T, ids []string, private []Adapter, store *uploads.Store) (*Server, string, *http.Client) {
+	t.Helper()
 	endpoint := newTestServer(t, ServerOptions{Identity: &ServiceIdentity{SessionMode: "standalone"}, Adapters: private})
 	worker, err := NewUserWorker(endpoint.URL, StaticUserWorkerToken(testToken), nil, "", DefaultUserWorkerTimeouts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(worker.Close)
-	return encryptedAdapterServer(t, gatewaySourceAdapters(ids, worker, func(string, string) {}, Adapter{}, nil), nil)
+	return encryptedAdapterServer(t, gatewaySourceAdapters(ids, worker, func(string, string) {}, Adapter{}, store), nil)
 }
 
 func TestAbsentProvidersHaveNoGrants(t *testing.T) {

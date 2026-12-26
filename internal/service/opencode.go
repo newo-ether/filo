@@ -102,10 +102,14 @@ func (p *openCodeProvider) Page(ctx context.Context, id, cursor string) (protoco
 	if err := projectOpenCode(&page, raw.Data); err != nil {
 		return protocol.ConversationPage{}, err
 	}
-	if cursor == "" && p.native() {
+	if p.native() {
 		s, err := p.session(ctx, id)
 		if err != nil {
 			return protocol.ConversationPage{}, err
+		}
+		page.ImageRoot = s.Location.Directory
+		if cursor != "" {
+			return page, nil
 		}
 		if err := p.live(ctx, &page, s); err != nil {
 			return protocol.ConversationPage{}, err

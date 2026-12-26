@@ -35,7 +35,7 @@ func newUserSource(worker *UserWorker, id string, changed func(string)) *userSou
 }
 
 func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescriptor, error) {
-	body, err := sourceInfoBody(ctx, source.worker)
+	body, err := sourceInfoBody(ctx, source.worker, source.id)
 	if err != nil {
 		return protocol.AdapterDescriptor{}, err
 	}

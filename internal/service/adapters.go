@@ -380,7 +380,7 @@ func (s *Server) routeAdapter(w *tracking, r *http.Request) error {
 	// /v1/info round trip instead of paying for it twice. The snapshot dies
 	// with this call; the scope fences inside route() still read fresh
 	// authority from the request context, never from this capture.
-	v, err := a.view(withSourceInfoSnapshot(r.Context()))
+	v, err := a.view(withSourceInfoSnapshot(r.Context(), false))
 	if err != nil {
 		return s.respond(w, http.StatusServiceUnavailable, errorResponse{Error: "Native source identity is unavailable"})
 	}

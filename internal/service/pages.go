@@ -169,8 +169,8 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 			sourceMessage.ImageRoot = workspaceRoot(page.ImageRoot)
 		}
 		message := presentationMessage(sourceMessage)
-		// Do not advertise the Desktop-only external video cache on a CLI row.
-		if scoped, ok := source.(*scopedSessions); ok && scoped.view.ID == codexCLISource && len(message.Artifacts) > 0 && sourceMessage.ImageRoot != "" {
+		// Only the original Desktop owner can prove the extra cache link.
+		if scoped, ok := source.(*scopedSessions); ok && sourceProfiles[scoped.view.ID].artifacts != workspaceAndVideoCache && len(message.Artifacts) > 0 && sourceMessage.ImageRoot != "" {
 			message.Artifacts = slices.DeleteFunc(message.Artifacts, func(a protocol.Artifact) bool { return a.CacheVideo })
 		}
 		messageBytes := Size(message) + 1
