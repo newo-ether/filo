@@ -61,6 +61,7 @@ type Activity struct {
 }
 
 type Artifact struct {
+	CacheVideo bool   `json:"-"`
 	InlineLink string `json:"inlineLink,omitempty"`
 	Name       string `json:"name"`
 	MIME       string `json:"mime"`

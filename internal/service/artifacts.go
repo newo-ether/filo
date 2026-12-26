@@ -51,12 +51,18 @@ func workspaceArtifacts(markdown, root string) []protocol.Artifact {
 			return ast.WalkContinue, nil
 		}
 		var path string
+		cacheVideo := false
 		if abs, ok := LocalImagePath(dest); ok {
-			rel, err := filepath.Rel(root, abs)
-			if err != nil {
-				return ast.WalkContinue, nil
+			if cachedVideoPath(abs) {
+				path = filepath.Base(abs)
+				cacheVideo = true
+			} else {
+				rel, err := filepath.Rel(root, abs)
+				if err != nil {
+					return ast.WalkContinue, nil
+				}
+				path = filepath.ToSlash(rel)
 			}
-			path = filepath.ToSlash(rel)
 		} else {
 			uri, err := url.Parse(dest)
 			if err != nil || uri.Scheme != "" || uri.Host != "" || uri.Fragment != "" || uri.RawQuery != "" {
@@ -78,17 +84,23 @@ func workspaceArtifacts(markdown, root string) []protocol.Artifact {
 		if mime == "" || len(name) > 240 {
 			return ast.WalkContinue, nil
 		}
-		index, found := seen[rel]
+		key := rel
+		if cacheVideo {
+			key = "cache:" + rel
+		}
+		index, found := seen[key]
 		if !found {
 			if len(out) >= 16 {
 				return ast.WalkContinue, nil
 			}
 			index = len(out)
-			seen[rel] = index
-			out = append(out, protocol.Artifact{Name: name, MIME: mime, Relative: rel})
+			seen[key] = index
+			out = append(out, protocol.Artifact{Name: name, MIME: mime, Relative: rel, CacheVideo: cacheVideo})
 		}
 		// Match the destination already in the answer, never the resolved disk path.
-		if _, image := n.(*ast.Image); image && isMediaArtifact(mime) {
+		_, image := n.(*ast.Image)
+		_, paragraph := n.Parent().(*ast.Paragraph)
+		if isMediaArtifact(mime) && (image || (paragraph && n.Parent().ChildCount() == 1 && out[index].InlineLink == "")) {
 			out[index].InlineLink = dest
 		}
 		return ast.WalkContinue, nil
@@ -108,6 +120,14 @@ func serveArtifact(w http.ResponseWriter, m protocol.Message, index int) error {
 	if item.Relative == "" || artifactTypes[strings.ToLower(filepath.Ext(item.Relative))] != item.MIME {
 		return unavailableImage()
 	}
+	if item.CacheVideo {
+		// Re-bind this exact slot to the native answer, never to a caller-supplied path.
+		items := workspaceArtifacts(string(m.Text), m.ImageRoot)
+		if index >= len(items) || items[index] != item {
+			return unavailableImage()
+		}
+		return serveCacheVideo(w, item.Relative)
+	}
 	file, err := os.OpenInRoot(m.ImageRoot, item.Relative)
 	if err != nil {
 		return unavailableImage()
@@ -122,7 +142,14 @@ func serveArtifact(w http.ResponseWriter, m protocol.Message, index int) error {
 	}
 	return writeArtifact(w, file, info.Size(), item.MIME)
 }
+
+type sizedArtifactWriter struct{ http.ResponseWriter }
+
 func writeArtifact(w http.ResponseWriter, r io.Reader, size int64, mime string) error {
+	// The encrypted channel forwards the media type but strips Content-Length.
+	if _, ok := w.(sizedArtifactWriter); ok {
+		mime += "; size=" + strconv.FormatInt(size, 10)
+	}
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Cache-Control", "no-store")

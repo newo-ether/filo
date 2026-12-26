@@ -364,6 +364,12 @@ An audio or video embed can also carry its existing Markdown destination as
 `inlineLink` for placement. It occupies no image slot. A browser completion
 directive supplies a display title only and cannot authorize file access.
 Use the same authenticated image selector and `artifact=true` for a document,
-video, audio or HTML preview. Only native Markdown destinations inside the
-session workspace can qualify. The user worker enforces containment at open,
+video, audio or HTML preview. Standalone media links also carry `inlineLink`.
+Opting into `artifactSize=true` adds the plaintext byte count as a `size` media-type
+parameter inside the encrypted response. Readers still verify the terminal frame.
+Only native Markdown destinations inside the session workspace qualify, with one
+Windows exception for a directly referenced file in the user worker's
+`%LOCALAPPDATA%/AgoraDesktop/markdown-media/received-<sha256>.mp4`. Recheck the
+message slot, opened path, regular single-link file and SHA-256 before serving
+from the same write-locked handle. The user worker enforces containment at open,
 a fixed extension list, a 128 MiB file limit and a 2 MiB HTML limit.

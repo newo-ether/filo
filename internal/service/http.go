@@ -618,14 +618,18 @@ func (s *Server) image(w *tracking, request *http.Request, id string) error {
 		if index == nil || s.scoped == nil || s.scoped.ID != codexDesktopSource || *index < 0 || *index >= len(page.Messages[0].Artifacts) {
 			return unavailableImage()
 		}
+		var output http.ResponseWriter = w
+		if request.URL.Query().Get("artifactSize") == "true" {
+			output = sizedArtifactWriter{w}
+		}
 		if source, ok := s.scoped.Sessions.(*desktopUserSource); ok {
 			native, err := s.scoped.nativeID(id)
 			if err != nil {
 				return err
 			}
-			return source.serveIndexed(w, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
+			return source.serveIndexed(output, request.Context(), native, requests[0], *index, s.scoped.check, page.Messages[0].Artifacts[*index].MIME)
 		}
-		return serveArtifact(w, page.Messages[0], *index)
+		return serveArtifact(output, page.Messages[0], *index)
 	}
 	if index != nil && s.scoped != nil {
 		if source, ok := s.scoped.Sessions.(userImageSource); ok {
