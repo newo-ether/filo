@@ -156,6 +156,7 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 		return result, sourceUnsupported()
 	}
 	parts := []string{p.kind}
+	failed := false
 	seen := map[string]bool{}
 	result.rows = make(map[string]gravityRow)
 	for _, f := range files {
@@ -174,6 +175,7 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 			if ctx.Err() != nil {
 				return gravityDirectory{}, ctx.Err()
 			}
+			failed = true
 			continue
 		}
 		parts = append(parts, h.identity)
@@ -189,6 +191,9 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 			seen[id] = true
 			result.rows[id] = gravityRow{s, h, id}
 		}
+	}
+	if p.kind == "cli" && len(seen) == 0 && !failed {
+		return gravityDirectory{}, protocol.ErrSessionGone
 	}
 	if len(result.hosts) == 0 || (p.kind == "cli" && len(result.rows) == 0) {
 		return gravityDirectory{}, sourceUnsupported()

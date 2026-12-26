@@ -21,7 +21,12 @@ func (p *terminalService) discover(ctx context.Context, _ func(context.Context) 
 		return "", err
 	}
 	if len(terminalOwners(hosts)) == 0 {
-		return "", sourceUnsupported()
+		for _, h := range hosts {
+			if validSessionRef(h.sessionID) { // Conflicting claims are not an idle terminal.
+				return "", sourceUnsupported()
+			}
+		}
+		return "", protocol.ErrSessionGone
 	}
 	return scope, nil
 }

@@ -32,6 +32,12 @@ catalog to find a current session. This applies to terminal switches and
 expired Mod registrations as well as removed entries. A missing helper endpoint
 or an unavailable account store still reports an upstream error.
 
+When the last live owner exits, a configured terminal provider can report
+`disconnected` with `no_live_sessions`. The first catalog page is empty.
+Requests for a departed session still return `404 not_found`, including
+attempts to resume its event stream. This state grants no access to persisted
+history. A failed probe of an active owner does not establish that it exited.
+
 Transport authentication failures remain authentication failures. A provider's
 own unauthorized response is a native error, not proof of an invalid Filo token.
 Attachment and image errors use the same presentation contract. Shared Conch

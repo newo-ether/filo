@@ -159,6 +159,8 @@ func (a *adapterSurface) currentScope(ctx context.Context) (string, error) {
 	return scope, nil
 }
 
+const noLiveSessions = "no_live_sessions"
+
 func (a *adapterSurface) descriptor(ctx context.Context) protocol.AdapterDescriptor {
 	status := AdapterStatus{State: "unavailable"}
 	if a.StatusSource != nil {
@@ -178,6 +180,9 @@ func (a *adapterSurface) descriptor(ctx context.Context) protocol.AdapterDescrip
 	if err != nil {
 		status.State = "unavailable"
 		code := "native_scope_unavailable"
+		if a.Origin == "cli" && errors.Is(err, protocol.ErrSessionGone) {
+			status.State, code = "disconnected", noLiveSessions
+		}
 		status.Error = &code
 		// Discovery keeps a configured unavailable chip without retaining old authority.
 		digest := hmac.New(sha256.New, []byte(a.root.expected))
@@ -382,6 +387,9 @@ func (s *Server) routeAdapter(w *tracking, r *http.Request) error {
 	// authority from the request context, never from this capture.
 	v, err := a.view(withSourceInfoSnapshot(r.Context(), false))
 	if err != nil {
+		if a.Origin == "cli" && errors.Is(err, protocol.ErrSessionGone) {
+			return s.routeIdleTerminal(w, r, tail)
+		}
 		return s.respond(w, http.StatusServiceUnavailable, errorResponse{Error: "Native source identity is unavailable"})
 	}
 	return v.route(w, r, "/v1/"+tail)

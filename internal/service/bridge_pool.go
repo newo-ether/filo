@@ -110,6 +110,11 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 			return nil, "", ctx.Err()
 		}
 	}
+	// A configured live-only source can legitimately have no owner.
+	// Failed calls to registered processes must still surface as failures.
+	if count == 0 && sourceProfiles[p.source].origin == "cli" {
+		return nil, "", protocol.ErrSessionGone
+	}
 	if len(hosts) == 0 {
 		return nil, "", sourceUnsupported()
 	}

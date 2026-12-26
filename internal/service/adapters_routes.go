@@ -11,8 +11,23 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
+// No scope can be minted after the last terminal exits. Only the first
+// catalog page remains meaningful, and no command can reach a native owner.
+func (s *Server) routeIdleTerminal(w *tracking, r *http.Request, tail string) error {
+	if tail == "sessions" && r.Method == http.MethodGet {
+		if r.URL.Query().Get("cursor") != "" {
+			return sourceAccessChanged()
+		}
+		return s.respond(w, http.StatusOK, protocol.SessionPage{Sessions: []protocol.Session{}})
+	}
+	if id, _, ok := sessionRoute("/v1/" + tail); ok && validSessionRef(id) {
+		return protocol.ErrSessionGone
+	}
+	return s.respond(w, http.StatusNotImplemented, errorResponse{Error: sourceUnsupported().Error()})
+}
+
 func (v *adapterView) unsupported(w *tracking) error {
-	return v.server.respond(w, http.StatusNotImplemented, errorResponse{Error: "Operation is unsupported by this source/session"})
+	return v.server.respond(w, http.StatusNotImplemented, errorResponse{Error: sourceUnsupported().Error()})
 }
 
 func (v *adapterView) route(w *tracking, r *http.Request, path string) error {

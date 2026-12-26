@@ -94,6 +94,9 @@ func (source *userSource) scope(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if descriptor.Origin == "cli" && descriptor.State == "disconnected" && descriptor.Error != nil && *descriptor.Error == noLiveSessions {
+		return "", protocol.ErrSessionGone
+	}
 	if descriptor.NativeScopeID == "" {
 		return "", errors.New("Private native scope is unavailable")
 	}
