@@ -4,10 +4,10 @@ function Get-FiloConfiguredSources {
     param($Config)
     if (-not $Config -or -not $Config.PSObject.Properties['sources']) { return @('codex-desktop') }
     $values = @($Config.sources)
-    if ($values.Count -lt 1 -or $values.Count -gt 7 -or $Config.sources -is [string]) { throw 'Expected one to seven installed Filo sources' }
+    if ($values.Count -lt 1 -or $values.Count -gt 11 -or $Config.sources -is [string]) { throw 'Expected one to eleven installed Filo sources' }
     $seen = @{}
     foreach ($value in $values) {
-        if ($value -isnot [string] -or $value -cnotin @('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','deepseek-harness') -or $seen.ContainsKey($value)) {
+        if ($value -isnot [string] -or $value -cnotin @('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','opencode-desktop','deepseek-harness','deepseek-desktop','antigravity-cli','antigravity-desktop') -or $seen.ContainsKey($value)) {
             throw 'Invalid or duplicate configured Filo source'
         }
         $seen[$value] = $true

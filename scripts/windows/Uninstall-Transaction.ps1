@@ -1,19 +1,27 @@
 . (Join-Path $PSScriptRoot 'Install-Layout.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Components.ps1')
+. (Join-Path $PSScriptRoot 'Provider-Components.ps1')
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
 function Invoke-FiloUninstall {
     param([string]$Bundle,[string]$Root,[string]$State,[string]$Worker,[string]$Sid)
     $program=Get-FiloProgramRoot
-    $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
+    $accounts=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath })
+    $profiles=@($accounts | ForEach-Object LocalPath)
+    $providers=@(foreach ($account in $accounts) {
+        if ($account.PSObject.Properties['SID'] -and $account.SID -match '^S-1-(5-21|12-1)-') {
+            New-FiloProviderPlan $Bundle $account.LocalPath $account.SID @()
+        }
+    })
     $componentPlan=$null
     if ($Worker -and (Test-Path -LiteralPath (Join-Path $Worker 'claude-components.json'))) {
-        $receipt=Read-FiloClaudeComponentBytes (Join-Path $Worker 'claude-components.json') 8192
+        $receipt=Read-FiloComponentBytes (Join-Path $Worker 'claude-components.json') 8192
         $record=[Text.Encoding]::UTF8.GetString($receipt) | ConvertFrom-Json
         $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker ([string]$record.profile) $Sid @()
     }
     Write-FiloUiStep 1 2 'Stopping Filo services, tasks and removing integrations'
     Stop-FiloInstalledResources $Root $program $profiles
+    foreach ($provider in $providers) { Install-FiloProviderComponents $provider }
     if ($componentPlan) { Install-FiloClaudeComponents $componentPlan }
     foreach ($profile in $profiles) {
         $marker=Join-Path $profile '.claude\skills\filo-observer\.filo-owner.json'

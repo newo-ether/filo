@@ -39,6 +39,11 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
 function Get-FiloInstallBind { param($Requested,$Existing) if($Requested){$Requested}else{$Existing} }
 '@)
     [IO.File]::WriteAllText((Join-Path $modules 'Install-Transaction.ps1'),@'
+function New-FiloProviderPlan {
+    param($Bundle,$Profile,$Sid,$Sources)
+    $global:FiloLockPlans++
+    if(-not $global:FiloLockAdmin -or $Sid -ne $global:FiloLockSid -or $Profile -ne $global:FiloLockRoot){throw 'Provider plan must use the protected installation identity'}
+}
 function Invoke-FiloInstall {
     param($Bundle,$Manifest,$Root,$State,$Worker,$Client,$Bind,$Port)
     $global:FiloLockInstalls++
@@ -51,7 +56,7 @@ function Invoke-FiloInstall {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\windows\Install-UI.ps1') -Destination $modules
     $env:ProgramData=$fixture
     $global:FiloLockRoot=$fixture; $global:FiloLockSid='S-1-5-21-1-2-3-1001'
-    $global:FiloLockAdmin=$true; $global:FiloLockReads=0; $global:FiloLockInstalls=0; $global:FiloLockTokenPath=''
+    $global:FiloLockAdmin=$true; $global:FiloLockReads=0; $global:FiloLockPlans=0; $global:FiloLockInstalls=0; $global:FiloLockTokenPath=''
     $holder=[PowerShell]::Create()
     [void]$holder.AddScript(@'
 param($Ready,$Release)
@@ -71,11 +76,11 @@ try {
         try { & $entry -BundleDirectory $fixture -Clients codex @arguments | Out-Null }
         catch { $blocked=$_.Exception.Message -match 'Another Filo installation' }
         Assert $blocked 'Concurrent install, privileged validation and uninstall must reject before state reads'
-        Assert ($global:FiloLockReads -eq 0 -and $global:FiloLockInstalls -eq 0) 'Contending entrypoint never opens private state or mutates resources'
+        Assert ($global:FiloLockReads -eq 0 -and $global:FiloLockInstalls -eq 0 -and $global:FiloLockPlans -eq 0) 'Contending entrypoint never opens private state or mutates resources'
     }
     $global:FiloLockAdmin=$false
     $validation=& $entry -BundleDirectory $fixture -Clients codex -ValidateOnly
-    Assert (-not $validation.InstalledStateChecked -and $global:FiloLockReads -eq 0) 'Unprivileged validation remains independent of protected installation state'
+    Assert (-not $validation.InstalledStateChecked -and $global:FiloLockReads -eq 0 -and $global:FiloLockPlans -eq 0) 'Unprivileged validation remains independent of protected installation state'
     $global:FiloLockAdmin=$true
     # Model the winning installer writing fresh identity/endpoints before releasing its lock.
     $configPath=Join-Path $fixture 'state\config.json'
@@ -87,7 +92,7 @@ try {
     Assert ($installed.Bind -eq $latest.bind -and $installed.Port -eq $latest.port) 'Retry reads the latest installed endpoint after acquiring the mutex'
     Assert ($installed.Sid -eq $latest.desktopSid -and $global:FiloLockTokenPath -eq $latest.workerTokenPath) 'Retry preserves the latest selected account and worker credential location'
     $validated=& $entry -BundleDirectory $fixture -Clients codex -ValidateOnly
-    Assert ($validated.Bind -eq $latest.bind -and $validated.Port -eq $latest.port -and $validated.InstalledStateChecked) 'Privileged validation releases its mutex and reads the same current state'
+    Assert ($validated.Bind -eq $latest.bind -and $validated.Port -eq $latest.port -and $validated.InstalledStateChecked -and $global:FiloLockPlans -eq 1) 'Privileged validation releases its mutex and reads the same current state'
     $global:FiloLockSid='S-1-5-21-1-2-3-1002'
     $blocked=$false
     try { & $entry -BundleDirectory $fixture -Clients codex | Out-Null }
@@ -106,5 +111,5 @@ try {
     $ready.Dispose(); $release.Dispose()
     $env:ProgramData=$priorProgramData
     if(Test-Path -LiteralPath $fixture){Remove-Item -LiteralPath $fixture -Recurse -Force}
-    Remove-Variable FiloLockRoot,FiloLockSid,FiloLockAdmin,FiloLockReads,FiloLockInstalls,FiloLockTokenPath -Scope Global -ErrorAction SilentlyContinue
+    Remove-Variable FiloLockRoot,FiloLockSid,FiloLockAdmin,FiloLockReads,FiloLockInstalls,FiloLockPlans,FiloLockTokenPath -Scope Global -ErrorAction SilentlyContinue
 }

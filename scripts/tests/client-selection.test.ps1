@@ -58,13 +58,23 @@ try {
     foreach ($marker in $markers) { Remove-Item -LiteralPath $marker }
     Assert ($found.Count -eq 4) 'One source per installed native kind and account, not per process'
     Assert (@($found | Where-Object Source -eq 'codex-desktop').Count -eq 1) 'Future Codex versions are selectable'
-    Assert (@($found | Where-Object Source -eq 'codex-cli').Count -eq 1) 'CLI history source is selectable without claiming Desktop'
-    Assert (@($found | Where-Object Source -eq 'claude-code')[0].Detail -match 'Read-only') 'Claude discovery discloses observation-only capability'
+    Assert (@($found | Where-Object Source -eq 'codex-cli').Count -eq 1) 'CLI live source is selectable without claiming Desktop'
+    Assert (@($found | Where-Object Source -eq 'claude-code')[0].Detail -match 'Live native') 'Claude discovery discloses the live observer'
     $all=@(Resolve-FiloSelection $found @('codex-desktop','codex-cli','claude-code','claude-desktop'))
     Assert ($all.Count -eq 4) 'All four native sources may share one account'
     Assert (@(Resolve-FiloSelection $found @('codex-cli, codex-desktop')).Count -eq 2) 'Comma list from powershell -File is split'
     Assert (@($found | Where-Object Source -eq 'claude-desktop').Count -eq 1) 'Claude Desktop is independently selectable'
     Assert (@(Resolve-FiloSelection $found @('codex:' + $fixtureSid))[0].Source -eq 'codex-desktop') 'Legacy Desktop SID alias remains valid'
+    # First launch has not created a data folder yet. Use the actual NSIS default path.
+    [IO.Directory]::Delete("$local\AgoraDesktop")
+    foreach ($app in @('Programs\Agora Desktop\AgoraDesktop.exe','Programs\antigravity\Antigravity.exe','agy\bin\agy.exe','Programs\ai.opencode.desktop\opencode-desktop.exe','Programs\DeepSeek Harness\DeepSeek Harness.exe','Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd','..\Roaming\npm\opencode.cmd')) {
+        $file=Join-Path $local $app
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))|Out-Null
+        [IO.File]::WriteAllText($file,'native stub')
+    }
+    $detected=@(Get-FiloClients)
+    Assert ($detected.Count -eq 11) 'Installed clients are selectable even before the first integration is configured'
+    Assert (@(Resolve-FiloSelection $detected @('antigravity-cli,antigravity-desktop,opencode,opencode-desktop,deepseek-harness,deepseek-desktop,agora-desktop')).Count -eq 7) 'Desktop and live CLI clients are independent'
     $fixtureVersion='1.0.0.0'
     Assert (@(Get-FiloClients)[0].Supported) 'Versions are not admission criteria'
     [IO.File]::WriteAllText("$fixture\app\resources\app.asar", 'updated application content')

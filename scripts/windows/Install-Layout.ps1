@@ -162,11 +162,23 @@ function Remove-FiloFirewallRules {
 }
 function Remove-FiloLegacyDirectories {
     param([string]$Root,[string[]]$Profiles)
+    $active=@($Profiles | ForEach-Object { Join-Path $_ 'AppData\Local\Filo' })
     foreach ($directory in @(Get-FiloLegacyDirectories $Root $Profiles)) {
         if (Test-Path -LiteralPath $directory) {
             $parent=Split-Path -Parent $directory
             $safe=Assert-FiloPrivatePath $directory $parent
-            Remove-Item -LiteralPath $safe -Recurse -Force
+            # This was once an install root. Today the live native owners also
+            # publish here. Losing their records on upgrade would orphan open sessions.
+            if ($safe -in $active) {
+                $keep=@('providers','codex-tui','codex-ws-pump.json','codex-desktop-shim.json',
+                    'codex-desktop-shim.json.publisher','codex-desktop-shim.token','codex-desktop-shim-diagnostic.log')
+                foreach ($entry in @(Get-ChildItem -LiteralPath $safe -Force)) {
+                    if ($entry.Name -in $keep) { continue }
+                    $obsolete=Assert-FiloPrivatePath $entry.FullName $safe
+                    Remove-Item -LiteralPath $obsolete -Recurse -Force
+                }
+                if (-not @(Get-ChildItem -LiteralPath $safe -Force).Count) { Remove-Item -LiteralPath $safe -Force }
+            } else { Remove-Item -LiteralPath $safe -Recurse -Force }
         }
     }
     foreach ($name in @('nssm.exe','service.json')) {

@@ -2,6 +2,7 @@
 Set-StrictMode -Version 2
 . (Join-Path $PSScriptRoot 'Desktop-Identity.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Identity.ps1')
+. (Join-Path $PSScriptRoot 'Provider-Identity.ps1')
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 function Get-FiloClaudeCodeVersion {
     # Read-only: never execute the native client to learn its version.
@@ -48,22 +49,7 @@ function Get-FiloClients {
                 (Join-Path $profile.LocalPath '.local\bin\codex.exe'),
                 (Join-Path $profile.LocalPath 'AppData\Roaming\npm\codex.cmd')) |
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
-        # Only an explicitly configured private endpoint makes these sources selectable.
-        # Discovery checks file presence and never copies keys into the system configuration.
-        foreach ($entry in @(
-            @{Id='agora-desktop'; Name='Agora Desktop'; File='AgoraDesktop\filo-remote.key'; Detail='Current desktop instance, chat and controls'}
-            @{Id='opencode'; Name='OpenCode'; File='Filo\providers\opencode.json'; Detail='Existing v2 server, read-only'}
-            @{Id='deepseek-harness'; Name='DeepSeek Harness'; File='Filo\providers\deepseek-harness.json'; Detail='Authorized local host, read-only'}
-        )) {
-            $marker = Join-Path $profile.LocalPath ('AppData\Local\' + $entry.File)
-            if (Test-Path -LiteralPath $marker -PathType Leaf) {
-                [pscustomobject]@{
-                    Id=($entry.Id + ':' + $profile.SID); Source=$entry.Id; Name=($entry.Name + " ($account)"); Supported=$true
-                    RuntimeState='configured'; Detail=$entry.Detail
-                    Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=@()
-                }
-            }
-        }
+        Get-FiloProviderClients $profile.LocalPath $profile.SID $account
         if ($applications.Count) {
             [pscustomobject]@{
                 Id='codex-desktop:' + $profile.SID; Source='codex-desktop'; Name="Codex Desktop ($account)"; Supported=$true
@@ -74,7 +60,7 @@ function Get-FiloClients {
         if ($cli.Count) {
             [pscustomobject]@{
                 Id='codex-cli:' + $profile.SID; Source='codex-cli'; Name="Codex CLI ($account)"; Supported=$true
-                RuntimeState='discovered'; Detail='Read-only native history; optional existing daemon metadata, no daemon startup'
+                RuntimeState='discovered'; Detail='Open native terminals only; no daemon startup'
                 Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=$cli
             }
         }
@@ -86,7 +72,7 @@ function Get-FiloClients {
             [pscustomobject]@{
                 Id='claude-code:' + $profile.SID; Source='claude-code'; Name="Claude Code ($account)$suffix"; Supported=$true
                 Version=$compatibility.Version; Compatibility=$compatibility.State
-                RuntimeState='discovered'; Detail="Automatic observer, read-only; $($compatibility.Label); Mods must be enabled"
+                RuntimeState='discovered'; Detail="Live native sessions via automatic observer; $($compatibility.Label); Mods must be enabled"
                 Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=@()
             }
         }

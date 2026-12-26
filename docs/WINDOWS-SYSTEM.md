@@ -29,8 +29,10 @@ Automation must redact the token before retaining installer output.
 ## Selected sources and identity
 
 Both service and private worker configuration use `sources`, an ordered array of
-one to seven unique IDs including `codex-desktop`, `codex-cli`, `claude-code`,
-`claude-desktop`, `agora-desktop`, `opencode` and `deepseek-harness`. An absent field preserves Desktop-only behavior. An explicit
+one to eleven unique IDs. The registered IDs are `codex-desktop`, `codex-cli`,
+`claude-code`, `claude-desktop`, `agora-desktop`, `opencode`, `opencode-desktop`,
+`deepseek-harness`, `deepseek-desktop`, `antigravity-cli` and `antigravity-desktop`.
+An absent field preserves Desktop-only behavior. An explicit
 empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;
 the existing key name is retained for compatibility. The private worker verifies

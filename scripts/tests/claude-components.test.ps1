@@ -65,26 +65,26 @@ try {
     Assert (-not (Test-Path -LiteralPath $root)) 'Clean deselection removes the empty plugin directory'
     Restore-FiloClaudeComponents $cleanRemoval
     foreach ($path in $before.Keys) {
-        Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Deselection rollback recreates exact managed payload'
+        Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Deselection rollback recreates exact managed payload'
     }
     [IO.File]::WriteAllText($unrelated, 'keep me')
     $repeat = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code', 'claude-desktop')
     Install-FiloClaudeComponents $repeat
     foreach ($path in $before.Keys) {
-        Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Repeated install is byte-idempotent'
+        Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Repeated install is byte-idempotent'
     }
     $upgrade = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
     Install-FiloClaudeComponents $upgrade
     Restore-FiloClaudeComponents $upgrade
     foreach ($path in $before.Keys) {
-        Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Upgrade rollback restores exact owned bytes'
+        Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Upgrade rollback restores exact owned bytes'
     }
     $module = Join-Path $root 'hooks\register.js'
     $legacy = [IO.File]::ReadAllText($plan.Receipt) | ConvertFrom-Json
     $legacy.files = @($legacy.files | Select-Object -First 6)
     $legacy.files[2].sha256 = '0' * 64
     foreach ($path in @($plan.Receipt, $plan.Marker)) {
-        [IO.File]::WriteAllBytes($path, (ConvertTo-FiloClaudeComponentBytes $legacy))
+        [IO.File]::WriteAllBytes($path, (ConvertTo-FiloComponentBytes $legacy))
     }
     $migration = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code')
     Install-FiloClaudeComponents $migration
@@ -105,17 +105,17 @@ try {
     [IO.File]::WriteAllBytes($module, $before[$module])
 
     $failed = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
-    $script:realWrite = ${function:Set-FiloClaudeComponentBytes}
+    $script:realWrite = ${function:Set-FiloComponentBytes}
     $script:failAt = Join-Path $root 'hooks\register.js'
-    function Set-FiloClaudeComponentBytes([string]$Path, $Bytes) {
+    function Set-FiloComponentBytes([string]$Path, $Bytes) {
         if ($Path -eq $script:failAt) { throw 'fixture interrupted write' }
         & $script:realWrite $Path $Bytes
     }
     Rejects { Install-FiloClaudeComponents $failed }
-    ${function:Set-FiloClaudeComponentBytes} = $script:realWrite
+    ${function:Set-FiloComponentBytes} = $script:realWrite
     Restore-FiloClaudeComponents $failed
     foreach ($path in $before.Keys) {
-        Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Interrupted install can restore exact previous bytes'
+        Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Interrupted install can restore exact previous bytes'
     }
     $ownerConflict = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
     Install-FiloClaudeComponents $ownerConflict
@@ -131,7 +131,7 @@ try {
     Remove-FiloClaudeComponents $worker $owner
     Assert (-not (Test-Path -LiteralPath $plan.Receipt)) 'Uninstall removes only the owned receipt and payload'
     Assert (Test-Path -LiteralPath $unrelated) 'Uninstall preserves unknown files'
-    Assert (Test-FiloClaudeComponentBytes ([IO.File]::ReadAllBytes($settings)) $settingsBytes) 'All operations preserve exact native settings bytes'
+    Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($settings)) $settingsBytes) 'All operations preserve exact native settings bytes'
     Rejects { New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code') }
     Remove-Item -LiteralPath $unrelated -Force
     Remove-Item -LiteralPath $root -Force
@@ -139,8 +139,8 @@ try {
     New-Item -ItemType Directory -Path $root -Force | Out-Null
     Rejects { Install-FiloClaudeComponents $plan }
     Remove-Item -LiteralPath $root -Force
-    Rejects { Assert-FiloClaudeComponentPath '\\server\share\observer' }
-    Rejects { Assert-FiloClaudeComponentPath ($profile + ':stream') }
+    Rejects { Assert-FiloComponentPath '\\server\share\observer' }
+    Rejects { Assert-FiloComponentPath ($profile + ':stream') }
     # Each robustness case uses real component files under its own disposable profile.
     function New-ComponentFixture([string]$Name, [switch]$Installed) {
         $base = Join-Path $fixture $Name
@@ -186,7 +186,7 @@ try {
         $removed = @($script:managedFrom.Keys | Where-Object { $script:managedFrom[$_] -gt $Count })
         $record.files = @($record.files | Where-Object { $_.path -cnotin $removed })
         Assert ($record.files.Count -eq $Count) 'Legacy receipt retains its original paths and hashes'
-        $bytes = ConvertTo-FiloClaudeComponentBytes $record
+        $bytes = ConvertTo-FiloComponentBytes $record
         [IO.File]::WriteAllBytes($value.Plan.Receipt, $bytes)
         [IO.File]::WriteAllBytes($value.Plan.Marker, $bytes)
         foreach ($relative in $removed) { Remove-Item -LiteralPath (Join-Path $value.Root $relative) -Force }
@@ -202,7 +202,7 @@ try {
         foreach ($relative in @('hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\desktop-tools.mjs')) {
             $installedModule = [IO.File]::ReadAllBytes((Join-Path $case.Root $relative))
             $bundleModule = [IO.File]::ReadAllBytes((Join-Path $source $relative))
-            Assert (Test-FiloClaudeComponentBytes $installedModule $bundleModule) 'Legacy upgrade copies the exact new module bytes'
+            Assert (Test-FiloComponentBytes $installedModule $bundleModule) 'Legacy upgrade copies the exact new module bytes'
         }
         Restore-FiloClaudeComponents $migration
         Assert-ComponentFixtureSnapshot $case $snapshot 'Legacy upgrade rollback restores the exact prior installation'
@@ -230,12 +230,12 @@ try {
         $snapshot = Get-ComponentFixtureSnapshot $case
         $migration = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
         $script:failAt = if ($destination -eq 'receipt') { $migration.Receipt } else { Join-Path $case.Root $destination }
-        function Set-FiloClaudeComponentBytes([string]$Path, $Bytes) {
+        function Set-FiloComponentBytes([string]$Path, $Bytes) {
             if ($Path -eq $script:failAt) { throw 'fixture interrupted legacy migration' }
             & $script:realWrite $Path $Bytes
         }
         try { Rejects { Install-FiloClaudeComponents $migration } }
-        finally { ${function:Set-FiloClaudeComponentBytes} = $script:realWrite }
+        finally { ${function:Set-FiloComponentBytes} = $script:realWrite }
         Restore-FiloClaudeComponents $migration
         Assert-ComponentFixtureSnapshot $case $snapshot 'Interrupted legacy migration restores exact prior bytes'
     }
@@ -345,12 +345,12 @@ try {
             $snapshot = Get-ComponentFixtureSnapshot $case
             $interrupted = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
             $script:failAt = if ($destination -eq 'receipt') { $interrupted.Receipt } else { Join-Path $case.Root $destination }
-            function Set-FiloClaudeComponentBytes([string]$Path, $Bytes) {
+            function Set-FiloComponentBytes([string]$Path, $Bytes) {
                 if ($Path -eq $script:failAt) { throw 'fixture interrupted write' }
                 & $script:realWrite $Path $Bytes
             }
             try { Rejects { Install-FiloClaudeComponents $interrupted } }
-            finally { ${function:Set-FiloClaudeComponentBytes} = $script:realWrite }
+            finally { ${function:Set-FiloComponentBytes} = $script:realWrite }
             if (-not $installed -and $destination -notin @('.filo-owner.json', 'receipt')) {
                 Assert (-not (Test-Path -LiteralPath (Join-Path $case.Root '.claude-plugin\plugin.json'))) 'Fresh partial payload is not published for native discovery'
             }

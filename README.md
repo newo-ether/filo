@@ -10,20 +10,25 @@ not patch Codex, change its normal startup configuration, or automate the deskto
 
 ## Supported clients
 
-The Windows installer discovers up to seven sources and lets you pick any of them under
+The Windows installer discovers up to eleven sources and lets you pick any of them under
 one Windows account. Their Filo components install automatically.
 
 | Client | What Agora can do |
 | --- | --- |
 | **Codex Desktop** | Full task workflow: browse and search history, follow live tasks, send, steer, stop, create, rename, archive, change model settings, read images and upload files. Needs no separate Codex CLI. |
-| **Codex CLI** | Control terminals you start normally: send, steer, exact-turn stop and model/effort changes on loaded threads. Read history by task ID. No new conversations. |
+| **Codex CLI** | Control terminals you start normally: send, steer, exact-turn stop and model/effort changes on loaded threads. History follows the open native terminal. No new conversations. |
 | **Claude Code** | Mod sessions in the terminal: live text, current model and effort, send/insert, exact-turn stop. Previously Filo-created sessions also support model and effort selection, rename and attachments. No new conversations. |
 | **Claude Desktop** | **Code** only (no Chat or Cowork): live text, tools and titles, send, insert while running, exact-turn stop, effort changes and rename. No model selection. |
-| **Agora Desktop** | Opt-in preview. Browse, follow text, create, send when idle, stop a specific run, rename, select a model and compact. |
-| **OpenCode** | Opt-in v2 endpoint. Read paged history and follow text. |
-| **DeepSeek Harness** | Opt-in Session Controller endpoint. Read paged history and follow text. |
+| **Agora Desktop** | Use the native chat, queue, prompts, composer files, model controls, compact and per-message branch actions. |
+| **OpenCode CLI** | Follow the active TUI session, send or steer, stop, switch model and variant, reply to prompts, rename, compact and exchange files. |
+| **OpenCode Desktop** | Use the native service and desktop history with the controls above, plus create, archive and restore. |
+| **DeepSeek Harness CLI** | Follow loaded CLI and web sessions, send or steer, stop, select model, effort and permission mode, compact, rename, reply to prompts and exchange files. |
+| **DeepSeek Harness Desktop** | Open stored conversations and create sessions through the desktop Session Controller, with the same native controls. |
+| **Antigravity CLI** | Follow open agy sessions, send while idle, stop, select models, answer supported approvals and exchange files. |
+| **Antigravity Desktop** | Use the app hub's catalog and conversation creation in addition to the shared Antigravity controls. |
 
-See [provider prerequisites and limits](docs/session-providers.md) before selecting a preview source.
+See [provider capabilities and native requirements](docs/session-providers.md).
+CLI sources connect only to live sessions. Start each client as usual.
 
 ### Codex Desktop
 
@@ -110,8 +115,8 @@ Behavior and limits:
 
 ### Configuration and status
 
-Private configuration selects one to seven `sources` including `codex-desktop`, `codex-cli`,
-`claude-code`, `claude-desktop`, `agora-desktop`, `opencode` and `deepseek-harness`. Omitting it means Desktop only. CLI-only or
+Private configuration selects one to eleven [sources](docs/agent-connection-architecture.md)
+in the `sources` array. Omitting the array selects only Codex Desktop. CLI-only or
 Claude-only setups do not start the Desktop auxiliary host. The selected account
 is still stored as `desktopSid` for compatibility. Optional `codexDaemonSocket`
 points at an existing daemon socket; the default is the official one under the

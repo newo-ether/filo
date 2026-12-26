@@ -36,8 +36,12 @@ auxiliary Host task.
 | Codex CLI | Loaded original sessions through the existing verified native daemon; separate Filo-created task control, rename, archive and raw attachments; task-free native model/usage reads |
 | Claude Code | Original Mod session observation, catalog, request effort, exact-turn Stop, non-exact submitted/observed input and next-request model/effort settings; separate Filo-created session control, rename and raw attachments |
 | Claude Desktop | Code only; native registration, catalog/model/request-effort observation, non-exact Send and running Insert with native consumption, live text/tool/state/title projection, exact-turn Stop, actual effort confirmation and gateway/private-worker isolation qualified; model selection remains unqualified; no Chat or Cowork support |
-| Agora Desktop | Opt-in native chat endpoint, including model selection, manual compact and exact-run Stop |
-| OpenCode and DeepSeek Harness | Configured read-only local endpoints, paged text history and refresh on subscription |
+| Agora Desktop | Provision the per-profile key watched by the running DesktopRuntime. Enable native controls, file exchange, pending prompts and message actions. |
+| OpenCode CLI and Desktop | Install the TUI plugin for the CLI selection. Detect the running application and its native service for Desktop. |
+| DeepSeek Harness CLI and Desktop | Install the Session Controller patch with independent keys for the selected host types. |
+| Antigravity CLI and Desktop | Register the selected sources for independent discovery of the native local hubs. No provider credentials are copied. |
+
+See [native Remote sessions](session-providers.md) for the per-source operations and live CLI rules.
 
 Detection is not a successful native connection or proof of control support.
 Original CLI control requires loaded-thread admission through its existing native
@@ -130,7 +134,7 @@ the single unchanged Desktop runtime copy live under
 `%LOCALAPPDATA%\Filo` / `FiloStandalone` are deleted, never migrated.
 
 Gateway configuration, worker configuration and `launch.json` contain the same
-bounded `sources` array with one to seven entries. `desktopSid` retains its
+bounded `sources` array with one to eleven entries. `desktopSid` retains its
 compatibility name and identifies the original account for every selected source.
 Worker and Desktop native defaults are loopback ports 7437 and 7436. Without
 Desktop, the worker has no `appServerUrl` and both public and worker info report

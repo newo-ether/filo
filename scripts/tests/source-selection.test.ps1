@@ -15,7 +15,7 @@ try {
         Rejects { Get-FiloConfiguredSources ([pscustomobject]@{sources=$invalid}) }
     }
     Rejects { Get-FiloConfiguredSources ([pscustomobject]@{sources='codex-cli'}) }
-    foreach ($sources in @(@('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','deepseek-harness'),@('codex-cli'),@('claude-code'),@('claude-desktop'),@('codex-cli','claude-code'),@('codex-desktop','codex-cli','claude-code','claude-desktop'))) {
+    foreach ($sources in @(@('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','opencode-desktop','deepseek-harness','deepseek-desktop','antigravity-cli','antigravity-desktop'),@('codex-cli'),@('claude-code'),@('claude-desktop'),@('codex-cli','claude-code'),@('codex-desktop','codex-cli','claude-code','claude-desktop'))) {
         $options=Get-FiloSourceOptions $fixture $sources '' $false 7438 $false 7435
         Assert (($options.Sources -join ',') -eq ($sources -join ',')) 'Selected sources have one bounded configuration'
         Assert ($options.ClaudeBridgePort -eq 7438) 'Bridge defaults to its separate loopback port'

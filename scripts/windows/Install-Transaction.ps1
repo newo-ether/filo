@@ -1,6 +1,7 @@
 . (Join-Path $PSScriptRoot 'Install-Layout.ps1')
 . (Join-Path $PSScriptRoot 'Source-Selection.ps1')
 . (Join-Path $PSScriptRoot 'Claude-Components.ps1')
+. (Join-Path $PSScriptRoot 'Provider-Components.ps1')
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
 function Invoke-FiloInstall {
@@ -33,6 +34,7 @@ function Invoke-FiloInstall {
     $nativeUrl=if ($hasDesktop) { $endpoints.NativeUrl } else { '' }
     if ($hasDesktop -and -not $nativeUrl) { $nativeUrl='ws://127.0.0.1:7436' }
     $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker $Client.Profile $Client.Sid $SourceOptions.Sources
+    $providerPlan=New-FiloProviderPlan $Bundle $Client.Profile $Client.Sid $SourceOptions.Sources
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
     Write-FiloUiStep 1 4 'Stopping Filo services, tasks and supervisors'
@@ -96,6 +98,7 @@ function Invoke-FiloInstall {
             }
         }
         Install-FiloClaudeComponents $componentPlan
+        Install-FiloProviderComponents $providerPlan
         if (-not $hasClaude -and (Test-Path -LiteralPath (Join-Path $Worker 'claude-mod.json'))) {
             Remove-Item -LiteralPath (Join-Path $Worker 'claude-mod.json') -Force
         }
@@ -158,6 +161,10 @@ function Invoke-FiloInstall {
         Show-FiloAccessToken (Join-Path $State 'token')
     } catch {
         $failure=$_
+        if ($providerPlan -and $providerPlan.Written.Count) {
+            try { Restore-FiloComponentFiles $providerPlan $providerPlan.PublishLast }
+            catch { Write-FiloUiErr "Native component rollback: $($_.Exception.Message)" }
+        }
         Write-FiloUiErr $failure.Exception.Message
         # An in-place replacement cannot roll back to a hash directory. Leave one
         # stopped installation and a precise nonzero error, never mixed versions.
