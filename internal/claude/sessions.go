@@ -53,11 +53,14 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 		shown[displayID] = true
 		access := a.accessLocked(r)
 		status := r.status
+		if r.frontHook() != nil {
+			status = "active"
+		}
 		draft := r.transcriptBlank
 		if entry, ok := a.catalogLocked(displayID); ok && entry.EngineID == id {
 			draft = entry.Draft && catalogStatus(entry) == "idle"
 		}
-		draft = draft && !r.dropped && len(r.rows) == 0 && len(r.inputs) == 0 && r.approval == nil && r.activeTurn == "" &&
+		draft = draft && !r.dropped && len(r.rows) == 0 && len(r.inputs) == 0 && r.currentApproval() == nil && r.activeTurn == "" &&
 			r.completedTurn == "" && (r.contextTokens == nil || *r.contextTokens == 0)
 		page.Sessions = append(page.Sessions, protocol.Session{ID: displayID, Draft: draft,
 			Title: observedTitle(r), Cwd: r.cwd,
@@ -211,8 +214,13 @@ func runtimeView(r *registration) *protocol.Runtime {
 		value := r.completedTurn
 		completed = &value
 	}
-	result := &protocol.Runtime{Status: r.status, ActiveTurnID: active, Question: r.approval,
+	result := &protocol.Runtime{Status: r.status, ActiveTurnID: active, Question: r.currentApproval(),
 		ActiveTurnHasUserMessage: protocol.Known(active != nil && r.activeHasUser), Title: r.title}
+	if h := r.frontHook(); h != nil && active == nil {
+		// This native prompt is the reply target only. It has no Mod stop or send grant.
+		target := h.question.TurnID
+		result.Status, result.ActiveTurnID = "active", &target
+	}
 	if r.settingsChange != nil {
 		value := *r.settingsChange
 		result.SettingsChange = &value

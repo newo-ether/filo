@@ -51,8 +51,9 @@ func (a *Adapter) Answer(ctx context.Context, id string, input map[string]any) e
 	a.mu.Lock()
 	r, err := a.findLocked(id)
 	var q *protocol.Question
+	var hook *desktopHook
 	if err == nil && r.nonce == protocol.AccessBinding(ctx) {
-		q = r.approval
+		q, hook = r.currentApproval(), r.frontHook()
 	}
 	a.mu.Unlock()
 	if q == nil || requestID != q.ID || turn != q.TurnID {
@@ -61,6 +62,9 @@ func (a *Adapter) Answer(ctx context.Context, id string, input map[string]any) e
 	answers, ok := q.Answers(input["answers"])
 	if !ok || len(answers["decision"]) != 1 {
 		return errors.New("Expected one Claude permission decision")
+	}
+	if hook != nil {
+		return hook.answer(ctx, answers["decision"][0])
 	}
 	cmd := modCommand{Operation: "answer", TurnID: turn, RequestID: requestID, Decision: answers["decision"][0]}
 	pending, nonce, err := a.queueMutation(ctx, id, cmd)

@@ -121,7 +121,7 @@ function Invoke-FiloInstall {
                 tokenFile=(Join-Path $Worker 'claude-mod-token')
             }
         }
-        Install-FiloClaudeComponents $componentPlan
+        Install-FiloClaudeComponents $componentPlan $filo
         Install-FiloProviderComponents $providerPlan
         Install-FiloProviderComponents $servicePlan
         if ($terminalPlan) { Install-FiloProviderComponents $terminalPlan }

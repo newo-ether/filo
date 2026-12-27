@@ -298,6 +298,9 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 			}
 		case "snapshot":
 			working.approval = event.Approval.question(&working)
+			if working.approval != nil {
+				working.hooks = nil
+			}
 			working.canStop = event.CanStop != nil && *event.CanStop
 			working.canInput = event.CanInput != nil && *event.CanInput
 			working.canSettings = event.CanSettings != nil && *event.CanSettings
@@ -334,7 +337,7 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 			working.title, working.renameReadback = event.Title, nil
 		case "start":
 			if working.activeTurn != event.TurnID {
-				working.approval = nil
+				working.approval, working.hooks = nil, nil
 			}
 			working.activeTurn, working.status = event.TurnID, "active"
 			working.activeHasUser = strings.TrimSpace(string(event.Text)) != ""
@@ -342,15 +345,15 @@ func (a *Adapter) pushLocked(r *registration, input envelope) error {
 			finishObservedBlocks(&working, event.TurnID, event.Aborted)
 			if working.activeTurn == event.TurnID {
 				working.activeTurn, working.completedTurn, working.status = "", event.TurnID, "idle"
-				working.approval = nil
+				working.approval, working.hooks = nil, nil
 			}
 		case "truncated":
 			working.dropped = true
 		case "gap":
-			working.approval = nil
+			working.approval, working.hooks = nil, nil
 			working.dropped, working.status = true, "unknown"
 		case "busy":
-			working.approval = nil
+			working.approval, working.hooks = nil, nil
 			working.status = "unknown"
 		}
 		for i := range working.inputs {

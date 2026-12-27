@@ -89,6 +89,7 @@ type registration struct {
 	status            string
 	activeTurn        string
 	approval          *protocol.Question
+	hooks             []*desktopHook
 	activeHasUser     bool
 	title             *protocol.Text
 	renameReadback    *protocol.Text

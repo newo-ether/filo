@@ -208,6 +208,9 @@ files. Update, deselection and uninstall check ownership and hashes;
 unrelated files are preserved. Selecting both Claude sources shares the helper
 installation but keeps their native registration and online state independent.
 A terminal registration cannot make Claude Desktop online, or vice versa.
+Selecting Desktop installs the [one-time permission hook](claude-desktop-native-capabilities.md#desktop-permission-prompts)
+with the observer. It uses the installed Filo executable and leaves the choice
+in Claude if the prompt cannot be verified.
 
 The [official Mod requirements](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)
 are terminal Claude Code **v2.1.287+** and Desktop's embedded Claude Code engine

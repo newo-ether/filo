@@ -26,7 +26,7 @@ claims above still hold for the inspected build only.
 | Idle Send | `prompt.submit({text, asUser:true, wait:false})` | Registration-bound submitted/observed receipt without an exact native input link. |
 | Running Insert | Same native prompt queue as idle Send | An absorbed prompt uses a single Filo-owned row on the current turn. A new turn uses the engine's own row. The receipt carries the observed turn ID and an empty message ID. |
 | Stop | `turn.abort({turnId})` plus matching completion | Existing exact-turn path |
-| One-time permission | Active, mounted Code session with an outstanding `classic.PermissionRequest` | The Mod advertises only supported live requests. A local decision takes priority. No persistent approval. The native positive and negative tests used the standalone terminal engine. |
+| One-time permission | Mounted Code session with a live Mod request or a verified desktop command hook | Allow once or deny only. A local decision takes priority. See [Desktop permission prompts](#desktop-permission-prompts). |
 | Effort | Registration-local `turn.step` rewrite and subsequent request evidence | Existing pending/applied contract; no user settings write |
 | Historical messages | Source-bound lifecycle transcript path, or exact persisted Desktop host/engine mapping to one unique native transcript; native UUIDs and `tool_use.id` | Bounded older text/thinking/tool pages with exactly qualified tool results plus live registration rows; historical media/branch ancestry remain unsupported |
 | Read-only tool discovery | Official Mod `tool.list` with exact registration binding | Bounded unverified names only; no host identity or control grant |
@@ -426,3 +426,24 @@ Public native declarations are maintained in Anthropic's
 Mod reference is `https://code.claude.com/docs/en/plugins/mods/reference`.
 The shared private runtime log retains task-specific results and authorizations;
 no user transcripts or credentials belong in this document.
+
+## Desktop permission prompts
+
+Some Desktop Code engines show a native permission dialog without raising the
+Mod's `classic.PermissionRequest`. The installed observer also registers a
+[PermissionRequest command hook](https://code.claude.com/docs/en/hooks#permissionrequest).
+It exits immediately in a terminal. For a Desktop Code request it uses the
+private loopback bridge, and a live Mod request takes precedence.
+
+* The hook supports Bash, PowerShell, Write and Edit on the main agent in
+  default or acceptEdits mode. The phone can allow the specific operation
+  once or deny it. It cannot save permission rules.
+* The adapter requires the mounted registration, unique host and engine
+  mapping, same working directory and a matching user prompt in the latest
+  2 MiB of the native transcript. It checks again when the phone answers.
+  Reattaching mid-turn can supply a prompt before a Mod turn ID. In that
+  case the prompt only unlocks Answer. It cannot grant Send or Stop.
+* Choosing locally ends the native hook. If the 32-second window expires,
+  Filo loses the registration, or any check fails, the hook returns no
+  decision and Claude keeps control of the dialog. The native app may
+  still ask for a separate permission such as workspace trust.

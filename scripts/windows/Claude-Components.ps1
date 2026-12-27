@@ -121,7 +121,7 @@ function Remove-FiloClaudeComponentDirectories {
     }
 }
 function Install-FiloClaudeComponents {
-    param($Plan)
+    param($Plan, [string]$FiloPath)
     if (-not $Plan.Sources.Count -and -not $Plan.Owned) { return }
     Assert-FiloClaudeComponentSnapshot $Plan
     if ($Plan.Sources.Count) {
@@ -131,6 +131,20 @@ function Install-FiloClaudeComponents {
         if ($config.url -cnotmatch '^http://127\.0\.0\.1:([0-9]+)/claude-mod/v1/$' -or
             [int]$Matches[1] -lt 1024 -or [int]$Matches[1] -gt 65535 -or
             $config.tokenFile -ine (Join-Path $Plan.Worker 'claude-mod-token')) { throw 'Invalid private Claude bridge configuration' }
+        if ($Plan.Sources -ccontains 'claude-desktop') {
+            $exe = Assert-FiloComponentPath $FiloPath
+            if ((Split-Path -Leaf $exe) -ine 'filo.exe' -or $exe -match '[\r\n]') { throw 'Invalid Claude permission helper' }
+            $manifest = [Text.Encoding]::UTF8.GetString($Plan.Payload['hooks\hooks.json']) | ConvertFrom-Json
+            # Use the trusted installed binary. The native command reads JSON on stdin.
+            $permission = [ordered]@{
+                type='command'; shell='powershell'; timeout=38
+                command=("& '" + $exe.Replace("'", "''") + "' claude-permission")
+            }
+            $manifest | Add-Member -NotePropertyName hooks -NotePropertyValue ([ordered]@{
+                PermissionRequest=@([ordered]@{matcher='^(Bash|PowerShell|Write|Edit)$';hooks=@($permission)})
+            })
+            $Plan.Payload['hooks\hooks.json'] = ConvertTo-FiloComponentBytes $manifest
+        }
         # Copy only the token path. The secret remains under the selected user's worker ACL.
         $Plan.Payload['filo-config.json'] = ConvertTo-FiloComponentBytes ([ordered]@{
             url=$config.url; tokenFile=$config.tokenFile; sources=@($Plan.Sources)

@@ -153,6 +153,13 @@ its source's read-only model and account-usage capabilities on both shared-daemo
 owned-task paths. Narrowing execution access must not suppress the catalog needed to
 present the native model name and supported reasoning-effort choices.
 
+Claude Desktop one-time permissions use the existing question and answer
+shape. A native command hook can supply a prompt ID for a mounted session
+when the Mod has yet to observe the turn. Treat this ID as opaque and use it
+only with the matching request and current access. The hook request itself
+travels on a private encrypted loopback channel with the observer token.
+The public gateway never accepts hook submissions.
+
 Claude Desktop Rename uses the same permission-preserving fixed native self
 read/title mutation/self read sequence qualified by a real temporary rename and
 restoration. Public source support still requires current per-session access,

@@ -261,11 +261,16 @@ func (a *Adapter) registrationCapabilities(r *registration) protocol.AdapterCapa
 		// exact active turn, so a stale declaration fails with a clear refusal.
 		caps.Stop = r.canStop && r.status != "idle"
 	}
-	caps.Controls.Answer = r.approval != nil
+	caps.Controls.Answer = r.currentApproval() != nil
 	caps.IdleSend = r.canInput
 	if r.canInput {
 		caps.ActiveSend = "native-steer"
 	} else {
+		caps.ActiveSend = "unsupported"
+	}
+	if h := r.frontHook(); h != nil && h.turn == "" {
+		caps.Stop = false
+		caps.IdleSend = false
 		caps.ActiveSend = "unsupported"
 	}
 	if !r.canSettings {

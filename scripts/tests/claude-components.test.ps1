@@ -13,6 +13,7 @@ function Protect-FiloDirectory([string]$Path, [string]$UserSid) {
 }
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('filo-claude-components-' + [guid]::NewGuid().ToString('N'))
 try {
+    $fixtureExe = Join-Path $fixture "Owner's Program Files\bin\filo.exe"
     $profile = Join-Path $fixture 'profile'
     $worker = Join-Path $fixture 'worker'
     $bundle = Join-Path $fixture 'bundle'
@@ -35,12 +36,16 @@ try {
     $configPath = Join-Path $worker 'claude-mod.json'
     [IO.File]::WriteAllText($configPath, (@{url='http://127.0.0.1:7438/claude-mod/v1/';tokenFile=(Join-Path $worker 'claude-mod-token')} | ConvertTo-Json))
     $none = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('codex-cli')
-    Install-FiloClaudeComponents $none
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $none
     Assert (-not (Test-Path -LiteralPath (Join-Path $profile '.claude'))) 'Unselected Claude creates no native directory'
     $plan = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
     Assert (-not (Test-Path -LiteralPath $plan.Root)) 'Preflight is read-only'
-    Install-FiloClaudeComponents $plan
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $plan
     $root = $plan.Root
+    $hooks = [IO.File]::ReadAllText((Join-Path $root 'hooks\hooks.json')) | ConvertFrom-Json
+    $handler = $hooks.hooks.PermissionRequest[0].hooks[0]
+    Assert ($hooks.modules[0] -ceq './register.js' -and $handler.shell -ceq 'powershell') 'Desktop installs both native channels'
+    Assert ($handler.command -ceq ("& '" + $fixtureExe.Replace("'", "''") + "' claude-permission")) 'Quoted binary only, no credentials'
     $config = [IO.File]::ReadAllText((Join-Path $root 'filo-config.json')) | ConvertFrom-Json
     Assert (($config.sources -join ',') -ceq 'claude-desktop') 'Desktop-only selection is self-contained'
     Assert ($config.tokenFile -eq (Join-Path $worker 'claude-mod-token')) 'Config has a private token pointer only'
@@ -51,7 +56,7 @@ try {
     Assert (-not (Test-Path -LiteralPath $plan.Receipt)) 'Fresh-install rollback removes its receipt'
 
     $plan = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code', 'claude-desktop')
-    Install-FiloClaudeComponents $plan
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $plan
     $settings = Join-Path $profile '.claude\settings.json'
     [IO.File]::WriteAllText($settings, '{"untouched":"fixture"}')
     $settingsBytes = [IO.File]::ReadAllBytes($settings)
@@ -61,7 +66,7 @@ try {
     foreach ($path in @($plan.Snapshots.Keys)) { $before[$path] = [IO.File]::ReadAllBytes($path) }
     Remove-Item -LiteralPath $unrelated -Force
     $cleanRemoval = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('codex-cli')
-    Install-FiloClaudeComponents $cleanRemoval
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $cleanRemoval
     Assert (-not (Test-Path -LiteralPath $root)) 'Clean deselection removes the empty plugin directory'
     Restore-FiloClaudeComponents $cleanRemoval
     foreach ($path in $before.Keys) {
@@ -69,12 +74,12 @@ try {
     }
     [IO.File]::WriteAllText($unrelated, 'keep me')
     $repeat = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code', 'claude-desktop')
-    Install-FiloClaudeComponents $repeat
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $repeat
     foreach ($path in $before.Keys) {
         Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Repeated install is byte-idempotent'
     }
     $upgrade = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
-    Install-FiloClaudeComponents $upgrade
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $upgrade
     Restore-FiloClaudeComponents $upgrade
     foreach ($path in $before.Keys) {
         Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Upgrade rollback restores exact owned bytes'
@@ -87,7 +92,8 @@ try {
         [IO.File]::WriteAllBytes($path, (ConvertTo-FiloComponentBytes $legacy))
     }
     $migration = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code')
-    Install-FiloClaudeComponents $migration
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $migration
+    Assert ([IO.File]::ReadAllText((Join-Path $root 'hooks\hooks.json')) -ceq $payload['hooks\hooks.json']) 'CLI selection retires desktop hook'
     Assert (([IO.File]::ReadAllText($plan.Receipt) | ConvertFrom-Json).files.Count -eq 7) 'Reconcile exact staged module pair'
     Restore-FiloClaudeComponents $migration
     Rejects { Remove-FiloClaudeComponents $worker $owner }
@@ -101,7 +107,7 @@ try {
     [IO.File]::WriteAllBytes($module, $before[$module])
     $changed = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code')
     [IO.File]::WriteAllText($module, 'changed after preflight')
-    Rejects { Install-FiloClaudeComponents $changed }
+    Rejects { Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $changed }
     [IO.File]::WriteAllBytes($module, $before[$module])
 
     $failed = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
@@ -111,20 +117,20 @@ try {
         if ($Path -eq $script:failAt) { throw 'fixture interrupted write' }
         & $script:realWrite $Path $Bytes
     }
-    Rejects { Install-FiloClaudeComponents $failed }
+    Rejects { Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $failed }
     ${function:Set-FiloComponentBytes} = $script:realWrite
     Restore-FiloClaudeComponents $failed
     foreach ($path in $before.Keys) {
         Assert (Test-FiloComponentBytes ([IO.File]::ReadAllBytes($path)) $before[$path]) 'Interrupted install can restore exact previous bytes'
     }
     $ownerConflict = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-desktop')
-    Install-FiloClaudeComponents $ownerConflict
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $ownerConflict
     [IO.File]::WriteAllText($module, 'changed during rollback')
     Rejects { Restore-FiloClaudeComponents $ownerConflict }
     Assert ([IO.File]::ReadAllText($module) -ceq 'changed during rollback') 'Rollback preserves concurrent edits'
     foreach ($path in $before.Keys) { [IO.File]::WriteAllBytes($path, $before[$path]) }
     $deselected = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('codex-cli')
-    Install-FiloClaudeComponents $deselected
+    Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $deselected
     Assert (-not (Test-Path -LiteralPath (Join-Path $root '.claude-plugin\plugin.json'))) 'Deselecting Claude removes automatic loading manifest'
     Assert (Test-Path -LiteralPath $unrelated) 'Deselect preserves unrelated plugin-directory data'
     Restore-FiloClaudeComponents $deselected
@@ -137,7 +143,7 @@ try {
     Remove-Item -LiteralPath $root -Force
     $plan = New-FiloClaudeComponentPlan $bundle $worker $profile $owner @('claude-code')
     New-Item -ItemType Directory -Path $root -Force | Out-Null
-    Rejects { Install-FiloClaudeComponents $plan }
+    Rejects { Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $plan }
     Remove-Item -LiteralPath $root -Force
     Rejects { Assert-FiloComponentPath '\\server\share\observer' }
     Rejects { Assert-FiloComponentPath ($profile + ':stream') }
@@ -156,7 +162,7 @@ try {
         } | ConvertTo-Json))
         if ($Installed) {
             $value.Plan = New-FiloClaudeComponentPlan $bundle $value.Worker $value.Profile $owner @('claude-code')
-            Install-FiloClaudeComponents $value.Plan
+            Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $value.Plan
         }
         return $value
     }
@@ -196,7 +202,7 @@ try {
         $case = New-LegacyComponentFixture ('legacy-' + $legacyCount + '-file-upgrade') $legacyCount
         $snapshot = Get-ComponentFixtureSnapshot $case
         $migration = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
-        Install-FiloClaudeComponents $migration
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $migration
         $record = [IO.File]::ReadAllText($migration.Receipt) | ConvertFrom-Json
         Assert (@($record.files).Count -eq 7) 'Legacy upgrade writes the complete seven-file ownership receipt'
         foreach ($relative in @('hooks\desktop.mjs', 'hooks\steering.mjs', 'hooks\desktop-tools.mjs')) {
@@ -207,7 +213,7 @@ try {
         Restore-FiloClaudeComponents $migration
         Assert-ComponentFixtureSnapshot $case $snapshot 'Legacy upgrade rollback restores the exact prior installation'
         $migration = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
-        Install-FiloClaudeComponents $migration
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $migration
         Remove-FiloClaudeComponents $case.Worker $owner
         Assert (-not (Test-Path -LiteralPath $case.Root)) 'Upgraded legacy installation uninstalls the new modules too'
         $case = New-LegacyComponentFixture ('legacy-' + $legacyCount + '-file-removal') $legacyCount
@@ -234,7 +240,7 @@ try {
             if ($Path -eq $script:failAt) { throw 'fixture interrupted legacy migration' }
             & $script:realWrite $Path $Bytes
         }
-        try { Rejects { Install-FiloClaudeComponents $migration } }
+        try { Rejects { Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $migration } }
         finally { ${function:Set-FiloComponentBytes} = $script:realWrite }
         Restore-FiloClaudeComponents $migration
         Assert-ComponentFixtureSnapshot $case $snapshot 'Interrupted legacy migration restores exact prior bytes'
@@ -306,11 +312,11 @@ try {
             [IO.File]::WriteAllText($marker,($record | ConvertTo-Json -Depth 6))
         }
         $repair=New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-code')
-        Install-FiloClaudeComponents $repair
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $repair
         Assert (Test-Path -LiteralPath $receipt) 'Verified orphan helper is replaced and gets a fixed-worker receipt'
         Remove-Item -LiteralPath $receipt -Force
         $removal=New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @()
-        Install-FiloClaudeComponents $removal
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $removal
         Assert (-not (Test-Path -LiteralPath $case.Root)) 'Verified orphan helper can be fully uninstalled without private configuration'
     }
     $robustnessCases++
@@ -325,12 +331,12 @@ try {
         [IO.File]::WriteAllBytes($sourceModule, $changedBytes)
         [IO.File]::SetLastWriteTimeUtc($sourceModule, $sourceTime)
         $change = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
-        Install-FiloClaudeComponents $change
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $change
         Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $case.Root 'hooks\register.js'))) -ceq
             [Convert]::ToBase64String($changedBytes)) 'Changed source bytes replace the old payload despite identical size and timestamp'
         $repeatSnapshot = Get-ComponentFixtureSnapshot $case
         $repeat = New-FiloClaudeComponentPlan $bundle $case.Worker $case.Profile $owner @('claude-desktop')
-        Install-FiloClaudeComponents $repeat
+        Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $repeat
         Assert-ComponentFixtureSnapshot $case $repeatSnapshot 'Repeated updated payload installation preserves exact bytes'
         Restore-FiloClaudeComponents $change
         Assert-ComponentFixtureSnapshot $case $snapshot 'Source and source-selection rollback restores the previous installation'
@@ -349,7 +355,7 @@ try {
                 if ($Path -eq $script:failAt) { throw 'fixture interrupted write' }
                 & $script:realWrite $Path $Bytes
             }
-            try { Rejects { Install-FiloClaudeComponents $interrupted } }
+            try { Rejects { Install-FiloClaudeComponents -FiloPath $fixtureExe -Plan $interrupted } }
             finally { ${function:Set-FiloComponentBytes} = $script:realWrite }
             if (-not $installed -and $destination -notin @('.filo-owner.json', 'receipt')) {
                 Assert (-not (Test-Path -LiteralPath (Join-Path $case.Root '.claude-plugin\plugin.json'))) 'Fresh partial payload is not published for native discovery'

@@ -117,6 +117,9 @@ func (a *Adapter) queueMutation(ctx context.Context, id string, command modComma
 		return nil, "", errors.New("Claude native control is busy")
 	}
 	if command.Operation == "send" {
+		if h := r.frontHook(); h != nil && h.turn == "" {
+			return nil, "", errors.New("Claude Desktop permission is waiting for the native turn")
+		}
 		// Native prompt.submit waits for idle when no exact active turn is known.
 		// Keep runtime unknown until native lifecycle evidence arrives.
 		if !r.canInput || (r.status != "idle" && r.status != "active" && r.status != "unknown") {

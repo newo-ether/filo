@@ -3,6 +3,7 @@ package linuxinstall
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -116,6 +117,9 @@ func (c *changes) claude(before, after *receipt, ids []string) error {
 				data = encoded(map[string]any{"url": fmt.Sprintf("http://127.0.0.1:%d/claude-mod/v1/", after.Bridge), "tokenFile": filepath.Join(c.paths.root, "claude-mod-token"), "sources": sources})
 			} else {
 				data, err = mod.Files.ReadFile(name)
+				if err == nil && name == "hooks/hooks.json" && slices.Contains(sources, "claude-desktop") {
+					data, err = desktopPermissionHook(data, c.paths.binary)
+				}
 				if err != nil {
 					return err
 				}
@@ -126,6 +130,22 @@ func (c *changes) claude(before, after *receipt, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// Place the native command hook inside the owned plugin. No global or
+// project settings need editing. Keep the CLI-only Mod byte-for-byte.
+func desktopPermissionHook(original []byte, binary string) ([]byte, error) {
+	var config map[string]any
+	if !filepath.IsAbs(binary) || strings.ContainsAny(binary, "\r\n\x00") || json.Unmarshal(original, &config) != nil ||
+		config == nil || config["hooks"] != nil {
+		return nil, fmt.Errorf("invalid Claude Desktop hook configuration")
+	}
+	command := "'" + strings.ReplaceAll(binary, "'", "'\\''") + "' claude-permission"
+	hook := map[string]any{"type": "command", "command": command, "timeout": 38}
+	config["hooks"] = map[string]any{"PermissionRequest": []any{map[string]any{
+		"matcher": "^(Bash|PowerShell|Write|Edit)$", "hooks": []any{hook},
+	}}}
+	return encoded(config), nil
 }
 
 func (c *changes) opencode(before, after *receipt, on bool) error {

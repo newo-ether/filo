@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/newo-ether/conch/encryptedhttp"
 )
 
 // SharedBridge serves selected native surfaces on one private listener. Each
@@ -12,7 +14,18 @@ import (
 // Envelopes carry the registration nonce, so identical native session IDs on
 // different surfaces never select each other's registration.
 func SharedBridge(adapters ...*Adapter) http.Handler {
+	var hook http.Handler
+	for _, a := range adapters {
+		if a.origin == "desktop" {
+			hook = a.desktopHookHandler()
+			break
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if hook != nil && (request.URL.Path == "/public-key" || request.URL.Path == encryptedhttp.RequestPath) {
+			hook.ServeHTTP(w, request)
+			return
+		}
 		if len(adapters) == 0 {
 			http.NotFound(w, request)
 			return
