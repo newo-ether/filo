@@ -21,6 +21,7 @@ type sourceProfile struct {
 	family, origin    string
 	legacy            bool
 	splitClient       bool
+	systemOnly        bool
 	ceiling           func() protocol.AdapterCapabilities
 	gatewayUploads    bool
 	structuredUploads bool
@@ -30,6 +31,7 @@ type sourceProfile struct {
 var sourceProfiles = map[string]sourceProfile{
 	"antigravity-cli":     {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "cli", ceiling: gravityCLICapabilities, open: openGravityCLI},
 	"antigravity-desktop": {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "desktop", ceiling: gravityDesktopCapabilities, open: openGravityDesktop},
+	serviceHarnessID:      {systemOnly: true, splitClient: true, artifacts: noArtifacts, family: "deepseek", origin: "service", ceiling: serviceHarnessCapabilities, open: openServiceHarness},
 	"deepseek-harness":    {artifacts: workspaceOnly, family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
 	"deepseek-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
 	"opencode":            {artifacts: workspaceOnly, family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},

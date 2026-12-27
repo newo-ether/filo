@@ -380,7 +380,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		if s.layer == "worker" {
 			only = query.Get("source")
 		}
-		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2", only)
+		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2", query.Get("serviceInstances") == "1", only)
 	case request.Method == http.MethodPost && path == "/v1/shutdown" && s.onShutdown != nil && s.local(request):
 		return s.shutdownRequest(w, request)
 	case request.Method == http.MethodGet && path == "/v1/sessions/status":

@@ -22,7 +22,7 @@ grant governs the UI. Model availability and native account eligibility still
 apply. See [the architecture](agent-connection-architecture.md) for the four
 original integrations and [wire compatibility](encrypted-public-api.md)
 for the versioned catalog. Use `GET /v1/info?sourceCatalog=2` to discover
-all ten sources on an updated installation.
+the ten ordinary sources. Add `&serviceInstances=1` to opt into service profiles.
 
 ## CLI admission
 
@@ -102,13 +102,24 @@ plugin registers only the native app and web profiles. It can reload the patch
 while running. If both interfaces share a store, prefer the active owner of a
 conversation, then a loaded agent. With conflicting owners, omit the row.
 Preserve unrelated entries, comments and line endings during upgrades and
-removal. Ignore service processes owned by a different Windows account.
+removal. With no loaded owner, prefer the native app when a web instance exposes
+the same library. Never combine independent stores or borrow authority across
+bindings. A new conversation requires a single unambiguous store.
+
+The explicit [Windows service option](windows-installer.md#deepseek-harness-service)
+uses `deepseek-service` with the same Session Controller protocol and a separate
+protected installation. It supports native history, create, send, steer, stop,
+rename, model, effort, compact, permissions and questions. Keep user file
+transfer separate. Other services and unrecognized process owners are ignored.
 
 ### Antigravity
 
 The worker resolves each product's own live endpoint and checks the local
 listener against the native process and account. The CLI also requires an
-active conversation lease. These sources use the running app's own model
+live owner. On Linux, an independent agy terminal with a verified same-user
+process, start time and exclusively locked presence file exposes a read-only
+view of that open transcript. Closing the terminal invalidates the binding.
+The native hub is required for control operations. These sources use the running app's own model
 access. Filo neither signs the user in nor transfers Google credentials.
 A failed eligibility check can leave the catalog readable while generation
 returns a provider error. Report that separately from local connectivity.

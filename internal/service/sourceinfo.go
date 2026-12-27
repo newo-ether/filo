@@ -62,7 +62,7 @@ func sourceInfoBody(ctx context.Context, worker *UserWorker, id string) (json.Ra
 	return body, err
 }
 
-func (s *Server) info(w *tracking, ctx context.Context, splitClients bool, only string) error {
+func (s *Server) info(w *tracking, ctx context.Context, splitClients, serviceInstances bool, only string) error {
 	ctx = withSourceInfoSnapshot(ctx, true)
 	info := infoResponse{
 		SupportsRawUploads:   s.uploads != nil,
@@ -90,7 +90,7 @@ func (s *Server) info(w *tracking, ctx context.Context, splitClients bool, only 
 			}
 			// Older clients reject the entire host if even one source
 			// falls outside their catalog. Keep their original projection.
-			if !splitClients && sourceProfiles[id].splitClient {
+			if (!splitClients && sourceProfiles[id].splitClient) || (!serviceInstances && sourceProfiles[id].systemOnly) {
 				continue
 			}
 			descriptors = append(descriptors, s.adapters[id].descriptor(ctx))

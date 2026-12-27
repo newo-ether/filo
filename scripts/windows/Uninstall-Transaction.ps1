@@ -8,6 +8,7 @@ function Invoke-FiloUninstall {
     $program=Get-FiloProgramRoot
     $accounts=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath })
     $profiles=@($accounts | ForEach-Object LocalPath)
+    $servicePlan=New-FiloServicePlan $Bundle $State $Sid '' @()
     $providers=@(foreach ($account in $accounts) {
         if ($account.PSObject.Properties['SID'] -and $account.SID -match '^S-1-(5-21|12-1)-') {
             New-FiloProviderPlan $Bundle $account.LocalPath $account.SID @()
@@ -21,6 +22,7 @@ function Invoke-FiloUninstall {
     }
     Write-FiloUiStep 1 2 'Stopping Filo services, tasks and removing integrations'
     Stop-FiloInstalledResources $Root $program $profiles
+    Install-FiloProviderComponents $servicePlan
     foreach ($provider in $providers) { Install-FiloProviderComponents $provider }
     if ($componentPlan) { Install-FiloClaudeComponents $componentPlan }
     foreach ($profile in $profiles) {

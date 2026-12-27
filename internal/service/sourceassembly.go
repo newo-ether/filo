@@ -80,6 +80,10 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 			result = append(result, desktop)
 			continue
 		}
+		// A service-owned bridge must never delegate to a user worker.
+		if sourceProfiles[id].systemOnly {
+			continue
+		}
 		sourceID := id
 		proxy := newUserSource(worker, id, func(session string) { changed(sourceID, session) })
 		profile := sourceProfiles[id]

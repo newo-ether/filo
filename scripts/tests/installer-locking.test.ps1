@@ -40,6 +40,7 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
 function Get-FiloInstallBind { param($Requested,$Existing) if($Requested){$Requested}else{$Existing} }
 '@)
     [IO.File]::WriteAllText((Join-Path $modules 'Install-Transaction.ps1'),@'
+function New-FiloServicePlan {}
 function New-FiloProviderPlan {
     param($Bundle,$Profile,$Sid,$Sources)
     $global:FiloLockPlans++

@@ -208,9 +208,12 @@ function Select-FiloClients {
                 }
                 65 {
                     $activeSid = $Clients[$cursor].Sid
-                    $eligible = @($Clients | Where-Object { $_.Supported -and $_.Sid -eq $activeSid })
+                    $eligible = @($Clients | Where-Object { $_.Supported -and $_.Sid -eq $activeSid -and (Get-FiloClientSource $_) -ne 'deepseek-service' })
                     $allChecked = ($eligible.Count -gt 0) -and (@($eligible | Where-Object { -not $checked.ContainsKey($_.Id) }).Count -eq 0)
+                    # Bulk selection must never grant service-account execution.
+                    $explicit=@($Clients | Where-Object { $_.Sid -eq $activeSid -and (Get-FiloClientSource $_) -eq 'deepseek-service' -and $checked.ContainsKey($_.Id) })
                     $checked.Clear()
+                    foreach ($kept in $explicit) { $checked[$kept.Id]=$true }
                     if (-not $allChecked) {
                         foreach ($el in $eligible) { $checked[$el.Id] = $true }
                     }

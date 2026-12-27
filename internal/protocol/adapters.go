@@ -54,7 +54,7 @@ const MultiAdapterVersion = 1
 const LegacyMaxAdapters = 4
 const SourceCatalogV1 = 1
 const SourceCatalogVersion = 2
-const MaxAdapters = 11
+const MaxAdapters = 12
 
 // SessionControls are independent of message delivery. An explicit empty
 // object revokes all controls, including compatibility defaults.

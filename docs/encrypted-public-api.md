@@ -69,11 +69,14 @@ projection with `extensions.sourceCatalog=1` when needed. Callers advertising
 version 2 can also receive `extensions.sourceCatalog=2` with up to eleven
 descriptors. This adds `opencode-desktop`, `deepseek-desktop`, `antigravity-cli`
 and `antigravity-desktop`. All levels keep the same public protocol version 2.
-Current setup produces at most ten entries. DeepSeek Harness has one installation
-choice and uses `deepseek-desktop` for its app and web profiles. Accept the
+Request `GET /v1/info?sourceCatalog=2&serviceInstances=1` to include the optional
+`deepseek-service` descriptor (family `deepseek`, origin `service`). Both
+parameters are required for that descriptor. This projection supports twelve
+IDs including the historical alias. Current installs use up to eleven. Service
+controls require their own scope and binding. Only the system gateway has
+an execution surface for these routes. DeepSeek Harness uses `deepseek-desktop` for its app and web profiles. Accept the
 historical live-only `deepseek-harness` descriptor without reusing its binding
-or granting creation on that route. The worker always advertises all configured
-sources to its private gateway.
+or granting creation on that route. The worker advertises only its own sources to the gateway.
 
 The `adapters` projection retains the original four identities in relative order.
 A new-only installation has no legacy Desktop routes. When a caller supports

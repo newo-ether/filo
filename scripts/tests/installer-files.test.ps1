@@ -177,7 +177,7 @@ try {
     $files = @()
     foreach ($relative in @('tools\filo.exe','scripts\system-service.ps1',
         'scripts\windows\Desktop-Identity.ps1','scripts\windows\Claude-Identity.ps1','scripts\windows\Claude-Components.ps1',
-        'scripts\windows\Component-Files.ps1','scripts\windows\Provider-Identity.ps1','scripts\windows\Provider-Patch.ps1',
+        'scripts\windows\Component-Files.ps1','scripts\windows\Provider-Identity.ps1','scripts\windows\Provider-Patch.ps1','scripts\windows\Provider-Service.ps1',
         'scripts\windows\Provider-Components.ps1','internal\nativeplugins\deepseek.mjs','internal\nativeplugins\opencode.mjs',
         'internal\nativeplugins\session-pipe.mjs',
         'scripts\resolve-desktop-runtime.ps1','scripts\windows\Desktop-Runtime.ps1',

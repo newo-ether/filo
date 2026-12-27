@@ -64,6 +64,12 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 	}
 	var claudeSurfaces []*claude.Adapter
 	for _, id := range ids {
+		if profile := sourceProfiles[id]; profile.systemOnly {
+			// Even a service-only installation needs a valid worker configuration.
+			// No session surface, plugin path or service key belongs to this account.
+			assembly.adapters = append(assembly.adapters, servicePlaceholder(id))
+			continue
+		}
 		if sourceProfiles[id].open != nil {
 			assembly.adapters = append(assembly.adapters, providerAdapter(id, directory, changed))
 			continue

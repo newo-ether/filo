@@ -31,13 +31,17 @@ Automation must redact the token before retaining installer output.
 ## Selected sources and identity
 
 Both service and private worker configuration use `sources`, an ordered array of
-one to eleven unique IDs. The registered IDs are `codex-desktop`, `codex-cli`,
+one to twelve unique IDs. The registered IDs are `codex-desktop`, `codex-cli`,
 `claude-code`, `claude-desktop`, `agora-desktop`, `opencode`, `opencode-desktop`,
-`deepseek-harness`, `deepseek-desktop`, `antigravity-cli` and `antigravity-desktop`.
-New installs use up to ten IDs. DeepSeek Harness uses the full session route
+`deepseek-harness`, `deepseek-desktop`, `deepseek-service`, `antigravity-cli` and `antigravity-desktop`.
+New installs use up to eleven IDs. DeepSeek Harness uses the full session route
 `deepseek-desktop` for both the app and web interface. The earlier live-only
 ID remains valid for reading old configurations. Setup merges the two
-choices on upgrade without altering the native session store.
+choices on upgrade without altering the native session store. The optional
+`deepseek-service` route is independent. The SYSTEM gateway authenticates
+the protected bridge directly, checking the installed store fingerprint, pipe
+server PID, same-account Node child and current dsh service PID on each call.
+The user worker has no session implementation or key for that route.
 An absent field preserves Desktop-only behavior. An explicit
 empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;

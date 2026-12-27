@@ -128,6 +128,7 @@ export function apply(ctx) {
   // Both native interfaces use the same session store. Never offer SDK or headless profiles.
   if (!profile?.home || !['desktop', 'web'].includes(profile.name)) return
   const source = 'deepseek-desktop'
+  if (source === 'deepseek-service' && profile.name !== 'web') return
   const path = resolve(profile.home)
   const store = process.platform === 'win32' ? path.toLowerCase() : path
   ctx.effect(() => {
@@ -143,7 +144,8 @@ export function apply(ctx) {
           return data
         }
         case 'session/page': {
-          const page = pageView(await api.page(request, signal))
+          // events is shared across 0.3 and 0.4. The page alias was removed in 0.4.
+          const page = pageView(await api.events(request, signal))
           const now = Date.now()
           for (const [id, until] of viewers) if (until <= now) viewers.delete(id)
           if (!request.beforeSeq) viewers.set(request.address.sessionId, now + 12000)
@@ -154,7 +156,7 @@ export function apply(ctx) {
         case 'session/selectModel': return api.selectModel(request)
         case 'session/rename': return api.rename(request)
         case 'session/cancel': {
-          const page = await api.page({ address: { kind: 'session', sessionId: request.sessionId }, maxMessages: 8 }, signal)
+          const page = await api.events({ address: { kind: 'session', sessionId: request.sessionId }, maxMessages: 8 }, signal)
           const last = page.records.map(record => record.event).findLast(e => e?.data?.turn)
           if (!last || last.type === 'turn/end' || last.data.turn !== request.turn) return { accepted: false }
           return api.cancel({ sessionId: request.sessionId })

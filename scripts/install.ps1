@@ -134,6 +134,7 @@ $sourceOptions=Get-FiloSourceOptions $worker $sources $CodexDaemonSocket $PSBoun
     $ClaudeBridgePort $PSBoundParameters.ContainsKey('ClaudeBridgePort') $Port -IgnoreExisting:(-not $existing)
 if ($ValidateOnly) {
     $null=New-FiloProviderPlan $BundleDirectory $client.Profile $client.Sid $sourceOptions.Sources
+    $null=New-FiloServicePlan $BundleDirectory $state $client.Sid $client.Profile $sourceOptions.Sources
     [pscustomobject]@{Client=$client.Name;Sources=$sources;Revision=$manifest.revision;Bind=$address;Port=$Port;SeparateCliRequired=$false;Changed=$false;InstalledStateChecked=$true}
     return
 }

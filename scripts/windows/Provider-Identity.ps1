@@ -1,5 +1,6 @@
 # Only local, profile-specific installation evidence. No application is run by setup.
 Set-StrictMode -Version 2
+. (Join-Path $PSScriptRoot 'Provider-Service.ps1')
 
 function Get-FiloDeepSeekInstallation {
     param([string]$Sid,[string]$Profile)
@@ -17,6 +18,7 @@ function Get-FiloDeepSeekInstallation {
 function Get-FiloProviderClients {
     param([string]$Profile,[string]$Sid,[string]$Account)
     $local=Join-Path $Profile 'AppData\Local'
+    Get-FiloDshServiceChoice $Sid $Profile $Account
     $npm=Join-Path $Profile 'AppData\Roaming\npm'
     $deep=Get-FiloDeepSeekInstallation $Sid $Profile
     if (-not $deep) { $deep=Join-Path $local 'Programs\DeepSeek Harness' }

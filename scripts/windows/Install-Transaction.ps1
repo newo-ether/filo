@@ -55,6 +55,7 @@ function Invoke-FiloInstall {
     $nativeUrl=if ($hasDesktop) { $endpoints.NativeUrl } else { '' }
     if ($hasDesktop -and -not $nativeUrl) { $nativeUrl='ws://127.0.0.1:7436' }
     $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker $Client.Profile $Client.Sid $SourceOptions.Sources
+    $servicePlan=New-FiloServicePlan $Bundle $safeState $Client.Sid $Client.Profile $SourceOptions.Sources
     $providerPlan=New-FiloProviderPlan $Bundle $Client.Profile $Client.Sid $SourceOptions.Sources
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
@@ -82,7 +83,7 @@ function Invoke-FiloInstall {
             }
             if (Test-Path -LiteralPath $safeState) {
                 foreach ($entry in @(Get-ChildItem -LiteralPath $safeState -Force)) {
-                    if ($entry.FullName -ieq $publicTokenPath) { continue }
+                    if ($entry.FullName -ieq $publicTokenPath -or ($servicePlan -and $entry.FullName -ieq $servicePlan.Root)) { continue }
                     Remove-Item -LiteralPath $entry.FullName -Recurse -Force
                 }
             }
@@ -120,6 +121,7 @@ function Invoke-FiloInstall {
         }
         Install-FiloClaudeComponents $componentPlan
         Install-FiloProviderComponents $providerPlan
+        Install-FiloProviderComponents $servicePlan
         if (-not $hasClaude -and (Test-Path -LiteralPath (Join-Path $Worker 'claude-mod.json'))) {
             Remove-Item -LiteralPath (Join-Path $Worker 'claude-mod.json') -Force
         }
@@ -167,6 +169,14 @@ function Invoke-FiloInstall {
         Wait-FiloEndpoint ("http://${probeBind}:$Port") (Join-Path $State 'token') $publicMode -FiloPath $filo
         if (-not (Test-Path -LiteralPath $filo -PathType Leaf)) { throw 'Fixed Filo entrypoint is missing' }
         Write-FiloUiOk 'Authenticated endpoint verified'
+        if ($SourceOptions.Sources -contains 'deepseek-service') {
+            $connection=Test-FiloDshAttachment $filo ("http://${probeBind}:$Port") (Join-Path $State 'token')
+            switch ($connection) {
+                'connected' { Write-FiloUiOk 'DeepSeek Harness service attached' }
+                'offline'   { Write-FiloUiOk 'DeepSeek Harness service configured for its next native start' }
+                default     { Write-Warning 'DeepSeek Harness service is installed but has not registered with Filo. Check the native plugin status.' }
+            }
+        }
         Remove-FiloRetiredImages $runtime
         Write-FiloUiCard -Title 'Installation Complete' -Tone ok -Rows @(
             [pscustomobject]@{ Label='Client';     Value=$Client.Name }
@@ -183,6 +193,10 @@ function Invoke-FiloInstall {
         Show-FiloAccessToken (Join-Path $State 'token')
     } catch {
         $failure=$_
+        if ($servicePlan -and $servicePlan.Written.Count) {
+            try { Restore-FiloComponentFiles $servicePlan $servicePlan.PublishLast }
+            catch { Write-FiloUiErr "Service component rollback: $($_.Exception.Message)" }
+        }
         if ($providerPlan -and $providerPlan.Written.Count) {
             try { Restore-FiloComponentFiles $providerPlan $providerPlan.PublishLast }
             catch { Write-FiloUiErr "Native component rollback: $($_.Exception.Message)" }

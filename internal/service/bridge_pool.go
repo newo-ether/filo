@@ -18,12 +18,13 @@ import (
 )
 
 type nativeHost struct {
-	pipe, storeID, sessionID string
-	key                      []byte
+	pipe, storeID, sessionID, profile string
+	servicePID                        uint32
+	key                               []byte
 }
 
 func (h nativeHost) call(ctx context.Context, method string, args, out any) error {
-	return bridgeCall(ctx, dialNativePipe, h.pipe, h.key, map[string]any{"storeId": h.storeID, "op": method, "request": args}, out)
+	return bridgeCall(ctx, h.dial, h.pipe, h.key, map[string]any{"storeId": h.storeID, "op": method, "request": args}, out)
 }
 
 type bridgePool struct{ dir, source string }
@@ -54,7 +55,14 @@ func (p *bridgePool) readHost(name string, key []byte, fingerprint string) (nati
 	if err != nil || len(data) > 512 || json.Unmarshal(data, &record) != nil || !hostStore.MatchString(record.StoreID) {
 		return nativeHost{}, false
 	}
-	return nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: record.StoreID, key: key}, true
+	h := nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: record.StoreID, key: key}
+	if p.source == serviceHarnessID {
+		if pid == 0 || !serviceStoreMatches(p.dir, h.storeID) {
+			return nativeHost{}, false
+		}
+		h.servicePID = uint32(pid)
+	}
+	return h, true
 }
 
 // Same-profile clients can share history. A dead registration is not evidence
@@ -90,12 +98,13 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 			var info struct {
 				Version   int
 				SessionID string
+				Profile   string
 			}
-			if err := h.call(bounded, "info", nil, &info); err != nil || info.Version != 1 {
+			if err := h.call(bounded, "info", nil, &info); err != nil || info.Version != 1 || h.servicePID != 0 && info.Profile != "web" {
 				result <- nativeHost{}
 				return
 			}
-			h.sessionID = info.SessionID
+			h.sessionID, h.profile = info.SessionID, info.Profile
 			result <- h
 		}()
 	}
@@ -118,7 +127,13 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 	if len(hosts) == 0 {
 		return nil, "", sourceUnsupported()
 	}
-	sort.Slice(hosts, func(i, j int) bool { return hosts[i].pipe < hosts[j].pipe })
+	sort.Slice(hosts, func(i, j int) bool {
+		// Prefer the native app only when no instance already owns the session.
+		if p.source == "deepseek-desktop" && (hosts[i].profile == "desktop") != (hosts[j].profile == "desktop") {
+			return hosts[i].profile == "desktop"
+		}
+		return hosts[i].pipe < hosts[j].pipe
+	})
 	parts := []string{p.source, fingerprint}
 	for _, h := range hosts {
 		parts = append(parts, h.storeID, h.pipe, h.sessionID)

@@ -16,6 +16,7 @@ clients are outside this Windows integration.
 | `opencode` | Selected live terminal route through the native TUI plugin |
 | `opencode-desktop` | Native OpenCode Desktop service and its session catalog |
 | `deepseek-desktop` | DeepSeek Harness app and web sessions through a shared Session Controller plugin |
+| `deepseek-service` | Explicit Windows dsh service integration with its own library, key and LocalSystem owner |
 | `antigravity-cli` | CLI hub with a process-owned presence lock for each attached conversation |
 | `antigravity-desktop` | Antigravity application hub with its own catalog and model access |
 
@@ -65,7 +66,11 @@ configuration. Never write provider secrets to receipts or ship test overrides.
 Offer the terminal and desktop clients as separate installation choices and
 Remote sources, including OpenCode and Antigravity. DeepSeek Harness has one
 product entry. Its launcher opens the app or web interface, both using the same
-Session Controller plugin. A shared native server
+Session Controller plugin. Resolve the session owner from the native store and live
+agent, independent of whether npm or Electron was installed first. Show a
+separate instance selector for an independently verified service. Changing
+availability never redirects an active conversation to another instance.
+A shared native server
 or backing store may supply common code and data. It grants no cross-client
 authority. Select the source explicitly and bind it to the actual native owner.
 

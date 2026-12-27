@@ -20,8 +20,9 @@ Filo offers up to ten choices under one Windows account. Codex Desktop, Codex
 CLI, Claude Code and Claude Desktop share the installer with [Agora Desktop,
 DeepSeek Harness, OpenCode and Antigravity](session-providers.md). OpenCode and
 Antigravity have separate desktop and terminal entries. DeepSeek Harness has
-one entry for its app and web interface. Selection is per native source and
-account, never per running process. Selecting a source automatically installs and
+one user entry for its app and web interface. When Windows hosts a distinct,
+verified [dsh service](#deepseek-harness-service), it gets a separate choice
+with the execution account in the label. Selecting a source automatically installs and
 configures all required Filo components, including the persistent Claude observer helper.
 The normal flow never asks users to copy the Mod, set an environment variable or load it manually.
 A selected integration is published only after its component installation succeeds. Every installed
@@ -160,11 +161,11 @@ the single unchanged Desktop runtime copy live under
 `%LOCALAPPDATA%\Filo` / `FiloStandalone` are deleted, never migrated.
 
 Gateway configuration, worker configuration and `launch.json` contain the same
-bounded `sources` array with one to ten entries. The loader also recognizes older
-configurations with eleven entries. Both historic Harness choices resolve to one
+bounded `sources` array with up to eleven current entries. The loader accepts
+twelve IDs including the historical live-only Harness alias. Both historic Harness choices resolve to one
 selection, including account-qualified aliases. Setup retires the redundant managed
 key and keeps unrelated plugin entries intact. `desktopSid` retains its
-compatibility name and identifies the original account for every selected source.
+compatibility name and identifies the selected user. Only the explicit dsh service integration runs under the service identity.
 Worker and Desktop native defaults are loopback ports 7437 and 7436. Without
 Desktop, the worker has no `appServerUrl` and both public and worker info report
 `sessionMode=multi-source`. Desktop installs retain the existing public/worker modes.
@@ -340,3 +341,30 @@ native Mod autoload and registration on each compatible Claude surface, and Agor
 acceptance remain distinct qualification gates. See
 [the connection contract](codex-connection-contract.md). Previously distributed
 global-routing packages remain withdrawn.
+
+## DeepSeek Harness service
+
+Choose **DeepSeek Harness (dsh, LocalSystem)** for an independent Windows
+service library. Select it explicitly, even when using Select all. The command
+line ID is `deepseek-service` with the usual optional Windows SID qualifier.
+Paired devices can run native actions as **LocalSystem**. The native approval
+policy still applies, including modes that run commands without asking.
+Service file transfer is disabled.
+
+Setup reads the local Service Control Manager registration for `dsh`. It
+requires NSSM, LocalSystem, an absolute Node executable and the installed
+`@deepseek-ai/dsh` web entry, and exactly one absolute `DSH_HOME` in
+`AppEnvironment` or `AppEnvironmentExtra`. It checks the selected user's
+association with the private local directory and rejects links, ambiguous
+overrides and a store shared with the user integration. Discovery runs no
+harness code and never reads the service credentials.
+
+The gateway keeps the service key, plugin and receipt in its protected
+`service\dsh` directory. Setup adds a versioned plugin entry to the service's
+`cordis.patch.yml`. Cordis can hot-reload it without changing how the service
+starts. Existing settings, sessions, account, web authentication, other plugins
+and native permissions stay in place. Unselect the integration to revoke
+the key and remove only its managed files and patch fragment. A changed home
+requires removing the old integration before selecting the replacement.
+If setup cannot verify a service, it leaves it alone. Ordinary app and web
+profiles keep their own user integration.

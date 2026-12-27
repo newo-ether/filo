@@ -10,8 +10,10 @@ not patch Codex, change its normal startup configuration, or automate the deskto
 
 ## Supported clients
 
-The Windows installer discovers up to ten sources and lets you pick any of them under
-one Windows account. Their Filo components install automatically.
+Windows setup discovers the native clients for one user and installs their Filo
+components automatically. A separately selectable DeepSeek Harness service
+runs as LocalSystem. It is excluded from bulk selection. See the
+[service account requirements](docs/windows-installer.md#deepseek-harness-service).
 
 | Client | What Agora can do |
 | --- | --- |
