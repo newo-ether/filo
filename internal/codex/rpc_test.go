@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/newo-ether/filo/internal/nativejson"
@@ -217,24 +218,28 @@ func TestMalformedInputAndEofRejectPendingAndBlockFuture(t *testing.T) {
 }
 
 func TestTimedOutRequestCanBeFollowedBySuccess(t *testing.T) {
-	f := newRpcFixture(t)
-	if _, err := f.rpc.RequestTimeout("slow", map[string]any{}, 20*time.Millisecond); err == nil ||
-		!strings.Contains(err.Error(), "timed out") {
-		t.Fatalf("timeout error = %v", err)
-	}
-	// The timed-out request was still written to the transport before it
-	// expired; consume that line before asserting on the follow-up request.
-	if packet := f.nextLine(t); packet["method"] != "slow" {
-		t.Fatalf("timed out request method = %v", packet["method"])
-	}
-	next := f.requestAsync(t, "next")
-	if packet := f.nextLine(t); packet["method"] != "next" {
-		t.Fatalf("next request method = %v", packet["method"])
-	}
-	f.feedLine(t, `{"id":1,"result":"late"}`)
-	f.feedLine(t, `{"id":2,"result":"ok"}`)
-	got := awaitResult(t, next)
-	if got.err != nil || got.value != "ok" {
-		t.Fatalf("next = %v, %v", got.value, got.err)
-	}
+	// Advance the timeout only once the transport goroutines have drained
+	// their work. Expiry during a blocked write is a separate failure mode.
+	synctest.Test(t, func(t *testing.T) {
+		f := newRpcFixture(t)
+		if _, err := f.rpc.RequestTimeout("slow", map[string]any{}, 20*time.Millisecond); err == nil ||
+			!strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("timeout error = %v", err)
+		}
+		// The timed-out request was still written to the transport before it
+		// expired; consume that line before asserting on the follow-up request.
+		if packet := f.nextLine(t); packet["method"] != "slow" {
+			t.Fatalf("timed out request method = %v", packet["method"])
+		}
+		next := f.requestAsync(t, "next")
+		if packet := f.nextLine(t); packet["method"] != "next" {
+			t.Fatalf("next request method = %v", packet["method"])
+		}
+		f.feedLine(t, `{"id":1,"result":"late"}`)
+		f.feedLine(t, `{"id":2,"result":"ok"}`)
+		got := awaitResult(t, next)
+		if got.err != nil || got.value != "ok" {
+			t.Fatalf("next = %v, %v", got.value, got.err)
+		}
+	})
 }
