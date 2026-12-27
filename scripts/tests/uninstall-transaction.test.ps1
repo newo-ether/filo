@@ -16,6 +16,20 @@ try {
     }
     $native=Join-Path $profile '.codex'; New-Item -ItemType Directory -Path $native -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $native 'history.jsonl'),'native history')
+    $state=Join-Path $root 'service'
+    New-Item -ItemType Directory -Path $state -Force | Out-Null
+    foreach ($file in @('token','config.json')) {
+        [IO.File]::WriteAllText((Join-Path $state $file),'preserve this fixture')
+    }
+    $result=@(Invoke-FiloUninstall -Bundle $fixture -Root $root -State $state -Worker '' -Sid '' -KeepSettings)
+    Assert (-not (Test-Path $program)) 'KeepSettings still removes the program'
+    Assert (($result -join ',') -notmatch 'preserve this fixture') 'Uninstall must not print settings or pairing'
+    foreach ($file in @('token','config.json')) {
+        Assert ([IO.File]::ReadAllText((Join-Path $state $file)) -ceq 'preserve this fixture') 'Private state is retained in place'
+    }
+    Assert (($events -join ',') -eq 'stop,firewall,path') 'Keeping settings still retires registrations'
+    $events.Clear()
+    New-Item -ItemType Directory -Path $program -Force | Out-Null
     foreach ($pass in @(1,2)) {
         Invoke-FiloUninstall -Bundle $fixture -Root $root -State (Join-Path $root 'service') -Worker '' -Sid '' | Out-Null
         Assert (-not (Test-Path $program) -and -not (Test-Path $root)) 'Both installed roots are removed even without configuration'

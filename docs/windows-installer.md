@@ -125,6 +125,22 @@ protected installed configuration and reports `InstalledStateChecked=false`.
 program directory and private data directory. Native authentication and history
 remain owned by their original clients.
 
+Agora Desktop Settings > Remote uses the same verified Windows bundle. An
+explicit `-Uninstall -KeepSettings` retires the service, registrations, native
+integrations and programs and leaves the private Filo state in place, including
+the account, endpoint, selected clients and access token. A subsequent install
+can reuse this state. Ordinary `-Uninstall` still removes both directories.
+For upgrades `-ReuseClients` selects the protected saved sources under the
+installation lock without opening the interactive menu. It refuses a missing
+configuration or an explicit selection. An explicit list can also retain
+previously installed sources that are temporarily unavailable.
+
+A Windows bundle with `managementVersion=1` supports both switches. Its manifest
+carries up to 256 earlier Git revisions in `ancestors` for offline comparison.
+Desktop can upgrade an installed clean ancestor to a verified bundled descendant.
+A missing comparison, unrelated snapshot or locally modified target must never
+trigger an automatic downgrade. Verify the ZIP and manifest before using this data.
+
 Executables use one fixed directory: `C:\Program Files\Filo\bin`. The installer
 adds it once to machine PATH and broadcasts the environment change, so a newly
 opened PowerShell can run `filo`. Scripts and the integrity manifest live under

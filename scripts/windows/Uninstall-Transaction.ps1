@@ -4,7 +4,7 @@
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
 function Invoke-FiloUninstall {
-    param([string]$Bundle,[string]$Root,[string]$State,[string]$Worker,[string]$Sid)
+    param([string]$Bundle,[string]$Root,[string]$State,[string]$Worker,[string]$Sid,[switch]$KeepSettings)
     $program=Get-FiloProgramRoot
     $accounts=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath })
     $profiles=@($accounts | ForEach-Object LocalPath)
@@ -36,13 +36,24 @@ function Invoke-FiloUninstall {
     Restore-FiloUserCodexCliPath $Sid $State
     Write-FiloUiOk 'Services, firewall rules, Mod components and PATH cleaned up'
     Write-FiloUiRail
-    Write-FiloUiStep 2 2 'Removing program and private data directories'
+    $targets=@($program)
+    if ($KeepSettings) {
+        Write-FiloUiStep 2 2 'Removing program files and keeping private settings'
+    } else {
+        Write-FiloUiStep 2 2 'Removing program and private data directories'
+        $targets+=$Root
+    }
     Remove-FiloLegacyDirectories $Root $profiles
-    foreach ($directory in @($program,$Root)) {
+    foreach ($directory in $targets) {
         if (Test-Path -LiteralPath $directory) {
             $safe=Assert-FiloPrivatePath $directory (Split-Path -Parent $directory)
             Remove-Item -LiteralPath $safe -Recurse -Force
         }
+    }
+    if ($KeepSettings) {
+        Write-FiloUiOk 'Program removed. Private settings and pairing retained.'
+        Write-Output 'Filo uninstalled: service, tasks, firewall, PATH and program removed. Private data retained.'
+        return
     }
     Write-FiloUiOk 'Program and private data removed'
     Write-FiloUiCard -Title 'Uninstall Complete' -Tone ok -Rows @(

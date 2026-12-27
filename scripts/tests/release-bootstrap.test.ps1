@@ -116,9 +116,9 @@ try {
     $payload = Join-Path $root $prefix
     New-Item -ItemType Directory -Path (Join-Path $payload 'scripts'),(Join-Path $payload 'tools') | Out-Null
     $capture = Join-Path $root 'forwarded.json'
-    $entryText = 'param([string]$BundleDirectory,[string[]]$Clients,[switch]$ListClients,[switch]$ValidateOnly,[switch]$Uninstall,[string]$Bind,[int]$Port=7435)' +
+    $entryText = 'param([string]$BundleDirectory,[string[]]$Clients,[switch]$ListClients,[switch]$ValidateOnly,[switch]$Uninstall,[switch]$ReuseClients,[switch]$KeepSettings,[string]$Bind,[int]$Port=7435)' +
         'if($BundleDirectory){throw ''Switch was converted to a positional directory''};' +
-        '[pscustomobject]@{Clients=$Clients;ListClients=[bool]$ListClients;ValidateOnly=[bool]$ValidateOnly;Uninstall=[bool]$Uninstall;Bind=$Bind;Port=$Port;ExplicitOptions=@($PSBoundParameters.Keys)}|ConvertTo-Json|Set-Content -LiteralPath ''' + $capture + ''''
+        '[pscustomobject]@{Clients=$Clients;ListClients=[bool]$ListClients;ValidateOnly=[bool]$ValidateOnly;Uninstall=[bool]$Uninstall;KeepSettings=[bool]$KeepSettings;ReuseClients=[bool]$ReuseClients;Bind=$Bind;Port=$Port;ExplicitOptions=@($PSBoundParameters.Keys)}|ConvertTo-Json|Set-Content -LiteralPath ''' + $capture + ''''
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\install-entry.ps1') -Destination (Join-Path $payload 'Install-Filo.ps1')
     [IO.File]::WriteAllText((Join-Path $payload 'scripts/install.ps1'),$entryText)
     foreach ($relative in @('tools/filo.exe','tools/filo-codex-shim.exe','tools/nssm.exe','tools/FiloBackground.exe')) {
@@ -181,6 +181,11 @@ function Receive-FiloReleaseFile {
     if (-not $received.ValidateOnly -or $received.Clients[0] -ne 'codex:fixture' -or $received.Port -ne 8888) {
         throw 'Bootstrap did not forward explicit installer options'
     }
+    & ([scriptblock]::Create($testScript)) -ValidateOnly -ReuseClients
+    $received=Get-Content -LiteralPath $capture -Raw | ConvertFrom-Json
+    if (-not $received.ReuseClients -or $received.KeepSettings) { throw 'Upgrade must reuse sources without retaining uninstall flags' }
+    Assert-Throws { & ([scriptblock]::Create($testScript)) -KeepSettings } 'requires Uninstall'
+    Assert-Throws { & ([scriptblock]::Create($testScript)) -ReuseClients -Clients 'codex' } 'without an explicit client list'
     Remove-Item -LiteralPath $capture
     $badHashScript = $testScript.Replace($goodHash,('0' * 64))
     try {
@@ -197,6 +202,9 @@ function Receive-FiloReleaseFile {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $admin = ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if ($admin) {
+        & ([scriptblock]::Create($testScript)) -Uninstall -KeepSettings
+        $received=Get-Content -LiteralPath $capture -Raw | ConvertFrom-Json
+        if (-not $received.Uninstall -or -not $received.KeepSettings) { throw 'KeepSettings lost while forwarding uninstall' }
         $callerProgress = $ProgressPreference
         try {
             $ProgressPreference = 'Continue'

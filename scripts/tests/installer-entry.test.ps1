@@ -70,9 +70,19 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
     $preserved=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly
     Assert (($preserved.Sources -join ',') -eq 'codex-cli,claude-code') 'Upgrade without source options preserves saved sources even while native clients are unavailable'
     Assert ($preserved.Bind -eq '127.0.0.1') 'Default upgrade preserves the existing public bind'
+    $unattended=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly -ReuseClients
+    Assert (($unattended.Sources -join ',') -eq 'codex-cli,claude-code') 'Unattended upgrade retains the actual saved selection'
+    $mixed=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly -Clients @('codex-cli','claude-code')
+    Assert (($mixed.Sources -join ',') -eq 'codex-cli,claude-code') 'Explicit edits retain selected offline clients'
     $wildcard=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly -Bind '0.0.0.0'
     Assert ($wildcard.Bind -eq '0.0.0.0') 'Packaged entry forwards an explicit wildcard bind through normal upgrade validation'
     Remove-Item -LiteralPath (Join-Path $statePath 'config.json')
+    foreach ($conflict in @(@{KeepSettings=$true},@{ReuseClients=$true;Clients=@('codex')},@{ReuseClients=$true})) {
+        $blocked=$false
+        try { & (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly @conflict | Out-Null }
+        catch { $blocked=$_.Exception.Message -match 'KeepSettings requires|ReuseClients' }
+        Assert $blocked 'KeepSettings must not install and ReuseClients must not fall back to a new selection'
+    }
     'PASS: real installer entry handles zero/one sources, validation and saved-source upgrade preservation'
 } finally {
     $safe=Assert-FiloPrivatePath $fixture ([IO.Path]::GetTempPath())

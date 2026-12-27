@@ -13,6 +13,8 @@ param(
     [switch]$ListClients,
     [switch]$ValidateOnly,
     [switch]$Uninstall,
+    [switch]$KeepSettings,
+    [switch]$ReuseClients,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,
@@ -23,6 +25,10 @@ param(
 $ErrorActionPreference='Stop'
 # Native remoting transports may serialize progress into a blocking stderr pipe.
 $ProgressPreference='SilentlyContinue'
+if ($KeepSettings -and -not $Uninstall) { throw 'KeepSettings requires Uninstall.' }
+if ($ReuseClients -and ($Uninstall -or $ListClients -or $PSBoundParameters.ContainsKey('Clients'))) {
+    throw 'ReuseClients is only valid for an upgrade without an explicit client list.'
+}
 if ($PSBoundParameters.ContainsKey('Clients') -and
     (-not $Clients -or @($Clients | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count)) {
     throw 'Clients must contain at least one non-empty client ID. Use -ListClients to discover IDs.'
@@ -74,22 +80,27 @@ if ($admin) {
 if ($Uninstall) {
     if (-not $admin) { throw 'Run the Filo installer as administrator' }
     if (-not $existing) {
-        Invoke-FiloUninstall -Bundle $BundleDirectory -Root $root -State $state -Worker '' -Sid ''
+        Invoke-FiloUninstall -Bundle $BundleDirectory -Root $root -State $state -Worker '' -Sid '' -KeepSettings:$KeepSettings
         return
     }
     $profile=Get-ItemPropertyValue -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($existing.desktopSid)" -Name ProfileImagePath
     $worker=Get-FiloWorkerState $root $profile $existing.desktopSid $existing.workerTokenPath
-    Invoke-FiloUninstall -Bundle $BundleDirectory -Root $root -State $state -Worker $worker -Sid $existing.desktopSid
+    Invoke-FiloUninstall -Bundle $BundleDirectory -Root $root -State $state -Worker $worker -Sid $existing.desktopSid -KeepSettings:$KeepSettings
     return
 }
 
-$detected=@(Get-FiloClients)
-$selected=@(if ($Clients) { Resolve-FiloSelection $detected $Clients }
+if ($ReuseClients -and -not $existing) { throw 'ReuseClients requires an existing installation.' }
+$detected=@(if (-not $ReuseClients) { Get-FiloClients })
+$saved=@(if ($existing) { Get-FiloSavedClients $existing })
+# An installed integration may be temporarily offline. Keep it available in an
+# explicit selection too, without adding a second copy of a detected client.
+$detectedIds=@($detected | Where-Object { $_.PSObject.Properties['Id'] } | ForEach-Object { $_.Id })
+$choices=$detected + @($saved | Where-Object { $_.Id -notin $detectedIds })
+$selected=@(if ($Clients) { Resolve-FiloSelection $choices $Clients }
+    elseif ($ReuseClients) { $saved }
     elseif ($existing) {
-        $saved = @(Get-FiloSavedClients $existing)
         if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $ValidateOnly) { $saved }
         else {
-            $choices = @($detected) + @($saved | Where-Object { $_.Id -notin @($detected.Id) })
             Select-FiloClients -Clients $choices -InitialIds @($saved.Id)
         }
     }

@@ -14,6 +14,8 @@ param(
     [switch]$ListClients,
     [switch]$ValidateOnly,
     [switch]$Uninstall,
+    [switch]$KeepSettings,
+    [switch]$ReuseClients,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,
@@ -22,8 +24,12 @@ param(
     [ValidateRange(1024,65535)][int]$Port = 7435
 )
 $installerOptions = @{}
-foreach ($name in @('Clients','ListClients','ValidateOnly','Uninstall','Bind','Port','CodexDaemonSocket','ClaudeBridgePort','CopyClaudeMod','ClaudeModDirectory')) {
+foreach ($name in @('Clients','ListClients','ValidateOnly','Uninstall','KeepSettings','ReuseClients','Bind','Port','CodexDaemonSocket','ClaudeBridgePort','CopyClaudeMod','ClaudeModDirectory')) {
     if ($PSBoundParameters.ContainsKey($name)) { $installerOptions[$name] = $PSBoundParameters[$name] }
+}
+if ($KeepSettings -and -not $Uninstall) { throw 'KeepSettings requires Uninstall.' }
+if ($ReuseClients -and ($Uninstall -or $ListClients -or $installerOptions.ContainsKey('Clients'))) {
+    throw 'ReuseClients is only valid for an upgrade without an explicit client list.'
 }
 if ($installerOptions.ContainsKey('Clients') -and
     (-not $Clients -or @($Clients | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count)) {

@@ -9,6 +9,8 @@ param(
     [switch]$ListClients,
     [switch]$ValidateOnly,
     [switch]$Uninstall,
+    [switch]$KeepSettings,
+    [switch]$ReuseClients,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,

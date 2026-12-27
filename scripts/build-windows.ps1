@@ -161,7 +161,12 @@ $afterSource = Get-FiloSourceIdentity $repo
 if ($source.Head -cne $afterSource.Head -or $source.Sha256 -cne $afterSource.Sha256 -or $source.Modified -ne $afterSource.Modified) {
     throw 'Source changed during the build; the candidate cannot be installed'
 }
+# A desktop shipping a verified offline bundle may only upgrade an ancestor.
+# Never infer update direction from ZIP timestamps or hexadecimal revision order.
+$ancestors=@(& git -C $repo rev-list --max-count=256 --skip=1 $source.Head)
+if ($LASTEXITCODE -ne 0) { throw 'Cannot identify bundled upgrade ancestry' }
 $manifest = @{revision=$revision;kind='windows-candidate';goVersion=$goVersion;
+    ancestors=$ancestors;managementVersion=1;
     sourceRevision=$source.Head;sourceModified=$source.Modified;sourceSha256=$source.Sha256;files=$files}
 [IO.File]::WriteAllText((Join-Path $target 'manifest.json'),($manifest|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 . (Join-Path $repo 'scripts\windows\Install-Support.ps1')

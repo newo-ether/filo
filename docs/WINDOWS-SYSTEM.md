@@ -14,6 +14,8 @@ tokens abort before interruption and remain unchanged; only an absent token is
 generated. Other earlier-layout configuration and private credentials are not
 migrated. Installation verifies worker and encrypted public readiness. Uninstall
 removes those directories and the owned service, tasks, firewall and PATH entry.
+With `-Uninstall -KeepSettings` only the program directory is removed and the
+private state remains under the same ACLs for a subsequent reinstall.
 See [the installer contract](windows-installer.md) for shutdown and failure behavior.
 
 The public gateway admits `0.0.0.0`, `127.0.0.1` or an explicit tailnet IPv4 bind.
