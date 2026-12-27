@@ -14,16 +14,31 @@ main() {
         *) die "Supported processors are x86-64 and ARM64." ;;
     esac
     asset=filo-linux-$arch
+    # Extract the bootstrap flag before considering any network request.
+    # Rotate untouched arguments once, preserving quoting and their order.
+    src=
+    remaining=$#
+    while [ "$remaining" -gt 0 ]; do
+        opt=$1
+        shift
+        remaining=$((remaining - 1))
+        case "$opt" in
+            --offline)
+                [ "$remaining" -gt 0 ] || die "Missing release directory."
+                folder=$1
+                shift
+                remaining=$((remaining - 1)) ;;
+            --offline=*) folder=${opt#--offline=} ;;
+            *) set -- "$@" "$opt"; continue ;;
+        esac
+        [ -z "$src" ] || die "Specify only one offline release."
+        case "$folder" in ''|--*) die "Missing release directory." ;; esac
+        src=$(CDPATH='' cd -- "$folder" && pwd -P) || die "Invalid release directory."
+    done
     action=install
     case "${1-}" in
         install|upgrade|status|uninstall|list-clients|start|stop|restart|pair|identity) action=$1; shift ;;
     esac
-    src=
-    if [ "${1-}" = --offline ]; then
-        [ "$#" -ge 2 ] || die "Missing release directory."
-        src=$(CDPATH='' cd -- "$2" && pwd -P) || die "Invalid release directory."
-        shift 2
-    fi
     case "${HOME-}" in /*) ;; *) die "No absolute home directory." ;; esac
     work=$(mktemp -d "$HOME/.filo-setup.XXXXXXXXXX")
     trap 'rm -f -- "$work/$asset" "$work/checksums-linux.txt"; rmdir -- "$work"' EXIT

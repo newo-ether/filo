@@ -23,6 +23,7 @@ cat > bin/curl <<'CURL'
 #!/bin/sh
 set -eu
 out=
+if [ -n "${OFFLINE_SENTINEL-}" ]; then : > "$OFFLINE_SENTINEL"; exit 98; fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o) out=$2; shift ;;
@@ -55,6 +56,17 @@ reject() {
 unset FILO_VERSION FAULT
 base=$(sh install.sh identity --offline "$FIXTURE")
 printf '%s' "$base" | grep -q '"product":"Filo"'
+export OFFLINE_SENTINEL="$d/network-attempt"
+ln -s "$FIXTURE" "$d/release with spaces"
+[ "$base" = "$(sh install.sh identity --json --offline "$d/release with spaces")" ]
+[ "$base" = "$(sh -s -- "--offline=$FIXTURE" identity --json < install.sh)" ]
+reject --json --offline
+reject --offline ""
+reject --offline "$FIXTURE" --json --offline "$FIXTURE"
+reject --json --offline=
+reject --json --offline --json
+[ ! -e "$OFFLINE_SENTINEL" ] || { echo 'Offline mode attempted a download' >&2; exit 1; }
+unset OFFLINE_SENTINEL
 [ "$base" = "$(sh -s -- identity < install.sh)" ]
 [ "$base" = "$(FILO_VERSION=v9.8.7 sh install.sh identity)" ]
 FILO_VERSION='v1.2.3/extra' reject
