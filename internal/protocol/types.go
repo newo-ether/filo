@@ -39,14 +39,15 @@ type Session struct {
 // MessageActions are native authorizations on one visible branch anchor.
 // Revision is opaque and separate from the payload cache digest.
 type MessageActions struct {
-	MessageID   string `json:"messageId"`
-	Revision    string `json:"revision"`
-	Regenerate  bool   `json:"regenerate,omitempty"`
-	Fork        bool   `json:"fork,omitempty"`
-	Edit        bool   `json:"edit,omitempty"`
-	Delete      bool   `json:"delete,omitempty"`
-	BranchIndex int    `json:"branchIndex"`
-	BranchCount int    `json:"branchCount"`
+	MessageID        string `json:"messageId"`
+	Revision         string `json:"revision"`
+	Regenerate       bool   `json:"regenerate,omitempty"`
+	Fork             bool   `json:"fork,omitempty"`
+	ForkConversation bool   `json:"forkConversation,omitempty"`
+	Edit             bool   `json:"edit,omitempty"`
+	Delete           bool   `json:"delete,omitempty"`
+	BranchIndex      int    `json:"branchIndex"`
+	BranchCount      int    `json:"branchCount"`
 }
 
 // MessageTokenUsage is reported by the owner of one visible assistant message.

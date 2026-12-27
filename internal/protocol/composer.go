@@ -22,14 +22,16 @@ type GenerationParameters struct {
 
 // ComposerOptions carries native values. Absent switches are unavailable.
 type ComposerOptions struct {
-	BudgetEnabled *bool                 `json:"budgetEnabled,omitempty"`
-	BudgetTokens  *int                  `json:"budgetTokens,omitempty"`
-	CodeExecution *bool                 `json:"codeExecution,omitempty"`
-	GoogleSearch  *bool                 `json:"googleSearch,omitempty"`
-	NativeSearch  *bool                 `json:"nativeSearch,omitempty"`
-	WebSearch     *bool                 `json:"webSearch,omitempty"`
-	Shell         *bool                 `json:"shell,omitempty"`
-	Parameters    *GenerationParameters `json:"parameters,omitempty"`
+	// Nil means unsupported or unchanged. Empty string follows the global default.
+	SystemPromptID *string               `json:"systemPromptId,omitempty"`
+	BudgetEnabled  *bool                 `json:"budgetEnabled,omitempty"`
+	BudgetTokens   *int                  `json:"budgetTokens,omitempty"`
+	CodeExecution  *bool                 `json:"codeExecution,omitempty"`
+	GoogleSearch   *bool                 `json:"googleSearch,omitempty"`
+	NativeSearch   *bool                 `json:"nativeSearch,omitempty"`
+	WebSearch      *bool                 `json:"webSearch,omitempty"`
+	Shell          *bool                 `json:"shell,omitempty"`
+	Parameters     *GenerationParameters `json:"parameters,omitempty"`
 }
 
 // ComposerState supplements existing model and runtime settings. Level and
@@ -70,4 +72,18 @@ type ComposerTool struct {
 	Name        Text `json:"name"`
 	Description Text `json:"description"`
 	Tokens      int  `json:"tokens"`
+}
+
+// ComposerPreview contains picker metadata only. Prompt contents stay on the host.
+type ComposerPreview struct {
+	Model                string            `json:"model"`
+	Prompts              []PromptChoice    `json:"prompts"`
+	ActiveSystemPromptID string            `json:"activeSystemPromptId,omitempty"`
+	ContextWindow        int               `json:"contextWindow,omitempty"`
+	ContextTokens        int               `json:"contextTokens"`
+	ContextBreakdown     *ContextBreakdown `json:"contextBreakdown,omitempty"`
+}
+type PromptChoice struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }

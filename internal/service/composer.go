@@ -116,6 +116,12 @@ func parseAdapterSettings(input map[string]any, draft bool) (protocol.SessionSet
 	for name, value := range change {
 		switch name {
 		case "expectedModel":
+		case "systemPromptId":
+			id, ok := value.(string)
+			if !ok || id != "" && !validPromptID(id) {
+				return settings, invalid
+			}
+			patch.SystemPromptID = &id
 		case "budgetTokens":
 			v, ok := value.(float64)
 			if !ok || v < 1 || v > 1048576 || v != float64(int(v)) {

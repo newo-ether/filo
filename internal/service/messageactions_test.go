@@ -17,7 +17,7 @@ type actionFixture struct {
 func (*actionFixture) Scope(context.Context) (string, error) { return "test-desktop", nil }
 func (*actionFixture) Page(_ context.Context, id, _ string) (protocol.ConversationPage, error) {
 	m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "m", TurnID: "t", Role: "assistant",
-		Actions: &protocol.MessageActions{MessageID: "m", Revision: "2", BranchIndex: 0, BranchCount: 2, Fork: true}}, Text: "reply"}
+		Actions: &protocol.MessageActions{MessageID: "m", Revision: "2", BranchIndex: 0, BranchCount: 2, Fork: true, ForkConversation: true}}, Text: "reply"}
 	return protocol.ConversationPage{Messages: []protocol.Message{m},
 		Queued: []protocol.QueuedInput{{ID: "pending", Text: "file", AttachmentCount: 2}}}, nil
 }
@@ -32,7 +32,7 @@ func (f *actionFixture) MessageAction(ctx context.Context, id string, a messageA
 	if a.Action == "previous" {
 		return actionReceipt{Accepted: true, TargetMessageID: "m"}, nil
 	}
-	if a.Action != "fork" {
+	if a.Action != "fork" && a.Action != "forkConversation" {
 		return actionReceipt{}, sourceAccessChanged()
 	}
 	f.accepted.Add(1)
@@ -48,7 +48,7 @@ func TestMessageActionsRequireAnExactSessionGrantAndRevision(t *testing.T) {
 		status, raw := adapterRequest(t, c, "GET", path+"/topology", nil, nil)
 		var page protocol.TopologyPage
 		if status != 200 || json.Unmarshal(raw, &page) != nil || len(page.Nodes) != 1 || page.Nodes[0].Actions == nil ||
-			!page.Nodes[0].Actions.Fork || page.Nodes[0].Actions.BranchCount != 2 ||
+			!page.Nodes[0].Actions.Fork || !page.Nodes[0].Actions.ForkConversation || page.Nodes[0].Actions.BranchCount != 2 ||
 			len(page.Queued) != 1 || page.Queued[0].AttachmentCount != 2 ||
 			page.Access == nil || page.Access.Capabilities.Controls.MessageActions != allow {
 			t.Fatalf("topology %d %s", status, raw)
@@ -85,8 +85,15 @@ func TestMessageActionsRequireAnExactSessionGrantAndRevision(t *testing.T) {
 				t.Fatalf("invalid sibling receipt %s", data)
 			}
 		}
+		forkPath, data := adapterRequest(t, c, "POST", path+"/message-action", map[string]any{
+			"accessBinding": binding, "action": "forkConversation", "messageId": "m", "revision": "2",
+		}, nil)
+		var result actionReceipt
+		if (forkPath == 200) != allow || allow && (json.Unmarshal(data, &result) != nil || result.SessionID != "new-chat") {
+			t.Fatalf("conversation fork grant=%v code=%d %s", allow, forkPath, data)
+		}
 		code := send(path, binding, "2", "")
-		if allow && (code != 200 || f.accepted.Load() != 1) || !allow && (code != 501 || f.accepted.Load() != 0) {
+		if allow && (code != 200 || f.accepted.Load() != 2) || !allow && (code != 501 || f.accepted.Load() != 0) {
 			t.Fatalf("grant=%v code=%d calls=%d", allow, code, f.accepted.Load())
 		}
 	}

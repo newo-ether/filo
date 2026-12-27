@@ -44,7 +44,7 @@ func readMessageAction(m map[string]any) (messageAction, bool) {
 	case "edit":
 		a.Text, _ = m["text"].(string)
 		return a, len(m) == 4 && strings.TrimSpace(a.Text) != "" && len(a.Text) <= 256*1024
-	case "regenerate", "fork", "delete", "previous", "next":
+	case "regenerate", "fork", "forkConversation", "delete", "previous", "next":
 		return a, len(m) == 3
 	}
 	return a, false
@@ -69,7 +69,7 @@ func (v *adapterView) messageAction(w *tracking, ctx context.Context, id string,
 		return sourceAccessChanged()
 	}
 	if !receipt.Accepted || startsTurn != (receipt.TurnID != "") || len(receipt.TurnID) > 1024 ||
-		(a.Action == "fork") != (receipt.SessionID != "") ||
+		(a.Action == "fork" || a.Action == "forkConversation") != (receipt.SessionID != "") ||
 		receipt.SessionID != "" && (!validSessionRef(receipt.SessionID) || id == receipt.SessionID) {
 		return sourceAccessChanged()
 	}

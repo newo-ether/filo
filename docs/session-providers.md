@@ -115,6 +115,10 @@ may return the selected native anchor as `targetMessageId`, so a client can wait
 for the exact branch and settle its layout before revealing it. Earlier owners may
 omit the anchor. Queued inputs preserve their order, stable ID and optional
 `attachmentCount` through page and topology reads.
+The selected tail can also grant `forkConversation` for the top menu. That
+operation clones the entire selected path, including any final protocol rows.
+The per-message `fork` still stops at its chosen answer. Both return a new
+session ID and require the same current binding and graph revision.
 Deletion of the entire conversation through a message action is refused.
 
 ### OpenCode

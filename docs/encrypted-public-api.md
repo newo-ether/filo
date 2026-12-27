@@ -386,6 +386,22 @@ demand. Omit the session only for a creatable draft. This read returns group
 availability, display names, descriptions and token estimates. It conveys no
 permission to run tools. Keep schemas, prompts and endpoint settings private.
 
+A present `composer.systemPromptId` means this source can select a saved system
+prompt. An empty string inherits the computer's global default. Omission in a
+patch preserves the current selection. Only the native owner resolves the ID
+and applies it to the conversation. A deleted or conflicted choice must be
+replaced before use.
+
+Use `POST /v1/composer-preview` under the same scoped adapter for a read-only
+preview. Include `nativeScopeId` and `settings`. A draft sends its chosen model
+and any first-send overrides. An existing chat also sends its `sessionId` and
+`accessBinding` and limits `settings` to the current model. The response has
+`model`, `prompts` containing IDs and titles, and an optional
+`activeSystemPromptId` for the global default. A draft may additionally receive
+`contextWindow`, `contextTokens` and `contextBreakdown` from one native estimate
+with zero message tokens. Discard the sample when the binding, model or draft
+changes. No chat, completion, upload or prompt body is involved.
+
 The optional `composer` patch inside session settings names `expectedModel` and
 changes only supplied controls. Budget, provider switches, Web Search, Shell,
 individual group changes and the complete six nullable generation parameters

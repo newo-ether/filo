@@ -47,6 +47,10 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 		case http.MethodPost:
 			return v.create(w, r)
 		}
+	case "/v1/composer-preview":
+		if r.Method == http.MethodPost {
+			return v.composerPreview(w, r)
+		}
 	case "/v1/composer-tools":
 		if r.Method == http.MethodGet {
 			return v.composerTools(w, r)
