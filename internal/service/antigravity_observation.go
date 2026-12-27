@@ -35,15 +35,21 @@ func (p *gravityProvider) ownerGrant(ctx context.Context, id string) (string, *p
 }
 
 func (p *gravityProvider) liveCapabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {
-	if p.kind == "hub" {
-		return gravityDesktopCapabilities(), nil
-	}
 	d, err := p.directory(ctx)
 	if err != nil && !errors.Is(err, protocol.ErrSessionGone) {
 		return snapshotCapabilities(), err
 	}
+	return d.capabilities(p.kind), nil
+}
+
+func (d gravityDirectory) capabilities(kind string) protocol.AdapterCapabilities {
 	if len(d.hosts) == 0 {
-		return snapshotCapabilities(), nil
+		return snapshotCapabilities()
 	}
-	return gravityCLICapabilities(), nil
+	if kind == "hub" && len(d.hosts) == 1 {
+		return gravityDesktopCapabilities()
+	}
+	// Create requires one unambiguous owner. Existing rows retain their
+	// per-conversation controls even when several owners publish models.
+	return gravityCLICapabilities()
 }

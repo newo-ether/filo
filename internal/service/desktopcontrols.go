@@ -6,10 +6,29 @@ import (
 	"github.com/newo-ether/filo/internal/nativejson"
 	"github.com/newo-ether/filo/internal/protocol"
 	"net/http"
+	"slices"
 )
 
 type desktopController interface {
 	DesktopControl(context.Context, string, string, map[string]any) error
+}
+
+func (v *adapterView) permitsMode(mode string) bool {
+	if v.Capabilities.Controls == nil || !v.Capabilities.Controls.Permission {
+		return false
+	}
+	catalog := v.Capabilities.PermissionCatalog
+	if catalog != nil && !slices.Contains(catalog.Modes, mode) {
+		return false
+	}
+	switch v.Family {
+	case "deepseek":
+		// Preserve only the two modes understood by earlier DSH owners.
+		return harnessPreset(mode) != "" && (catalog != nil || mode == "ask" || mode == "full")
+	case "codex":
+		return codex.PermissionPreset(mode) != nil
+	}
+	return false
 }
 
 func (v *adapterView) desktopControl(w *tracking, ctx context.Context, id, action string, input map[string]any) error {
@@ -17,7 +36,7 @@ func (v *adapterView) desktopControl(w *tracking, ctx context.Context, id, actio
 	if !ok {
 		return v.unsupported(w)
 	}
-	if action == "compact" && len(input) != 0 || action == "permission" && (len(input) != 1 || codex.PermissionPreset(nativejson.Text(input["mode"])) == nil) {
+	if action == "compact" && len(input) != 0 || action == "permission" && (len(input) != 1 || !v.permitsMode(nativejson.Text(input["mode"]))) {
 		return CodexRpcError("Invalid desktop control", -32602)
 	}
 	if err := target.DesktopControl(ctx, id, action, input); err != nil {

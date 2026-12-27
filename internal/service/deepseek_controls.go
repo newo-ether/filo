@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,18 +56,28 @@ func (p *harnessProvider) Models(ctx context.Context) ([]protocol.Model, error) 
 	return harnessModels(ctx, h)
 }
 func harnessModels(ctx context.Context, h nativeHost) ([]protocol.Model, error) {
-	var data struct {
-		Groups []struct {
-			ID     string
-			Models []struct {
-				ID, Name  string
-				Reasoning struct{ Efforts []struct{ ID string } }
-			}
-		}
-	}
+	var data harnessModelCatalog
 	if err := h.call(ctx, "models/catalog", nil, &data); err != nil {
 		return nil, err
 	}
+	return data.models()
+}
+
+type harnessModelCatalog struct {
+	Default harnessModel
+	Groups  []struct {
+		ID     string
+		Models []struct {
+			ID, Name  string
+			Reasoning struct {
+				DefaultEffort string
+				Efforts       []struct{ ID string }
+			}
+		}
+	}
+}
+
+func (data harnessModelCatalog) models() ([]protocol.Model, error) {
 	models := []protocol.Model{}
 	for _, g := range data.Groups {
 		for _, m := range g.Models {
@@ -81,6 +92,14 @@ func harnessModels(ctx context.Context, h nativeHost) ([]protocol.Model, error) 
 				if e.ID != "" {
 					item.ReasoningEfforts = append(item.ReasoningEfforts, e.ID)
 				}
+			}
+			item.IsDefault = item.ID == data.Default.key()
+			effort := m.Reasoning.DefaultEffort
+			if item.IsDefault && data.Default.ReasoningEffort != "" && slices.Contains(item.ReasoningEfforts, data.Default.ReasoningEffort) {
+				effort = data.Default.ReasoningEffort
+			}
+			if effort != "" && slices.Contains(item.ReasoningEfforts, effort) {
+				item.DefaultReasoningEffort = protocol.Known(&effort)
 			}
 			models = append(models, item)
 		}
@@ -188,8 +207,8 @@ func (p *harnessProvider) DesktopControl(ctx context.Context, id, action string,
 	return sourceUnsupported()
 }
 func (row harnessSession) permission(ctx context.Context, mode string) error {
-	preset := map[string]string{"ask": "workspace-write", "full": "danger-full-access"}[mode]
-	if preset == "" {
+	preset := harnessPreset(mode)
+	if preset == "" || !row.host.supportsPermission(mode) {
 		return sourceUnsupported()
 	}
 	return row.accepted(ctx, "permission", map[string]any{"preset": preset})
@@ -242,12 +261,15 @@ func (row harnessSession) prompt(ctx context.Context, text, client string) (prot
 func (p *harnessProvider) Create(ctx context.Context, text, client string, s protocol.SessionSettings) (protocol.Session, protocol.SendReceipt, error) {
 	var empty protocol.Session
 	var receipt protocol.SendReceipt
-	if !uuidPattern.MatchString(client) || s.ServiceTier.Known || initialPermission(ctx) == "guardian" {
+	if !uuidPattern.MatchString(client) || s.ServiceTier.Known {
 		return empty, receipt, sourceUnsupported()
 	}
 	h, err := p.defaultHost(ctx)
 	if err != nil {
 		return empty, receipt, err
+	}
+	if mode := initialPermission(ctx); mode != "" && !h.supportsPermission(mode) {
+		return empty, receipt, sourceUnsupported()
 	}
 	var out struct{ SessionID string }
 	if err = h.call(ctx, "session/create", struct{}{}, &out); err != nil {

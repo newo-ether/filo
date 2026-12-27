@@ -110,6 +110,7 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 	page.Messages = assignGroupIDs(page.Messages)
 	if page.Runtime != nil {
 		runtime := *page.Runtime
+		settleInterruptedCompactions(page.Messages, runtime)
 		runtime.ServiceTierKnown = protocol.Known(runtime.ServiceTier.Known)
 		hasUserMessage := runtime.ActiveTurnHasUserMessage.Known && runtime.ActiveTurnHasUserMessage.Value
 		if !hasUserMessage && runtime.ActiveTurnID != nil {
@@ -479,5 +480,25 @@ func preview(value protocol.Optional[protocol.Text]) protocol.Optional[protocol.
 func slicesReverse[T any](values []T) {
 	for left, right := 0, len(values)-1; left < right; left, right = left+1, right-1 {
 		values[left], values[right] = values[right], values[left]
+	}
+}
+
+// Run after copying/grouping the source rows and before computing revisions.
+// Some owners only report a start and an idle runtime after interruption.
+// A disconnected read, an unknown state or a standalone active compact has
+// no such evidence. Never turn those into a failed operation.
+func settleInterruptedCompactions(messages []protocol.Message, runtime protocol.Runtime) {
+	ended := runtime.ActiveTurnID == nil && !runtime.Compacting &&
+		(runtime.Status == "idle" || runtime.Status == "failed" || runtime.Status == "stopped" || runtime.Status == "interrupted" || runtime.Status == "completed")
+	for i := range messages {
+		m := &messages[i]
+		if m.Compaction != "running" {
+			continue
+		}
+		done := runtime.CompletedTurnID
+		if ended || done.Known && done.Value != nil && m.TurnID == *done.Value &&
+			(runtime.ActiveTurnID == nil || *runtime.ActiveTurnID != m.TurnID) && !runtime.Compacting {
+			m.Compaction = "failed"
+		}
 	}
 }

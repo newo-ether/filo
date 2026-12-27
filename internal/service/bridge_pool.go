@@ -20,6 +20,7 @@ import (
 type nativeHost struct {
 	pipe, storeID, sessionID, profile string
 	servicePID                        uint32
+	permissionCatalog                 *protocol.PermissionCatalog
 	key                               []byte
 }
 
@@ -96,15 +97,17 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 		count++
 		go func() {
 			var info struct {
-				Version   int
-				SessionID string
-				Profile   string
+				Version           int
+				SessionID         string
+				Profile           string
+				PermissionCatalog *protocol.PermissionCatalog
 			}
 			if err := h.call(bounded, "info", nil, &info); err != nil || info.Version != 1 || h.servicePID != 0 && info.Profile != "web" {
 				result <- nativeHost{}
 				return
 			}
 			h.sessionID, h.profile = info.SessionID, info.Profile
+			h.permissionCatalog = info.PermissionCatalog
 			result <- h
 		}()
 	}

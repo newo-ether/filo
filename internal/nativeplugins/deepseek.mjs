@@ -117,8 +117,9 @@ async function contextMeter(api, sessionId, signal) {
     const pressure = snapshot?.values?.contextPressure
     const tokens = pressure?.projectedTokens ?? pressure?.pressureTokens
     const window = pressure?.contextWindow
-    if (Number.isSafeInteger(tokens) && tokens >= 0 && Number.isSafeInteger(window) && window > 0)
-      return { tokens, window }
+    const hasCount = Number.isSafeInteger(tokens) && tokens >= 0
+    const hasWindow = Number.isSafeInteger(window) && window > 0
+    if (hasCount || hasWindow) return { ...(hasCount && { tokens }), ...(hasWindow && { window }) }
   } catch { /* older stores and hosts may not have this optional projection */ }
 }
 
@@ -134,6 +135,18 @@ function listView(items, pending) {
       running: s.running, agentAvailable: s.agentAvailable, queue, question,
       projections: { values: { title: v.title, permissions: v.permissions, modelSelection: v.modelSelection } } }
   }) }
+}
+
+// Restrict choices to the presets for which Remote has explicit semantics
+// and warnings. A plugin can register or withdraw Auto during the session.
+function permissionCatalog(service) {
+  const allowed = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
+  try {
+    const data = service?.catalog?.()
+    const modes = data?.options?.map(option => option.value) ?? service?.names
+    const available = Array.isArray(modes) ? modes : ['workspace-write', 'danger-full-access']
+    return { modes: allowed.filter(name => available.includes(name)), default: data?.defaultPreset }
+  } catch { return { modes: [] } }
 }
 
 export function apply(ctx) {
@@ -152,7 +165,7 @@ export function apply(ctx) {
       const api = ctx.sessionController
       const signal = AbortSignal.timeout(30000)
       switch (op) {
-        case 'info': return { version: 1, profile: profile.name }
+        case 'info': return { version: 1, profile: profile.name, permissionCatalog: permissionCatalog(ctx.permissionPresets) }
         case 'session/list': {
           const { items } = await api.list({}, signal)
           const data = listView(items, pending)
@@ -192,9 +205,10 @@ export function apply(ctx) {
           const agent = (await api.resolveAgent(id)).agent
           if (!agent || agent.session.id !== id) return { accepted: false }
           if (op === 'permission') {
-            if (!['workspace-write', 'danger-full-access'].includes(request.preset)) return { accepted: false }
-            ctx.permissionPresets.set(agent.session, request.preset)
-            return { accepted: true }
+            const presets = ctx.permissionPresets
+            if (!permissionCatalog(presets).modes.includes(request.preset)) return { accepted: false }
+            await presets.set(agent.session, request.preset)
+            return { accepted: typeof presets.current !== 'function' || presets.current(agent.session) === request.preset }
           }
           if (compacting.has(id)) return { accepted: false }
           compacting.add(id)

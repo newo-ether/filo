@@ -190,12 +190,7 @@ func (row harnessSession) runtime(page *protocol.ConversationPage, turn string) 
 	if effort := selection.ReasoningEffort; effort != "" {
 		r.Effort = protocol.Known(&effort)
 	}
-	switch v.Permissions.CurrentValue {
-	case "workspace-write":
-		r.Permission = "ask"
-	case "danger-full-access":
-		r.Permission = "full"
-	}
+	r.Permission = harnessMode(v.Permissions.CurrentValue)
 	if row.Running && turn != "" {
 		r.ActiveTurnID = &turn
 		r.Status = "active"

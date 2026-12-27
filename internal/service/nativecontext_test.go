@@ -11,9 +11,9 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
-func TestNativeMeterKeepsZeroAndRejectsIncompleteOrOutOfRange(t *testing.T) {
+func TestNativeMeterKeepsMeasuredZeroAndOnlyReportsKnownFields(t *testing.T) {
 	for _, n := range []float64{0, 8000, 16385, -1, 1.5, math.NaN(), math.Inf(1), 1 << 31} {
-		for _, window := range []float64{16384, 0, .8, -1, math.Inf(1), 1 << 31} {
+		for _, window := range []float64{16384, .8, -1, math.Inf(1), 1 << 31} {
 			r := &protocol.Runtime{}
 			c := &nativeContext{Tokens: &n, Window: window}
 			c.apply(r)
@@ -28,8 +28,14 @@ func TestNativeMeterKeepsZeroAndRejectsIncompleteOrOutOfRange(t *testing.T) {
 	r := &protocol.Runtime{}
 	missing.apply(r)
 	(&nativeContext{Window: 500}).apply(r)
-	if r.ContextTokens != nil || r.ContextWindow != nil {
-		t.Fatal("missing usage reported as zero")
+	if r.ContextTokens != nil || r.ContextWindow == nil || *r.ContextWindow != 500 {
+		t.Fatal("missing usage reported as zero or actual window lost")
+	}
+	r = &protocol.Runtime{}
+	n := 0.0
+	(&nativeContext{Tokens: &n}).apply(r)
+	if r.ContextTokens == nil || *r.ContextTokens != 0 || r.ContextWindow != nil {
+		t.Fatal("unknown limit or measured zero lost")
 	}
 }
 
@@ -70,7 +76,23 @@ const api={events:async()=>({records:[]}),list:async()=>({items:[
  {sessionId:'x',blank:true,projections:{values}},
  {sessionId:'y',blank:true,projections:{values:{sessionListMetadata:{lastPromptAt:3}}}}
 ]})}
-apply({sessionController:api,profileContext:{name:'web',home:'.'},effect:f=>f()})
+const choices=['read-only','workspace-write','danger-full-access','unrecognized']
+let active='workspace-write'
+const permissionPresets={
+ catalog:()=>({options:choices.map(value=>({value})),defaultPreset:'workspace-write'}),
+ current:()=>active,set:(_session,value)=>{active=value}
+}
+api.resolveAgent=async id=>({agent:{session:{id}}})
+apply({sessionController:api,permissionPresets,profileContext:{name:'web',home:'.'},effect:f=>f()})
+assert.deepEqual((await rpc({op:'info'})).permissionCatalog,{modes:choices.slice(0,3),default:'workspace-write'})
+const choose=async preset=>(await rpc({op:'permission',request:{sessionId:'y',preset}})).accepted
+assert.equal(await choose('auto'),false)
+assert.equal(await choose('guardian'),false)
+assert.equal(await choose('read-only'),true)
+assert.equal(active,'read-only')
+choices.push('auto')
+assert.equal(await choose('auto'),true)
+assert.equal(await choose('workspace-write'),true)
 const rows=(await rpc({op:'session/list'})).items
 assert.equal(rows[0].blank,true)
 assert.equal(rows[1].blank,false)
@@ -93,7 +115,12 @@ assert.equal((await read()).context.tokens,1000)
 contextPressure.projectedTokens=0
 assert.equal((await read()).context.tokens,0)
 delete contextPressure.contextWindow
+assert.deepEqual((await read()).context,{tokens:0})
+delete contextPressure.projectedTokens
+delete contextPressure.pressureTokens
 assert.equal((await read()).context,undefined)
+contextPressure.contextWindow=1048576
+assert.deepEqual((await read()).context,{window:1048576})
 api.projections=async()=>{throw Error('unavailable')}
 assert.deepEqual((await read()).records,[])
 `,

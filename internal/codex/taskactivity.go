@@ -114,6 +114,18 @@ func (a *TaskActivity) Receive(method string, params any) {
 	if a.overflowed {
 		return
 	}
+	if method == "turn/completed" {
+		for _, entry := range a.entries {
+			if entry.message.Compaction == "running" {
+				entry.message.Compaction = "failed"
+				switch turn["status"] {
+				case "interrupted", "stopped", "cancelled", "canceled":
+					entry.message.Compaction = "stopped"
+				}
+				entry.complete = true
+			}
+		}
+	}
 	if method == "turn/completed" && taskActivityText(turn["status"]) == "failed" {
 		started := a.timestamp / 1000
 		projected := turnID
@@ -364,8 +376,10 @@ func (a *TaskActivity) merge(messages []protocol.Message, currentTurnID *string,
 	merged := make([]protocol.Message, 0, len(messages)+len(a.order))
 	for _, message := range messages {
 		merged = append(merged, before[message.ID]...)
-		if entry := a.entries[message.ID]; entry != nil && !preferPersisted && !settledShell(message) &&
-			(!entry.complete || message.Activity != nil && message.Activity.State == "running") {
+		if entry := a.entries[message.ID]; entry != nil &&
+			(message.Compaction == "running" && entry.complete && entry.message.Compaction != "" ||
+				message.Compaction == "" && !preferPersisted && !settledShell(message) &&
+					(!entry.complete || message.Activity != nil && message.Activity.State == "running")) {
 			merged = append(merged, entry.message)
 			continue
 		}

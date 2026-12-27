@@ -91,6 +91,26 @@ and session grants intersect before dispatch. The original handler must also
 implement that operation and validate current native ownership. An answer is
 bound to its request and turn independently of active message delivery.
 
+A source may publish `capabilities.permissionCatalog` with ordered `modes` and
+an optional `default`. A menu uses the intersection of the source, session and
+client-supported modes. The catalog grants no authority by itself. An explicit
+empty list removes the menu. Codex supports `ask`, `guardian` and `full`.
+DeepSeek Harness uses `read-only`, `ask` (native workspace write), `full`
+(native full access) and `auto` (experimental auto review, only when enabled
+by the owner). Older DeepSeek owners understand only `ask` and `full`.
+A client must label options by family and never translate Guardian into Auto.
+
+Only offer New Chat on a creation-capable source with an unambiguous owner,
+a live nonempty model list and writable model settings. Select the native
+default or a sole model. If several remain without a default, let the user
+choose before sending. An offline or cached model list alone cannot authorize
+creation. CLI routes attach only to running sessions.
+
+For a compact item with a known end to its turn and no completion event,
+project the unfinished item as `failed` or `stopped` using its existing ID.
+Preserve explicit successful completions, including earlier compactions in the
+same turn. Missing runtime data during a reconnect does not settle progress.
+
 ## Optional multi-source extension
 
 Protocol 2 discovery may include `extensions: {"multiAdapter": 1}` and up to four

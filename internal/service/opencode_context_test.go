@@ -49,11 +49,11 @@ func TestOpenCodeMeterTracksLatestNativeSampleAcrossCompact(t *testing.T) {
 		t.Fatal("pre-compact sample leaked")
 	}
 	s.Model.ProviderID = "missing"
-	if p.contextMeter(ctx, s, data) != nil {
+	if sample := p.contextMeter(ctx, s, data); sample == nil || sample.Window != 0 || sample.Tokens == nil || *sample.Tokens != 5610 {
 		t.Fatal("borrowed model limit")
 	}
 	c.fail = true
-	if p.contextMeter(ctx, s, data) != nil {
+	if sample := p.contextMeter(ctx, s, data); sample == nil || sample.Window != 0 || sample.Tokens == nil || *sample.Tokens != 5610 {
 		t.Fatal("failed optional read")
 	}
 	cmd, err := terminalAction("GET", "session/test/model", "", nil)

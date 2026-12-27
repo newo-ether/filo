@@ -384,6 +384,30 @@ type NativeTurn struct {
 	Error     any
 }
 
+// An interrupted compact can retain completed=false even after Codex has
+// finished the turn. Only an unfinished item inherits a terminal turn state.
+// Indexed completion markers with only type and id remain successful.
+func compactItemState(item map[string]any, turnStatus any) string {
+	switch item["status"] {
+	case "interrupted", "stopped", "cancelled", "canceled":
+		return "stopped"
+	case "failed":
+		return "failed"
+	case "completed":
+		return "completed"
+	}
+	if item["completed"] == true || item["completed"] != false && item["status"] != "inProgress" {
+		return "completed"
+	}
+	switch turnStatus {
+	case "interrupted", "stopped", "cancelled", "canceled":
+		return "stopped"
+	case "failed", "completed":
+		return "failed"
+	}
+	return "running"
+}
+
 // ProjectMessages projects newest turns first, optionally includes activity and
 // appends a terminal error message for failed turns.
 func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Message {
@@ -413,16 +437,7 @@ func ProjectMessages(turns []NativeTurn, includeActivity bool) []protocol.Messag
 				if identityString(item["id"]) == "" {
 					continue
 				}
-				switch {
-				case item["status"] == "failed":
-					compaction = "failed"
-				case item["status"] == "interrupted" || item["status"] == "stopped":
-					compaction = "stopped"
-				case item["completed"] == false || item["status"] == "inProgress":
-					compaction = "running"
-				default:
-					compaction = "completed"
-				}
+				compaction = compactItemState(item, turn.Status)
 			case includeActivity && typeName == "reasoning":
 				summaryParts, _ := item["summary"].([]any)
 				kept := make([]string, 0, len(summaryParts))

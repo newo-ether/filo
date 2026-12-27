@@ -226,7 +226,7 @@ func ProjectDesktop(value any, includeActivity bool, turnLimit float64) (protoco
 			}
 			for _, item := range t.Items {
 				if item["type"] == "contextCompaction" {
-					runtime.Compacting = item["completed"] == false || item["status"] == "inProgress"
+					runtime.Compacting = compactItemState(item, t.Status) == "running"
 				}
 			}
 		}

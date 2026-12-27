@@ -139,3 +139,13 @@ func verifyGravityEfforts(t *testing.T, a Adapter, id string, models []protocol.
 	}
 	t.Logf("%d exact effort plans from %d native variants", total, len(data.ClientModelConfigs))
 }
+
+func TestAntigravityCreateNeedsOneDesktopDestination(t *testing.T) {
+	for n := 0; n <= 2; n++ {
+		d := gravityDirectory{hosts: make([]gravityHost, n)}
+		caps := d.capabilities("hub")
+		if caps.Create != (n == 1) || caps.Models != (n > 0) || d.capabilities("cli").Create {
+			t.Fatalf("%d owners %+v", n, caps)
+		}
+	}
+}

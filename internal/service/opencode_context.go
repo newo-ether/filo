@@ -59,8 +59,12 @@ func (p *openCodeProvider) contextMeter(ctx context.Context, row openCodeSession
 			break
 		}
 	}
-	if total == 0 || ref.key() == "" {
+	if total == 0 {
 		return nil
+	}
+	meter := &nativeContext{Tokens: &total}
+	if ref.key() == "" {
+		return meter
 	}
 	path := "model"
 	if _, terminal := p.sessionAPI.(*terminalService); terminal {
@@ -71,12 +75,13 @@ func (p *openCodeProvider) contextMeter(ctx context.Context, row openCodeSession
 	defer cancel()
 	var models struct{ Data []codeModel }
 	if p.request(probe, path, nil, &models) != nil {
-		return nil
+		return meter
 	}
 	for _, m := range models.Data {
 		if m.ID == ref.ID && m.ProviderID == ref.ProviderID && m.Limit.Context > 0 {
-			return &nativeContext{Tokens: &total, Window: float64(m.Limit.Context)}
+			meter.Window = float64(m.Limit.Context)
+			break
 		}
 	}
-	return nil
+	return meter
 }

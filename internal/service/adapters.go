@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -89,6 +90,7 @@ func normalizedCaps(c protocol.AdapterCapabilities) (protocol.AdapterCapabilitie
 
 func readOnlyCaps(c protocol.AdapterCapabilities) protocol.AdapterCapabilities {
 	c.Controls = &protocol.SessionControls{}
+	c.PermissionCatalog = nil
 	c.CodexControls = false
 	c.Create, c.IdleSend, c.Stop, c.Rename, c.Archive, c.Uploads = false, false, false, false, false, false
 	c.ActiveSend, c.Settings = "unsupported", []string{}
@@ -341,6 +343,26 @@ func intersectCaps(c, allowed protocol.AdapterCapabilities) protocol.AdapterCapa
 		c.Controls = c.Controls.Intersect(*allowed.Controls)
 	} else if c.Controls != nil || allowed.Controls != nil {
 		c.Controls = &protocol.SessionControls{}
+	}
+	if c.Controls == nil || !c.Controls.Permission {
+		c.PermissionCatalog = nil
+	} else if c.PermissionCatalog == nil {
+		c.PermissionCatalog = allowed.PermissionCatalog
+	} else if a, b := c.PermissionCatalog, allowed.PermissionCatalog; b != nil {
+		common := &protocol.PermissionCatalog{Modes: []string{}}
+		for _, mode := range a.Modes {
+			if slices.Contains(b.Modes, mode) && !slices.Contains(common.Modes, mode) {
+				common.Modes = append(common.Modes, mode)
+			}
+		}
+		if a.Default == b.Default && slices.Contains(common.Modes, a.Default) {
+			common.Default = a.Default
+		}
+		c.PermissionCatalog = common
+	}
+	if catalog := c.PermissionCatalog; catalog != nil && len(catalog.Modes) == 0 {
+		c.Controls.Permission = false
+		c.PermissionCatalog = nil
 	}
 	c.CodexControls = c.CodexControls && allowed.CodexControls
 	c.Create = c.Create && allowed.Create

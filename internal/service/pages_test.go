@@ -467,3 +467,32 @@ func TestPartTextRangeMatchesUTF16Slicing(t *testing.T) {
 		}
 	}
 }
+
+func TestInterruptedCompactUsesOwnerStatusBeforeTopologyRevision(t *testing.T) {
+	id, next := "ended", "next"
+	for _, tc := range []struct {
+		name    string
+		runtime *protocol.Runtime
+		want    string
+	}{
+		{"terminal", &protocol.Runtime{Status: "idle", CompletedTurnID: protocol.Known(&id)}, "failed"},
+		{"idle", &protocol.Runtime{Status: "idle"}, "failed"},
+		{"live compaction", &protocol.Runtime{Status: "active", ActiveTurnID: &id, Compacting: true}, "running"},
+		{"standalone", &protocol.Runtime{Status: "idle", Compacting: true}, "running"},
+		{"later turn", &protocol.Runtime{Status: "active", ActiveTurnID: &next, CompletedTurnID: protocol.Known(&id)}, "failed"},
+		{"reconnecting", &protocol.Runtime{Status: "unknown"}, "running"},
+		{"unbound", nil, "running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &fakeReader{page: protocol.ConversationPage{Runtime: tc.runtime, Messages: []protocol.Message{
+				{MessageIdentity: protocol.MessageIdentity{ID: "first", TurnID: id, Role: "assistant", Compaction: "completed"}},
+				{MessageIdentity: protocol.MessageIdentity{ID: "last", TurnID: id, Role: "assistant", Compaction: "running"}},
+			}}}
+			got, err := ReadConversationPage(context.Background(), reader, "task", "", PageOptions{Activity: true, IncludeMetadata: true})
+			if err != nil || len(got.Nodes) != 2 || got.Nodes[0].Compaction != "completed" || got.Nodes[1].Compaction != tc.want ||
+				got.Messages[1].Compaction != tc.want || reader.page.Messages[1].Compaction != "running" {
+				t.Fatalf("terminal projection %+v %v", got, err)
+			}
+		})
+	}
+}

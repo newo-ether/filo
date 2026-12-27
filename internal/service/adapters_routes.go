@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
@@ -240,7 +239,7 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 	}
 	if raw, present := input["permission"]; present {
 		mode := nativejson.Text(raw)
-		if !v.Capabilities.Controls.Permission || codex.PermissionPreset(mode) == nil {
+		if !v.permitsMode(mode) {
 			return CodexRpcError("Invalid desktop permission", -32602)
 		}
 		ctx = context.WithValue(ctx, initialPermissionKey{}, mode)
