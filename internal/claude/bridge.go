@@ -204,24 +204,20 @@ func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input r
 		a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Claude Mod origin is not configured"})
 		return
 	}
-	if input.Headless {
-		// A headless engine has no mounted surface. Accept the binding only when
-		// a Desktop session record proves the native identity, so a bare CLI run
-		// can never claim the Desktop surface. The headless binding never carries
-		// the catalog anchor; it exists so phone prompts still deliver as the
-		// user's own turn while the tab is in the background.
-		records, _ := a.scanDesktopRecords(request.Context())
-		verified := false
-		for _, record := range records {
-			if record.EngineID == input.SessionID {
-				verified = true
-				break
-			}
+	// The phone can reopen a host directly while list_sessions is still
+	// unavailable. Match only complete, unambiguous native associations. This
+	// neither publishes a catalog nor grants control of any unregistered row.
+	var engineToHost, hostToEngine map[string]string
+	if input.Origin == "desktop" {
+		if records, complete := a.scanDesktopRecords(request.Context()); complete {
+			engineToHost, hostToEngine = catalogMappings(records)
 		}
-		if !verified {
-			a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Headless registration has no Desktop session record"})
-			return
-		}
+	}
+	// Without a mounted surface the native record is mandatory. A headless
+	// engine never owns the Desktop catalog slot.
+	if input.Headless && engineToHost[input.SessionID] == "" {
+		a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Headless registration has no Desktop session record"})
+		return
 	}
 	nonce, err := randomNonce()
 	if err != nil {
@@ -237,6 +233,21 @@ func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input r
 		return
 	}
 	notifyModCommand(old)
+	if input.Origin == "desktop" {
+		if engineToHost != nil {
+			a.engineToHost, a.hostToEngine = engineToHost, hostToEngine
+		} else if host, ok := a.engineToHost[input.SessionID]; ok {
+			// Never transfer a previous registration's proof to a new nonce.
+			delete(a.hostToEngine, host)
+			delete(a.engineToHost, input.SessionID)
+		}
+		for i := range a.catalog {
+			entry := &a.catalog[i]
+			if entry.EngineID != a.hostToEngine[entry.HostID] {
+				entry.EngineID = "" // no stale transcript until the next native listing
+			}
+		}
+	}
 	// Every registration rotates scope, including reconnect/reload. No account
 	// proof is available to coalesce identities across registrations.
 	a.registrations[input.SessionID] = &registration{nativeID: input.SessionID, nonce: nonce,

@@ -38,6 +38,16 @@ claims above still hold for the inspected build only.
 | Raw attachment Send | Native session directory grant and actual file consumption | Not granted by merely discovering a host send method |
 | Account usage | Native host usage tools | No admitted Filo account-usage path |
 
+On reconnect, the registered Local Code session can be read directly by its
+Desktop host ID before the first session listing. The bounded metadata scan
+must prove a unique host and engine pair. A new registration rotates the
+binding, never inherits an unproven alias and does not admit dormant sessions.
+These rows still require a successful native catalog request. A mounted engine
+without a unique mapping keeps its own engine ID. Identity checks use the
+existing 1024-record scan bound, independently of the 256-row catalog limit.
+An in-flight native listing is discarded if the mounted anchor changes before
+the result is published.
+
 When the list displays a Desktop host ID, effort updates resolve that same ID to
 the registered Code engine and recheck its live binding before queueing. A
 catalog-only row cannot change its anchor's effort. Acknowledgement leaves the

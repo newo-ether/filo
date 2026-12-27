@@ -97,7 +97,7 @@ func (a *Adapter) ValidateAccess(ctx context.Context, id, binding string) error 
 		}
 		return errors.New("Claude Mod native access binding changed")
 	}
-	if anchor := a.desktopAnchorLocked(); anchor != nil && binding != "" && binding == anchor.nonce {
+	if anchor := a.desktopAnchorLocked(); anchor != nil && binding != "" && binding == anchor.nonce && binding == a.catalogAnchor {
 		return nil
 	}
 	return errors.New("Claude Desktop catalog access binding changed")

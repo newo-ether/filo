@@ -509,9 +509,21 @@ func (a *Adapter) refreshCatalog(ctx context.Context) {
 	for _, id := range dropped {
 		a.changed(id)
 	}
+	// The active window can change while the bridge is fetching a list.
+	if protocol.AccessBinding(ctx) == "" {
+		ctx = protocol.WithAccessBinding(ctx, anchor.nonce)
+	}
 	listing, err := a.dispatchDesktopTool(ctx, "", "list_sessions", "", "")
-	records, complete := a.scanDesktopRecords(ctx)
+	var records map[string]*desktopRecordFile
+	var complete bool
+	if err == nil {
+		records, complete = a.scanDesktopRecords(ctx)
+	}
 	a.mu.Lock()
+	if a.desktopAnchorLocked() != anchor {
+		a.mu.Unlock()
+		return
+	}
 	a.catalogAt = a.now()
 	if err != nil {
 		a.mu.Unlock()
@@ -524,9 +536,7 @@ func (a *Adapter) refreshCatalog(ctx context.Context) {
 	}
 	merged, changedIDs := a.mergeCatalogLocked(live, records, complete)
 	a.catalog = merged
-	if current := a.desktopAnchorLocked(); current != nil {
-		a.catalogAnchor = current.nonce
-	}
+	a.catalogAnchor = anchor.nonce
 	a.mu.Unlock()
 	for _, id := range changedIDs {
 		a.changed(id)
@@ -556,12 +566,12 @@ func (a *Adapter) mergeCatalogLocked(live []catalogEntry, records map[string]*de
 		}
 		sort.Strings(hosts)
 		for _, hostID := range hosts {
-			if len(order) >= maxCatalogRows {
-				break
-			}
 			record := records[hostID]
 			entry, ok := byHost[hostID]
 			if !ok {
+				if len(order) >= maxCatalogRows {
+					continue
+				}
 				entry = catalogEntry{HostID: hostID, Title: record.Title, Cwd: record.Cwd,
 					Model: record.Model, Effort: record.Effort,
 					Archived: record.Archived, LastActivity: record.LastActivity}
@@ -603,16 +613,28 @@ func (a *Adapter) mergeCatalogLocked(live []catalogEntry, records map[string]*de
 
 func (a *Adapter) scanDesktopRecords(ctx context.Context) (map[string]*desktopRecordFile, bool) {
 	found := make(map[string]*desktopRecordFile)
+	conflicted := make(map[string]bool)
 	complete := walkDesktopMetadata(ctx, func(path string) bool {
 		record := parseDesktopRecordFile(path)
 		if record == nil {
 			return true
 		}
-		if _, exists := found[record.HostID]; !exists {
+		if prior := found[record.HostID]; prior != nil {
+			// A host can occur under different account directories. Neither
+			// file proves a unique route, even if the engine IDs agree.
+			conflicted[prior.EngineID], conflicted[record.EngineID] = true, true
+		} else {
 			found[record.HostID] = record
 		}
-		return len(found) <= maxCatalogRows
+		// The metadata walker bounds identity checks at 1024 records. Only
+		// the visible catalog is capped at maxCatalogRows.
+		return true
 	})
+	for host, record := range found {
+		if conflicted[record.EngineID] {
+			delete(found, host)
+		}
+	}
 	return found, complete
 }
 
