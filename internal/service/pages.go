@@ -353,6 +353,10 @@ func splitTextParts(messages []protocol.Message) []protocol.Message {
 				continues = message.TextContinues.Value
 			}
 			part.TextContinues = protocol.Known(continues)
+			if continues {
+				part.GenerationStatus = ""
+				part.Retry = nil
+			}
 			part.Text = protocol.Text(textRangeUnits(text, start, end))
 			parts = append(parts, part)
 			start = end
@@ -452,6 +456,12 @@ func presentationMessage(message protocol.Message) protocol.Message {
 		activity := *message.Activity
 		activity.Arguments = preview(activity.Arguments)
 		activity.Result = preview(activity.Result)
+		for _, value := range []**protocol.Text{&activity.ResultText, &activity.StructuredResult} {
+			if *value != nil {
+				limited := preview(protocol.Known(**value)).Value
+				*value = &limited
+			}
+		}
 		message.Activity = &activity
 	}
 	return message

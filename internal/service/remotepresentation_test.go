@@ -56,7 +56,7 @@ func TestDeferredShellKeepsRealExitCodeWithoutOutput(t *testing.T) {
 		m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "item"}, Activity: &protocol.Activity{
 			Type: "tool", ToolName: "execute_shell_command", Result: protocol.Known(raw)}}
 		page := protocol.ConversationPage{Messages: []protocol.Message{m}, Nodes: []protocol.MessageNode{MessageNode(m, nil)}}
-		previewToolBodies(&page)
+		previewToolBodies(&page, false)
 		a := page.Messages[0].Activity
 		if !a.Deferred || string(a.Result.Value) != `{"exit_code":`+code+`}` || m.Activity.Result.Value != raw {
 			t.Fatal(code)
@@ -68,7 +68,7 @@ func TestPreviewDoesNotAlterRevisionOrRetainedTool(t *testing.T) {
 	m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "item"}, Activity: &protocol.Activity{Type: "tool", Result: protocol.Known(protocol.Text(strings.Repeat("长", 5000)))}}
 	node := MessageNode(m, nil)
 	page := protocol.ConversationPage{Messages: []protocol.Message{m}, Nodes: []protocol.MessageNode{node}}
-	previewToolBodies(&page)
+	previewToolBodies(&page, false)
 	a := page.Messages[0].Activity
 	if !a.Deferred || len(a.Result.Value) > 1027 || page.Nodes[0].Revision != node.Revision || len(m.Activity.Result.Value) != 15000 || m.Activity.Deferred {
 		t.Fatal("payload mutation")

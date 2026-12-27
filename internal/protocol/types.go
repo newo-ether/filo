@@ -61,33 +61,48 @@ type MessageTokenUsage struct {
 	GenerationDurationMs      *int64 `json:"generationDurationMs,omitempty"`
 }
 
+// RetryProgress describes a live model retry. The client supplies localized text.
+type RetryProgress struct {
+	Attempt int `json:"attempt"`
+	Maximum int `json:"maximum"`
+}
+
 type MessageIdentity struct {
-	TokenUsage    *MessageTokenUsage `json:"tokenUsage,omitempty"`
-	Actions       *MessageActions    `json:"actions,omitempty"`
-	ModelName     string             `json:"modelName,omitempty"`
-	Compaction    string             `json:"compaction,omitempty"`
-	Phase         string             `json:"phase,omitempty"`
-	ID            string             `json:"id"`
-	TurnID        string             `json:"turnId"`
-	GroupID       string             `json:"groupId,omitempty"`
-	NativeID      string             `json:"nativeId,omitempty"`
-	TextOffset    Optional[int]      `json:"textOffset,omitzero"`
-	TextContinues Optional[bool]     `json:"textContinues,omitzero"`
-	ClientID      *string            `json:"clientId"`
-	Role          string             `json:"role"`
-	Timestamp     Number             `json:"timestamp"`
-	Error         Optional[bool]     `json:"error,omitzero"`
+	GenerationStatus string             `json:"generationStatus,omitempty"`
+	ErrorCode        string             `json:"errorCode,omitempty"`
+	Retry            *RetryProgress     `json:"retry,omitempty"`
+	TokenUsage       *MessageTokenUsage `json:"tokenUsage,omitempty"`
+	Actions          *MessageActions    `json:"actions,omitempty"`
+	ModelName        string             `json:"modelName,omitempty"`
+	Compaction       string             `json:"compaction,omitempty"`
+	Phase            string             `json:"phase,omitempty"`
+	ID               string             `json:"id"`
+	TurnID           string             `json:"turnId"`
+	GroupID          string             `json:"groupId,omitempty"`
+	NativeID         string             `json:"nativeId,omitempty"`
+	TextOffset       Optional[int]      `json:"textOffset,omitzero"`
+	TextContinues    Optional[bool]     `json:"textContinues,omitzero"`
+	ClientID         *string            `json:"clientId"`
+	Role             string             `json:"role"`
+	Timestamp        Number             `json:"timestamp"`
+	Error            Optional[bool]     `json:"error,omitzero"`
 }
 
 type Activity struct {
-	Deferred   bool              `json:"deferred,omitempty"`
-	Type       string            `json:"type"`
-	ToolName   string            `json:"toolName,omitempty"`
-	Arguments  Optional[Text]    `json:"arguments,omitzero"`
-	Result     Optional[Text]    `json:"result,omitzero"`
-	State      string            `json:"state,omitempty"`
-	DurationMs Optional[float64] `json:"durationMs,omitzero"`
-	ImagePath  Optional[string]  `json:"imagePath,omitzero"`
+	DisplayName      string            `json:"displayName,omitempty"`
+	Target           string            `json:"target,omitempty"`
+	DisplayState     string            `json:"displayState,omitempty"`
+	ProgressFraction *float64          `json:"progressFraction,omitempty"`
+	ResultText       *Text             `json:"resultText,omitempty"`
+	StructuredResult *Text             `json:"structuredResult,omitempty"`
+	Deferred         bool              `json:"deferred,omitempty"`
+	Type             string            `json:"type"`
+	ToolName         string            `json:"toolName,omitempty"`
+	Arguments        Optional[Text]    `json:"arguments,omitzero"`
+	Result           Optional[Text]    `json:"result,omitzero"`
+	State            string            `json:"state,omitempty"`
+	DurationMs       Optional[float64] `json:"durationMs,omitzero"`
+	ImagePath        Optional[string]  `json:"imagePath,omitzero"`
 }
 
 type Artifact struct {
