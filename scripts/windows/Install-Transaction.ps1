@@ -57,6 +57,7 @@ function Invoke-FiloInstall {
     $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker $Client.Profile $Client.Sid $SourceOptions.Sources
     $servicePlan=New-FiloServicePlan $Bundle $safeState $Client.Sid $Client.Profile $SourceOptions.Sources
     $providerPlan=New-FiloProviderPlan $Bundle $Client.Profile $Client.Sid $SourceOptions.Sources
+    $terminalPlan=New-FiloElevatedTerminalPlan $safeState $providerPlan $SourceOptions.Sources
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
     Write-FiloUiStep 1 4 'Stopping Filo services, tasks and supervisors'
@@ -83,6 +84,7 @@ function Invoke-FiloInstall {
             }
             if (Test-Path -LiteralPath $safeState) {
                 foreach ($entry in @(Get-ChildItem -LiteralPath $safeState -Force)) {
+                    if ($terminalPlan -and $terminalPlan.Snapshots.ContainsKey($entry.FullName)) { continue }
                     if ($entry.FullName -ieq $publicTokenPath -or ($servicePlan -and $entry.FullName -ieq $servicePlan.Root)) { continue }
                     Remove-Item -LiteralPath $entry.FullName -Recurse -Force
                 }
@@ -122,6 +124,7 @@ function Invoke-FiloInstall {
         Install-FiloClaudeComponents $componentPlan
         Install-FiloProviderComponents $providerPlan
         Install-FiloProviderComponents $servicePlan
+        if ($terminalPlan) { Install-FiloProviderComponents $terminalPlan }
         if (-not $hasClaude -and (Test-Path -LiteralPath (Join-Path $Worker 'claude-mod.json'))) {
             Remove-Item -LiteralPath (Join-Path $Worker 'claude-mod.json') -Force
         }
@@ -193,6 +196,10 @@ function Invoke-FiloInstall {
         Show-FiloAccessToken (Join-Path $State 'token')
     } catch {
         $failure=$_
+        if ($terminalPlan -and $terminalPlan.Written.Count) {
+            try { Restore-FiloComponentFiles $terminalPlan }
+            catch { Write-FiloUiErr "OpenCode registration rollback: $($_.Exception.Message)" }
+        }
         if ($servicePlan -and $servicePlan.Written.Count) {
             try { Restore-FiloComponentFiles $servicePlan $servicePlan.PublishLast }
             catch { Write-FiloUiErr "Service component rollback: $($_.Exception.Message)" }

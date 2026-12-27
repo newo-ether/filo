@@ -13,7 +13,11 @@ import (
 // terminalService implements the same session API as the Desktop service.
 // Only a live TUI route can originate an ID. Neither a service record nor
 // persisted history grants CLI access.
-type terminalService struct{ *bridgePool }
+type terminalHosts interface {
+	hosts(context.Context) ([]nativeHost, string, error)
+}
+
+type terminalService struct{ terminalHosts }
 
 func (p *terminalService) discover(ctx context.Context, _ func(context.Context) error) (string, error) {
 	hosts, scope, err := p.hosts(ctx)

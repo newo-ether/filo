@@ -120,6 +120,10 @@ function Resolve-FiloSelection {
     if ($sids.Count -ne 1) { throw 'Choose native sources belonging to the same Windows account. Use full client IDs to disambiguate.' }
     return $selected
 }
+function Test-FiloExplicitSelection {
+    param($Client)
+    return (Get-FiloClientSource $Client) -in @('deepseek-service','opencode-admin')
+}
 function Select-FiloClients {
     param([object[]]$Clients, [string[]]$InitialIds = @())
     if (-not $Clients.Count) { throw 'No supported native sources found. Install or open the intended native client, then discover again.' }
@@ -208,10 +212,10 @@ function Select-FiloClients {
                 }
                 65 {
                     $activeSid = $Clients[$cursor].Sid
-                    $eligible = @($Clients | Where-Object { $_.Supported -and $_.Sid -eq $activeSid -and (Get-FiloClientSource $_) -ne 'deepseek-service' })
+                    $eligible = @($Clients | Where-Object { $_.Supported -and $_.Sid -eq $activeSid -and -not (Test-FiloExplicitSelection $_) })
                     $allChecked = ($eligible.Count -gt 0) -and (@($eligible | Where-Object { -not $checked.ContainsKey($_.Id) }).Count -eq 0)
-                    # Bulk selection must never grant service-account execution.
-                    $explicit=@($Clients | Where-Object { $_.Sid -eq $activeSid -and (Get-FiloClientSource $_) -eq 'deepseek-service' -and $checked.ContainsKey($_.Id) })
+                    # Bulk selection must never grant privileged execution.
+                    $explicit=@($Clients | Where-Object { $_.Sid -eq $activeSid -and (Test-FiloExplicitSelection $_) -and $checked.ContainsKey($_.Id) })
                     $checked.Clear()
                     foreach ($kept in $explicit) { $checked[$kept.Id]=$true }
                     if (-not $allChecked) {

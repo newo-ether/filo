@@ -7,7 +7,7 @@ function Get-FiloConfiguredSources {
     if ($values.Count -lt 1 -or $values.Count -gt 12 -or $Config.sources -is [string]) { throw 'Expected one to twelve installed Filo sources' }
     $seen = @{}
     foreach ($value in $values) {
-        if ($value -isnot [string] -or $value -cnotin @('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','opencode-desktop','deepseek-harness','deepseek-desktop','deepseek-service','antigravity-cli','antigravity-desktop') -or $seen.ContainsKey($value)) {
+        if ($value -isnot [string] -or $value -cnotin @('codex-desktop','codex-cli','claude-code','claude-desktop','agora-desktop','opencode','opencode-admin','opencode-desktop','deepseek-harness','deepseek-desktop','deepseek-service','antigravity-cli','antigravity-desktop') -or $seen.ContainsKey($value)) {
             throw 'Invalid or duplicate configured Filo source'
         }
         $seen[$value] = $true
@@ -25,7 +25,7 @@ function Get-FiloSavedClients {
     } | Select-Object -Unique)
     foreach ($source in $sources) {
         $id = if ($source -eq 'deepseek-desktop') { 'deepseek-harness' } else { $source }
-        $name = if ($id -eq 'deepseek-harness') { 'DeepSeek Harness' } elseif ($id -eq 'deepseek-service') { 'DeepSeek Harness (dsh, LocalSystem)' } else { $id }
+        $name = if ($id -eq 'deepseek-harness') { 'DeepSeek Harness' } elseif ($id -eq 'deepseek-service') { 'DeepSeek Harness (dsh, LocalSystem)' } elseif ($id -eq 'opencode-admin') { 'OpenCode CLI (Admin)' } else { $id }
         [pscustomobject]@{Id=($id + ':' + $sid);Source=$source;Sid=$sid;Profile=$profile;
             Name=($name + ' (' + $sid + ')');Supported=$true;Detail='Previously installed integration; native availability is checked at runtime'}
     }

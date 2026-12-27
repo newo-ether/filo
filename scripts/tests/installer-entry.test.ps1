@@ -33,7 +33,7 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
     foreach($name in @('Worker-Update','Host-Lifecycle','Uninstall-Transaction')) {
         [IO.File]::WriteAllText((Join-Path $modules ($name+'.ps1')), '# No OS interaction in entry fixture')
     }
-    [IO.File]::WriteAllText((Join-Path $modules 'Install-Transaction.ps1'),"function New-FiloServicePlan {}`nfunction New-FiloProviderPlan {}`nfunction Invoke-FiloInstall { throw 'Validation must never mutate an installation' }")
+    [IO.File]::WriteAllText((Join-Path $modules 'Install-Transaction.ps1'),"function New-FiloServicePlan {}`nfunction New-FiloElevatedTerminalPlan {}`nfunction New-FiloProviderPlan {}`nfunction Invoke-FiloInstall { throw 'Validation must never mutate an installation' }")
     $global:FiloEntryRoot=$fixture
     foreach($privileged in @($false,$true)) {
     $global:FiloEntryAdmin=$privileged

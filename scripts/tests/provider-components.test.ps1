@@ -55,6 +55,23 @@ try {
     $same=Plan $all
     Install-FiloProviderComponents $same
     Assert ($same.Written.Count -eq 0) 'Repeated selection is byte-stable'
+    # One plugin and one unchanged user key even when both terminal types are selected.
+    $service=Join-Path $base 'service'
+    $terminal=Join-Path $service 'opencode-admin.key'
+    $userKey=Join-Path $root 'opencode.key'
+    $savedKey=Snapshot $userKey
+    $admin=@('opencode-admin')
+    $adminOnly=Plan $admin
+    $selected=New-FiloElevatedTerminalPlan $service $adminOnly $admin
+    Assert (-not (Test-Path $terminal)) 'Elevated preflight only'
+    Install-FiloProviderComponents $selected
+    Assert (Test-FiloComponentBytes (Snapshot $terminal) $savedKey) 'Uses the existing plugin registration'
+    $both=Plan ($all+$admin)
+    $second=New-FiloElevatedTerminalPlan $service $both ($all+$admin)
+    Install-FiloProviderComponents $second
+    Assert ($second.Written.Count -eq 0) 'Adding a regular source reuses the plugin key'
+    Install-FiloProviderComponents (New-FiloElevatedTerminalPlan $service $same $all)
+    Assert (-not (Test-Path $terminal) -and (Test-FiloComponentBytes (Snapshot $userKey) $savedKey)) 'Deselecting Admin preserves the live ordinary plugin'
     $key=Snapshot $agora
     $lost=Join-Path $plugin 'tui.mjs'
     Remove-Item -LiteralPath $lost

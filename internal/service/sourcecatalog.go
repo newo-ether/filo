@@ -35,6 +35,7 @@ var sourceProfiles = map[string]sourceProfile{
 	"deepseek-harness":    {artifacts: workspaceOnly, family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
 	"deepseek-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
 	"opencode":            {artifacts: workspaceOnly, family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
+	elevatedTerminalID:    {artifacts: noArtifacts, systemOnly: true, splitClient: true, family: "opencode", origin: "cli", ceiling: elevatedTerminalCapabilities},
 	"opencode-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
 	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora, structuredUploads: true, artifacts: nativeAttachments},
 	codexDesktopSource:    {family: "codex", artifacts: workspaceAndVideoCache, origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},

@@ -209,7 +209,7 @@ func TestEveryTerminalProfileRejectsRemoteCreation(t *testing.T) {
 	var adapters []Adapter
 	native, fallback := newAdapterFixture(), newAdapterFixture()
 	for id, profile := range sourceProfiles {
-		if profile.origin != "cli" {
+		if profile.origin != "cli" || profile.systemOnly { // System-only terminals have no private command endpoint.
 			continue
 		}
 		a := fixtureAdapter(id, native, nil)

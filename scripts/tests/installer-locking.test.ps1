@@ -41,6 +41,7 @@ function Get-FiloInstallBind { param($Requested,$Existing) if($Requested){$Reque
 '@)
     [IO.File]::WriteAllText((Join-Path $modules 'Install-Transaction.ps1'),@'
 function New-FiloServicePlan {}
+function New-FiloElevatedTerminalPlan {}
 function New-FiloProviderPlan {
     param($Bundle,$Profile,$Sid,$Sources)
     $global:FiloLockPlans++

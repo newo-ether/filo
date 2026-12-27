@@ -1,10 +1,8 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"path/filepath"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -42,16 +40,4 @@ func serviceStoreMatches(dir, storeID string) bool {
 	}
 	b, err := io.ReadAll(io.LimitReader(file, 8193))
 	return err == nil && len(b) <= 8192 && json.Unmarshal(b, &r) == nil && r.Schema == 1 && r.Owner == "filo-service-dsh" && r.Sid == "S-1-5-18" && hostStore.MatchString(storeID) && r.Store == storeID
-}
-
-func (h nativeHost) dial(ctx context.Context, name string) (net.Conn, error) {
-	conn, err := dialNativePipe(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if h.servicePID != 0 && !isHarnessServicePipe(conn, h.servicePID) {
-		conn.Close()
-		return nil, sourceUnsupported()
-	}
-	return conn, nil
 }

@@ -48,7 +48,8 @@ function New-FiloProviderPlan {
     param([string]$Bundle,[string]$Profile,[string]$Sid,[string[]]$Sources)
     $root=Join-Path $Profile 'AppData\Local\Filo\providers'
     $receipt=Join-Path $root '.filo-components.json'
-    $wanted=@($Sources | Where-Object { $_ -cin @('agora-desktop','opencode','deepseek-harness','deepseek-desktop') } | Sort-Object -Unique)
+    $wanted=@($Sources | ForEach-Object { if ($_ -eq 'opencode-admin') { 'opencode' } else { $_ } } |
+        Where-Object { $_ -cin @('agora-desktop','opencode','deepseek-harness','deepseek-desktop') } | Sort-Object -Unique)
     if (-not $wanted.Count -and -not (Test-Path -LiteralPath $receipt)) { return }
     if ($Sid -notmatch '^S-1-(5-21|12-1)-[0-9-]+$') { throw 'Invalid provider account' }
     $Profile=Assert-FiloComponentPath $Profile
@@ -177,5 +178,28 @@ function Install-FiloProviderComponents {
     } catch {
         Restore-FiloComponentFiles $Plan $Plan.PublishLast
         throw
+    }
+}
+
+# The protected copy is derived from the exact preflight snapshot, never a
+# profile path supplied to the service. State already has the gateway ACL.
+function New-FiloElevatedTerminalPlan {
+    param([string]$State, $Provider, [string[]]$Sources)
+    $path=Join-Path $State 'opencode-admin.key'
+    $enabled=$Sources -contains 'opencode-admin'
+    if (-not $enabled -and -not (Test-Path -LiteralPath $path)) { return }
+    $old=Read-FiloComponentBytes $path 32
+    if ($null -ne $old -and $old.Length -ne 32) { throw 'Unexpected protected OpenCode registration key' }
+    $next=$null
+    if ($enabled) {
+        $file=Join-Path $Provider.Root 'opencode.key'
+        $next=$Provider.Snapshots[$file]
+        if ($Provider.Desired.Contains($file)) { $next=$Provider.Desired[$file] }
+        if ($next -isnot [byte[]] -or $next.Length -ne 32) { throw 'Missing selected OpenCode plugin key' }
+    }
+    return [pscustomobject]@{
+        Snapshots=@{$path=$old}; Desired=@{$path=$next}; Written=@{}
+        PublishLast=@(); CreatedDirectories=[Collections.Generic.List[string]]::new()
+        RemovedDirectories=[Collections.Generic.List[object]]::new()
     }
 }

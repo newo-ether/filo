@@ -20,6 +20,7 @@ import (
 type nativeHost struct {
 	pipe, storeID, sessionID, profile string
 	servicePID                        uint32
+	terminalPeer                      *elevatedTerminalPeer
 	permissionCatalog                 *protocol.PermissionCatalog
 	key                               []byte
 }
@@ -37,31 +38,46 @@ func localPool(source string) *bridgePool {
 var hostSuffix = regexp.MustCompile("^[1-9][0-9]{0,9}-[0-9a-f]{24}$")
 var hostStore = regexp.MustCompile("^[0-9a-f]{64}$")
 
-func (p *bridgePool) readHost(name string, key []byte, fingerprint string) (nativeHost, bool) {
-	id := strings.TrimSuffix(name, ".host")
-	if !strings.HasPrefix(id, p.source+"-") || !hostSuffix.MatchString(strings.TrimPrefix(id, p.source+"-")) {
-		return nativeHost{}, false
+func bridgePID(source, id string) (uint32, bool) {
+	suffix, ok := strings.CutPrefix(id, source+"-")
+	if !ok || !hostSuffix.MatchString(suffix) {
+		return 0, false
 	}
-	pid, err := strconv.ParseUint(strings.SplitN(strings.TrimPrefix(id, p.source+"-"), "-", 2)[0], 10, 32)
-	if err != nil || !nativeProcessRunning(uint32(pid)) {
-		return nativeHost{}, false
-	}
+	before, _, _ := strings.Cut(suffix, "-")
+	pid, err := strconv.ParseUint(before, 10, 32)
+	return uint32(pid), err == nil && pid != 0
+}
+
+func (p *bridgePool) store(name string) (string, bool) {
 	f, err := openProfileFile(filepath.Join(p.dir, name))
 	if err != nil {
-		return nativeHost{}, false
+		return "", false
 	}
 	defer f.Close()
 	var record struct{ StoreID string }
 	data, err := io.ReadAll(io.LimitReader(f, 513))
 	if err != nil || len(data) > 512 || json.Unmarshal(data, &record) != nil || !hostStore.MatchString(record.StoreID) {
+		return "", false
+	}
+	return record.StoreID, true
+}
+
+func (p *bridgePool) readHost(name string, key []byte, fingerprint string) (nativeHost, bool) {
+	id := strings.TrimSuffix(name, ".host")
+	pid, ok := bridgePID(p.source, id)
+	if !ok || !nativeProcessRunning(pid) || p.source == "opencode" && !normalTerminalProcess(pid) {
 		return nativeHost{}, false
 	}
-	h := nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: record.StoreID, key: key}
+	store, ok := p.store(name)
+	if !ok {
+		return nativeHost{}, false
+	}
+	h := nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: store, key: key}
 	if p.source == serviceHarnessID {
 		if pid == 0 || !serviceStoreMatches(p.dir, h.storeID) {
 			return nativeHost{}, false
 		}
-		h.servicePID = uint32(pid)
+		h.servicePID = pid
 	}
 	return h, true
 }
@@ -79,10 +95,7 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 	if err != nil {
 		return nil, "", sourceUnsupported()
 	}
-	bounded, cancel := context.WithTimeout(ctx, 650*time.Millisecond)
-	defer cancel()
-	result := make(chan nativeHost, 32)
-	var count int
+	var candidates []nativeHost
 	for _, e := range files {
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".host") {
 			continue
@@ -91,10 +104,23 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 		if !valid {
 			continue
 		}
-		if count == cap(result) {
+		if len(candidates) == maxLiveHosts {
 			return nil, "", sourceUnsupported()
 		}
-		count++
+		candidates = append(candidates, h)
+	}
+	return liveHosts(ctx, p.source, fingerprint, candidates)
+}
+
+const maxLiveHosts = 32
+
+// Resolve only current registrations. Recheck the owner on every operation,
+// including discovery and reads after a native terminal switches sessions.
+func liveHosts(ctx context.Context, source, fingerprint string, candidates []nativeHost) ([]nativeHost, string, error) {
+	bounded, cancel := context.WithTimeout(ctx, 650*time.Millisecond)
+	defer cancel()
+	result := make(chan nativeHost, len(candidates))
+	for _, h := range candidates {
 		go func() {
 			var info struct {
 				Version           int
@@ -112,7 +138,7 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 		}()
 	}
 	var hosts []nativeHost
-	for range count {
+	for range candidates {
 		select {
 		case h := <-result:
 			if h.pipe != "" {
@@ -124,7 +150,7 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 	}
 	// A configured live-only source can legitimately have no owner.
 	// Failed calls to registered processes must still surface as failures.
-	if count == 0 && sourceProfiles[p.source].origin == "cli" {
+	if len(candidates) == 0 && sourceProfiles[source].origin == "cli" {
 		return nil, "", protocol.ErrSessionGone
 	}
 	if len(hosts) == 0 {
@@ -132,14 +158,17 @@ func (p *bridgePool) hosts(ctx context.Context) ([]nativeHost, string, error) {
 	}
 	sort.Slice(hosts, func(i, j int) bool {
 		// Prefer the native app only when no instance already owns the session.
-		if p.source == "deepseek-desktop" && (hosts[i].profile == "desktop") != (hosts[j].profile == "desktop") {
+		if source == "deepseek-desktop" && (hosts[i].profile == "desktop") != (hosts[j].profile == "desktop") {
 			return hosts[i].profile == "desktop"
 		}
 		return hosts[i].pipe < hosts[j].pipe
 	})
-	parts := []string{p.source, fingerprint}
+	parts := []string{source, fingerprint}
 	for _, h := range hosts {
 		parts = append(parts, h.storeID, h.pipe, h.sessionID)
+		if h.terminalPeer != nil {
+			parts = append(parts, h.terminalPeer.identity())
+		}
 	}
 	scope := providerIdentity(parts...)
 	if expected := protocol.NativeScopeID(ctx); expected != "" && expected != scope {

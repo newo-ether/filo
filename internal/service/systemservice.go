@@ -175,7 +175,11 @@ func serveSystemService(options systemServiceOptions) error {
 	}
 	adapters := gatewaySourceAdapters(ids, worker, changes.changed, desktopAdapter, attachments)
 	for _, id := range ids {
-		if sourceProfiles[id].systemOnly {
+		if id == elevatedTerminalID {
+			endpoints := &elevatedTerminals{dir: options.Directory, sid: sid, worker: worker}
+			provider := &openCodeProvider{&terminalService{endpoints}}
+			adapters = append(adapters, providerAdapterFor(id, provider, changes.changed))
+		} else if sourceProfiles[id].systemOnly {
 			adapters = append(adapters, providerAdapter(id, options.Directory, changes.changed))
 		}
 	}

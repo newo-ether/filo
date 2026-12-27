@@ -23,11 +23,14 @@ function Get-FiloProviderClients {
     $deep=Get-FiloDeepSeekInstallation $Sid $Profile
     if (-not $deep) { $deep=Join-Path $local 'Programs\DeepSeek Harness' }
     $dsh=@("$npm\dsh.cmd","$Profile\.local\bin\dsh.exe","$deep\resources\runtime\cli\bin\dsh.cmd")
+    $openCodePaths=@("$npm\opencode.cmd","$Profile\.opencode\bin\opencode.exe","$Profile\.local\bin\opencode.exe","$Profile\.bun\bin\opencode.exe")
     foreach ($entry in @(
         @{Id='agora-desktop'; Name='Agora Desktop'; Paths=@("$local\Programs\Agora Desktop\AgoraDesktop.exe","$local\Programs\AgoraDesktop\AgoraDesktop.exe","$local\AgoraDesktop\filo-remote.key","$local\AgoraDesktop")
           Detail='Connect to the running desktop, with native conversation controls'}
-        @{Id='opencode'; Name='OpenCode CLI'; Paths=@("$npm\opencode.cmd","$Profile\.opencode\bin\opencode.exe","$Profile\.local\bin\opencode.exe","$Profile\.bun\bin\opencode.exe","$local\Filo\providers\opencode.json")
+        @{Id='opencode'; Name='OpenCode CLI'; Paths=$openCodePaths + @("$local\Filo\providers\opencode.json")
           Detail='Install the native TUI plugin for open terminals only'}
+        @{Id='opencode-admin'; Name='OpenCode CLI (Admin)'; Paths=$openCodePaths
+          Detail='Allow paired devices to control this account''s open administrator terminals, including SSH'}
         @{Id='opencode-desktop'; Name='OpenCode Desktop'; Paths=@("$local\Programs\ai.opencode.desktop\opencode-desktop.exe","$local\Filo\providers\opencode-desktop.json")
           Detail='Connect to the running desktop service and its sessions'}
         @{Id='deepseek-harness'; Source='deepseek-desktop'; Name='DeepSeek Harness'
