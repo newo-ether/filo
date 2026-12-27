@@ -384,6 +384,54 @@ func TestDesktopCatalogResolvesRegisteredHostIdentityToItsRegistration(t *testin
 	}
 }
 
+func TestDesktopCatalogEffortUsesTheRegisteredEngine(t *testing.T) {
+	a, nonce := catalogFixture(t)
+	writeCatalogRecord(t, catalogTestHost, catalogTestEngine)
+	yes := true
+	if code, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 1,
+		Events: []modEvent{{Kind: "snapshot", CanSettings: &yes}}}); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	page := seedCatalog(t, a, fixtureSession, nonce, catalogTestListing)
+	row, ok := rowByID(page, fixtureHostSession)
+	if !ok || row.Access == nil || len(row.Access.Capabilities.Settings) != 1 || row.Access.Capabilities.Settings[0] != "effort" {
+		t.Fatal("expected effort on the visible Desktop row")
+	}
+	ctx := protocol.WithAccessBinding(context.Background(), row.Access.Binding)
+	settings := protocol.SessionSettings{Effort: protocol.Known("high")}
+	// A dormant row can share the anchor's nonce. It never owns its settings.
+	if err := a.UpdateSettings(ctx, catalogTestHost, settings); err == nil {
+		t.Fatal("catalog-only row changed the anchor's effort")
+	}
+	if err := a.UpdateSettings(protocol.WithAccessBinding(ctx, "stale"), row.ID, settings); err == nil {
+		t.Fatal("stale Desktop binding changed settings")
+	}
+	if a.registrations[fixtureSession].settingsChange != nil {
+		t.Fatal("rejected requests left a pending setting")
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.UpdateSettings(ctx, row.ID, settings) }()
+	command := mutationCommand(t, a, nonce)
+	if command.Operation != "settings" || command.Settings == nil || command.Settings.Effort != settings.Effort {
+		t.Fatal("Desktop effort did not reach the native Mod")
+	}
+	mutationResult(t, a, nonce, command)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	model, effort := "native-model", "high"
+	if code, _ := bridgeCall(t, a, "push", envelope{SessionID: fixtureSession, Nonce: nonce, Sequence: 2,
+		Events: []modEvent{{Kind: "start", TurnID: "next-turn"}, {Kind: "request", TurnID: "next-turn",
+			Model: &model, Effort: &effort, ObservedCommand: command.ID}}}); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	read, err := a.Read(ctx, row.ID, "", false, nil)
+	if err != nil || read.Runtime == nil || read.Runtime.SettingsChange == nil ||
+		read.Runtime.SettingsChange.State != "confirmed" || read.Runtime.SettingsChange.ActualEffort != effort {
+		t.Fatalf("missing matching request on the same Desktop row: %+v %v", read.Runtime, err)
+	}
+}
+
 func TestDesktopCatalogRejectsForeignToolsAndMalformedResults(t *testing.T) {
 	a, nonce := catalogFixture(t)
 	writeCatalogRecord(t, catalogTestHost, catalogTestEngine)

@@ -307,11 +307,18 @@ func (a *Adapter) Create(context.Context, string, string, protocol.SessionSettin
 }
 
 func (a *Adapter) SetModel(ctx context.Context, id, model string) error {
-	return a.updateNativeSettings(ctx, id, protocol.SessionSettings{Model: protocol.Known(model)})
+	return a.UpdateSettings(ctx, id, protocol.SessionSettings{Model: protocol.Known(model)})
 }
 
 func (a *Adapter) UpdateSettings(ctx context.Context, id string, settings protocol.SessionSettings) error {
-	return a.updateNativeSettings(ctx, id, settings)
+	engine, entry, err := a.resolveID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if entry != nil {
+		return unsupported("settings")
+	}
+	return a.updateNativeSettings(ctx, engine, settings)
 }
 
 func (a *Adapter) Archive(ctx context.Context, id string) (string, error) {

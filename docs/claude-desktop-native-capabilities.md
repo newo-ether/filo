@@ -38,6 +38,11 @@ claims above still hold for the inspected build only.
 | Raw attachment Send | Native session directory grant and actual file consumption | Not granted by merely discovering a host send method |
 | Account usage | Native host usage tools | No admitted Filo account-usage path |
 
+When the list displays a Desktop host ID, effort updates resolve that same ID to
+the registered Code engine and recheck its live binding before queueing. A
+catalog-only row cannot change its anchor's effort. Acknowledgement leaves the
+selection pending until a matching native request reports the actual effort.
+
 The existing Send/Insert/Stop/effort qualification and its limits are recorded in
 [the architecture contract](agent-connection-architecture.md#claude-desktop-control-admission).
 A unit test or successful compilation does not establish installed/native behavior.
