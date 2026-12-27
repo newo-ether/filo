@@ -3,6 +3,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,7 +24,12 @@ func recordServiceHelperConsoleState() {
 		return
 	}
 	console, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow").Call()
-	_ = os.WriteFile(path, []byte(fmt.Sprintf("console=%d;pid=%d\n", console, os.Getpid())), 0o600)
+	// The parent polls as soon as the helper is started. Publish only a closed
+	// record so the reader cannot observe the create/write gap on Windows.
+	pending := path + "." + strconv.Itoa(os.Getpid()) + ".new"
+	if err := os.WriteFile(pending, []byte(fmt.Sprintf("console=%d;pid=%d\n", console, os.Getpid())), 0o600); err == nil {
+		_ = os.Rename(pending, path)
+	}
 }
 
 func TestBackgroundChildLaunchersNeverCreateAConsole(t *testing.T) {
@@ -97,7 +103,8 @@ func assertNoChildConsole(t *testing.T, path string) {
 			}
 			return
 		}
-		if !os.IsNotExist(err) {
+		// A just-published name can still have a transient Windows sharing lock.
+		if !os.IsNotExist(err) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			t.Fatalf("read child console record: %v", err)
 		}
 		time.Sleep(20 * time.Millisecond)

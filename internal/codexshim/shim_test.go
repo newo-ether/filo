@@ -84,8 +84,8 @@ func bridgeFailHelper() int {
 
 // wsEchoHelper impersonates the native app-server on the loopback endpoint the
 // shim reserved. It requires the bearer credential the shim published, answers
-// the initialize handshake with a usable result, and echoes every other
-// message back with an "echo:" prefix.
+// the initialize handshake with a usable result, consumes the initialized
+// notification and echoes diagnostic messages with an "echo:" prefix.
 func wsEchoHelper() int {
 	recordHelperArgs()
 	listen, tokenPath := "", ""
@@ -165,6 +165,10 @@ func serveEchoSocket(socket *codex.WebSocket) {
 				"id":      request.ID,
 				"result":  map[string]any{"codexHome": home, "userAgent": "filo-codex-shim-test"},
 			})
+		} else if request.Method == "initialized" && len(request.ID) == 0 {
+			// JSON-RPC notifications have no response. An echo here races host
+			// admission and is not a valid JSON-RPC envelope.
+			continue
 		} else {
 			response = append([]byte("echo:"), message...)
 		}
