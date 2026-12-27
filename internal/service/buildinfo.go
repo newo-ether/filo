@@ -61,3 +61,10 @@ func buildModifiedValue(value string) *bool {
 	modified := value == "true"
 	return &modified
 }
+
+// BuildIdentity exposes the same immutable identity that the encrypted
+// service endpoint returns to the installer.
+func BuildIdentity() (string, bool) {
+	info := currentBuildInfo("gateway")
+	return info.Revision, info.Modified == nil || *info.Modified
+}

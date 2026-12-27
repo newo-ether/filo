@@ -45,3 +45,37 @@ jobs:
 
       - name: Test Windows delivery scripts
         run: .\scripts\run-windows-tests.ps1
+
+  linux:
+    name: Linux checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Verify modules
+        run: go mod verify
+
+      - name: Vet Go source
+        run: go vet ./...
+
+      - name: Test Go source and maintained-source budget
+        run: go test -count=1 -timeout=180s ./...
+
+      - name: Check Linux release binaries and installation bootstrap
+        run: |
+          release="$RUNNER_TEMP/filo-linux"
+          sh scripts/build-linux.sh "$release"
+          sh scripts/tests/linux-bootstrap.sh "$release"

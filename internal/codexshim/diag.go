@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,12 +89,9 @@ func redactDiagnostic(line string) string {
 	return line
 }
 
-// The tap mirrors a bounded amount of bridged traffic into the diagnostic log
-// so one Desktop launch reveals exactly which request failed.
-const (
-	tapBudget       = 24
-	tapPreviewLimit = 500
-)
+// Stdio chunks can split secrets across reads and can include a user's
+// messages. Record only the direction and size, never a payload preview.
+const tapBudget = 24
 
 var tapCount int64
 
@@ -104,7 +100,7 @@ type tapReader struct{ inner io.Reader }
 func (r *tapReader) Read(p []byte) (int, error) {
 	n, err := r.inner.Read(p)
 	if n > 0 && atomic.AddInt64(&tapCount, 1) <= tapBudget {
-		logDiagnostic("tap stdin +%d: %s", n, tapPreview(p[:n]))
+		logDiagnostic("tap stdin +%d", n)
 	}
 	return n, err
 }
@@ -113,21 +109,7 @@ type tapWriter struct{ inner io.Writer }
 
 func (w *tapWriter) Write(p []byte) (int, error) {
 	if atomic.AddInt64(&tapCount, 1) <= tapBudget {
-		logDiagnostic("tap stdout +%d: %s", len(p), tapPreview(p))
+		logDiagnostic("tap stdout +%d", len(p))
 	}
 	return w.inner.Write(p)
-}
-
-func tapPreview(b []byte) string {
-	s := strings.Map(func(r rune) rune {
-		switch r {
-		case '\n', '\r', '\t':
-			return ' '
-		}
-		return r
-	}, string(b))
-	if len(s) > tapPreviewLimit {
-		s = s[:tapPreviewLimit] + "..."
-	}
-	return s
 }

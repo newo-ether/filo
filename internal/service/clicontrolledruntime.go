@@ -59,12 +59,28 @@ func resolveCLIRuntime() (string, error) {
 	}
 	// npm's shim is never executed. Its official platform package may contain a
 	// native binary with the same protocol, which can be verified directly.
-	for _, root := range []string{
-		filepath.Join(home, "AppData", "Roaming", "npm", "node_modules", "@openai"),
-		filepath.Join(home, ".npm-global", "lib", "node_modules", "@openai"),
-	} {
+	roots := []string{filepath.Join(home, ".npm-global", "lib", "node_modules", "@openai")}
+	if runtime.GOOS == "windows" {
+		roots = append(roots, filepath.Join(home, "AppData", "Roaming", "npm", "node_modules", "@openai"))
+	} else {
+		// The standard per-user npm prefix, system packages and custom node
+		// installation prefixes. A shim contributes only its containing prefix.
+		for _, prefix := range []string{filepath.Join(home, ".local"), "/usr/local", "/usr"} {
+			roots = append(roots, filepath.Join(prefix, "lib", "node_modules", "@openai"))
+		}
+		if cli, err := exec.LookPath(name); err == nil {
+			if real, e := filepath.EvalSymlinks(cli); e == nil && filepath.Base(real) == "codex.js" {
+				root := filepath.Dir(filepath.Dir(filepath.Dir(real)))
+				if filepath.Base(root) == "@openai" {
+					roots = append(roots, root)
+				}
+			}
+		}
+	}
+	for _, root := range roots {
 		for _, pattern := range []string{"codex/vendor/*/codex/" + name, "codex-*/vendor/*/codex/" + name,
-			"codex/node_modules/@openai/codex-*/vendor/*/codex/" + name} {
+			"codex/node_modules/@openai/codex-*/vendor/*/codex/" + name,
+			"codex/vendor/*/bin/" + name, "codex-*/vendor/*/bin/" + name, "codex/node_modules/@openai/codex-*/vendor/*/bin/" + name} {
 			matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern)))
 			candidates = append(candidates, matches...)
 		}
@@ -90,7 +106,7 @@ func verifyCLIRuntime(candidate string) (string, error) {
 		return "", err
 	}
 	clean := strings.ToLower(filepath.ToSlash(path))
-	if strings.Contains(clean, "/windowsapps/") || strings.Contains(clean, "/resources/") {
+	if !strings.EqualFold(filepath.Base(path), "codex"+cliExecutableSuffix()) || strings.Contains(clean, "/windowsapps/") || strings.Contains(clean, "/resources/") {
 		return "", errors.New("Desktop runtime cannot supply CLI execution")
 	}
 	info, err := os.Stat(path)

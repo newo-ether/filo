@@ -59,7 +59,7 @@ type Options struct {
 // invocations are forwarded verbatim; the app-server invocation becomes the
 // Desktop-facing stdio end of the shim bridge.
 func Run(options Options) int {
-	logDiagnostic("run pid=%d args=%q", os.Getpid(), options.Args)
+	logDiagnostic("run pid=%d argc=%d", os.Getpid(), len(options.Args))
 	code := run(options)
 	logDiagnostic("exit pid=%d code=%d", os.Getpid(), code)
 	return code
@@ -252,7 +252,7 @@ func bridgeAppServer(options Options, index int, real string) (int, bool) {
 		return 1, false
 	}
 	tokenPath := filepath.Join(directory, TokenFileName)
-	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
+	if err := writePrivate(tokenPath, []byte(token)); err != nil {
 		reportDiag(options.Stderr, "cannot publish the native credential")
 		return 1, false
 	}
@@ -265,7 +265,7 @@ func bridgeAppServer(options Options, index int, real string) (int, bool) {
 		"--ws-token-file", tokenPath)
 	command := exec.Command(real, arguments...)
 	command.Env = childEnvironment(options.Environ)
-	logDiagnostic("childArgs=%q", arguments)
+	logDiagnostic("childArgc=%d", len(arguments))
 	// The protocol lives on the WebSocket; native stdout diagnostics must never
 	// contaminate the JSONL stream Desktop reads.
 	command.Stdout = io.Discard

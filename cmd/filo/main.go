@@ -9,5 +9,8 @@ import (
 )
 
 func main() {
+	if code, handled := manage(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	os.Exit(service.Main(os.Args[1:], os.Stderr))
 }

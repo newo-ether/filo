@@ -167,3 +167,7 @@ func (c *checkedHTTPConnection) Write(p []byte) (int, error) {
 	more, err := c.Conn.Write(p[1:])
 	return n + more, err
 }
+
+// PrivateWorkerPeer checks an accepted loopback connection before the
+// installer transmits a private worker health credential.
+func PrivateWorkerPeer(c net.Conn, pid uint32) bool { return nativeTCPPeer(c, pid, "filo") }

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/newo-ether/filo/internal/localuser"
@@ -61,6 +62,26 @@ func cliEffectivePath(cwd, dir string) string {
 	return filepath.Join(cwd, dir)
 }
 
+// Use one boot epoch for all probes. Recomputing it as Now minus the
+// kernel's whole-second uptime changes a live process's identity on each
+// poll, so a terminal admitted by List would disappear before Read.
+var linuxBootEpoch = sync.OnceValue(func() time.Time {
+	if raw, err := os.ReadFile("/proc/stat"); err == nil {
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if n, ok := strings.CutPrefix(line, "btime "); ok {
+				if secs, e := strconv.ParseInt(strings.TrimSpace(n), 10, 64); e == nil && secs > 0 {
+					return time.Unix(secs, 0)
+				}
+			}
+		}
+	}
+	var sys unix.Sysinfo_t
+	if unix.Sysinfo(&sys) != nil {
+		return time.Time{}
+	}
+	return time.Unix(time.Now().Unix()-int64(sys.Uptime), 0)
+})
+
 func linuxProcessStart(proc string) (time.Time, bool) {
 	raw, err := os.ReadFile(filepath.Join(proc, "stat"))
 	if err != nil {
@@ -76,9 +97,9 @@ func linuxProcessStart(proc string) (time.Time, bool) {
 	}
 	// Field 22 is in USER_HZ ticks since boot (100 on Linux amd64/arm64).
 	ticks, err := strconv.ParseInt(fields[19], 10, 64)
-	var sys unix.Sysinfo_t
-	if err != nil || ticks < 0 || unix.Sysinfo(&sys) != nil {
+	boot := linuxBootEpoch()
+	if err != nil || ticks < 0 || boot.IsZero() {
 		return time.Time{}, false
 	}
-	return time.Now().Add(-time.Duration(sys.Uptime)*time.Second + time.Duration(ticks)*time.Second/100), true
+	return boot.Add(time.Duration(ticks) * (time.Second / 100)), true
 }

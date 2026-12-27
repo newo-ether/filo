@@ -28,6 +28,7 @@ var maintainedExtensions = map[string]struct{}{
 	".js":   {},
 	".mjs":  {},
 	".ps1":  {},
+	".sh":   {},
 	".cs":   {},
 	".md":   {},
 	".yml":  {},

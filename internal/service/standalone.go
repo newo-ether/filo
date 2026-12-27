@@ -178,8 +178,11 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 		// the supervisor prefers that endpoint and keeps the configured
 		// auxiliary app-server URL as the ordinary fallback.
 		transport = newShimTransport(options.ShimProbe, appServerURL, 0)
-		if err = transport.acquire(context.Background()); err != nil {
-			return err
+		allowOffline, _ := config["allowOfflineDesktop"].(bool)
+		if !allowOffline || appServerURL != "" {
+			if err = transport.acquire(context.Background()); err != nil {
+				return err
+			}
 		}
 		gateway.setTransport(transport)
 		if latch.stopping() {

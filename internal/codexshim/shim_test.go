@@ -189,7 +189,7 @@ func testHelperBinary(t *testing.T) string {
 
 func TestRunAppServerBridge(t *testing.T) {
 	helper := testHelperBinary(t)
-	directory := t.TempDir()
+	directory := filepath.Join(t.TempDir(), "Filo")
 	runtimePath := filepath.Join(directory, RuntimeFileName)
 	argsFile := filepath.Join(directory, "child-args.txt")
 	tokenPath := filepath.Join(directory, TokenFileName)
@@ -307,7 +307,7 @@ func TestRunAppServerBridge(t *testing.T) {
 // Args[0] check sent these through passthrough, so the shim never bridged.
 func TestRunBridgesAppServerBehindGlobalFlags(t *testing.T) {
 	helper := testHelperBinary(t)
-	directory := t.TempDir()
+	directory := filepath.Join(t.TempDir(), "Filo")
 	runtimePath := filepath.Join(directory, RuntimeFileName)
 	argsFile := filepath.Join(directory, "child-args.txt")
 	stdinReader, stdinWriter := io.Pipe()
@@ -418,7 +418,7 @@ func TestRunPassthroughForwardsArgumentsAndExitCode(t *testing.T) {
 
 func TestRunReportsNativeExitBeforeEndpoint(t *testing.T) {
 	helper := testHelperBinary(t)
-	directory := t.TempDir()
+	directory := filepath.Join(t.TempDir(), "Filo")
 	runtimePath := filepath.Join(directory, RuntimeFileName)
 	code := Run(Options{
 		Args:         []string{"app-server", "--analytics-default-enabled"},
@@ -448,7 +448,7 @@ func TestRunReportsNativeExitBeforeEndpoint(t *testing.T) {
 // the native exit code.
 func TestRunFallsBackToPassthroughWhenBridgeCannotStart(t *testing.T) {
 	helper := testHelperBinary(t)
-	directory := t.TempDir()
+	directory := filepath.Join(t.TempDir(), "Filo")
 	runtimePath := filepath.Join(directory, RuntimeFileName)
 	argsFile := filepath.Join(directory, "child-args.txt")
 	desktopArgs := []string{"app-server", "--stdio", "--custom", "value"}

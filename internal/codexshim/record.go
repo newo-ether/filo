@@ -82,8 +82,10 @@ func CandidateRuntimePaths() []string {
 		seen[dir] = true
 		out = append(out, filepath.Join(dir, RuntimeFileName))
 	}
-	if base := os.Getenv("LOCALAPPDATA"); base != "" {
-		add(filepath.Join(base, "Filo"))
+	// Linux publishes to the XDG cache directory. Probe the same default
+	// as the writer, including when neither Windows environment variable exists.
+	if dir, err := DefaultDir(); err == nil {
+		add(dir)
 	}
 	profile := os.Getenv("USERPROFILE")
 	if profile != "" {
@@ -118,15 +120,25 @@ func WriteRuntime(path string, record RuntimeRecord) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, body, 0o600); err != nil {
+	return writePrivate(path, body)
+}
+
+// Never reuse a pre-existing file's permissions or follow a stale symlink.
+func writePrivate(path string, body []byte) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".codex-shim-*")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(temporary)
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(body)
+	closeErr := temp.Close()
+	if err != nil {
 		return err
 	}
-	return nil
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(temp.Name(), path)
 }
 
 // RemoveRuntime deletes the rendezvous, tolerating an already absent file.

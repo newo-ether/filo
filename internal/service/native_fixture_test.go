@@ -60,6 +60,9 @@ func TestNativeSessionThroughPrivateWorker(t *testing.T) {
 		defer store.Close()
 	}
 	_, base, client := extendedServerWithStore(t, []string{source}, []Adapter{a}, store)
+	// A live native compaction may stream for up to 80 s. The shared
+	// 3 s unit-test budget is only appropriate for synthetic owners.
+	client.Timeout = 95 * time.Second
 	path := base + "/v1/adapters/" + source + "/sessions"
 	code, raw := adapterRequest(t, client, "GET", path, nil, nil)
 	var list protocol.SessionPage

@@ -1,6 +1,6 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package codexshim
 
-// The installed Desktop shim runs on Windows.
+// Other platforms have no installed Desktop bridge.
 func claimPublication(string) (func(), error) { return func() {}, nil }

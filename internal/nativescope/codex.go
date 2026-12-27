@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/newo-ether/filo/internal/history"
@@ -27,7 +29,16 @@ var ErrUnavailable = errors.New("Native account/store identity is unavailable")
 
 var sidPattern = regexp.MustCompile(`^S-1-[0-9]{1,20}(?:-[0-9]{1,10}){1,15}$`)
 
-// Codex recomputes the scope from the verified selected user's SID, the actual
+// Linux account names are decimal UIDs in the user service. Bind the
+// numeric form to the actual, non-root process, including its real UID.
+func validAccount(account string) bool {
+	if sidPattern.MatchString(account) {
+		return true
+	}
+	return runtime.GOOS == "linux" && os.Geteuid() > 0 && os.Geteuid() == os.Getuid() && account == strconv.Itoa(os.Geteuid())
+}
+
+// Codex recomputes the scope from the verified selected user, the actual
 // compatible catalog file and current auth.json bytes on every call. Desktop and
 // CLI must supply the same private worker key and selected Codex home to share it.
 // The caller establishes selectedSID; this function grants no access authority.
@@ -36,7 +47,7 @@ func Codex(ctx context.Context, key []byte, selectedSID, home string) (string, e
 		return "", err
 	}
 	if len(key) < 32 || len(key) > 4096 || len(selectedSID) > 184 ||
-		!sidPattern.MatchString(selectedSID) || strings.TrimSpace(home) == "" || !filepath.IsAbs(home) {
+		!validAccount(selectedSID) || strings.TrimSpace(home) == "" || !filepath.IsAbs(home) {
 		return "", ErrUnavailable
 	}
 	store, err := history.OpenIdentityFile(ctx, home, history.Catalog)
