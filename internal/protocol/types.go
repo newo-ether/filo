@@ -47,21 +47,36 @@ type MessageActions struct {
 	BranchCount int    `json:"branchCount"`
 }
 
+// MessageTokenUsage is reported by the owner of one visible assistant message.
+// Optional counters preserve the distinction between unavailable and zero.
+// No raw provider data or credentials are forwarded.
+type MessageTokenUsage struct {
+	TotalTokenCount           int64  `json:"totalTokenCount"`
+	InputTokenCount           *int64 `json:"inputTokenCount,omitempty"`
+	CachedInputTokenCount     *int64 `json:"cachedInputTokenCount,omitempty"`
+	CacheWriteInputTokenCount *int64 `json:"cacheWriteInputTokenCount,omitempty"`
+	UncachedInputTokenCount   *int64 `json:"uncachedInputTokenCount,omitempty"`
+	OutputTokenCount          *int64 `json:"outputTokenCount,omitempty"`
+	ReasoningTokenCount       *int64 `json:"reasoningTokenCount,omitempty"`
+	GenerationDurationMs      *int64 `json:"generationDurationMs,omitempty"`
+}
+
 type MessageIdentity struct {
-	Actions       *MessageActions `json:"actions,omitempty"`
-	ModelName     string          `json:"modelName,omitempty"`
-	Compaction    string          `json:"compaction,omitempty"`
-	Phase         string          `json:"phase,omitempty"`
-	ID            string          `json:"id"`
-	TurnID        string          `json:"turnId"`
-	GroupID       string          `json:"groupId,omitempty"`
-	NativeID      string          `json:"nativeId,omitempty"`
-	TextOffset    Optional[int]   `json:"textOffset,omitzero"`
-	TextContinues Optional[bool]  `json:"textContinues,omitzero"`
-	ClientID      *string         `json:"clientId"`
-	Role          string          `json:"role"`
-	Timestamp     Number          `json:"timestamp"`
-	Error         Optional[bool]  `json:"error,omitzero"`
+	TokenUsage    *MessageTokenUsage `json:"tokenUsage,omitempty"`
+	Actions       *MessageActions    `json:"actions,omitempty"`
+	ModelName     string             `json:"modelName,omitempty"`
+	Compaction    string             `json:"compaction,omitempty"`
+	Phase         string             `json:"phase,omitempty"`
+	ID            string             `json:"id"`
+	TurnID        string             `json:"turnId"`
+	GroupID       string             `json:"groupId,omitempty"`
+	NativeID      string             `json:"nativeId,omitempty"`
+	TextOffset    Optional[int]      `json:"textOffset,omitzero"`
+	TextContinues Optional[bool]     `json:"textContinues,omitzero"`
+	ClientID      *string            `json:"clientId"`
+	Role          string             `json:"role"`
+	Timestamp     Number             `json:"timestamp"`
+	Error         Optional[bool]     `json:"error,omitzero"`
 }
 
 type Activity struct {

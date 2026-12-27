@@ -63,6 +63,13 @@ rotation and removal. The current-user pipe authenticates both endpoints with
 fresh challenges. Keys remain local. Selecting Remote is independent of
 Sync Chat. It does not enable peer sharing.
 
+The common message and lazy node can carry a resolved `modelName` label and an
+optional `tokenUsage` object. Its counters and generation duration describe
+one native model message. Never substitute a turn or session context sample,
+or forward raw provider responses. Keep missing values absent, including cache
+hits and duration. Changes to these fields invalidate lazy payload revisions.
+Agora Desktop attaches usage to the last visible part, once per message.
+
 The owner pages the selected branch in groups of 48. It projects visible
 answer, reasoning, tool and compact segments, pending questions, agent state,
 the native queue and supported settings. Input uses the desktop mailbox and
