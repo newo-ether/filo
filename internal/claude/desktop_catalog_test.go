@@ -42,13 +42,13 @@ func catalogFixture(t *testing.T) (*Adapter, string) {
 
 func writeCatalogRecord(t *testing.T, hostID, engineID string) {
 	t.Helper()
-	writeDesktopIdentityFixture(t, filepath.Join(os.Getenv("LOCALAPPDATA"),
+	writeDesktopIdentityFixture(t, filepath.Join(desktopDataDir(),
 		"Claude-3p", "claude-code-sessions", "profile", "account", hostID+".json"), hostID, engineID)
 }
 
 func writeCatalogRecordWithSelection(t *testing.T, hostID, engineID, model, effort string) {
 	t.Helper()
-	path := filepath.Join(os.Getenv("LOCALAPPDATA"),
+	path := filepath.Join(desktopDataDir(),
 		"Claude-3p", "claude-code-sessions", "profile", "account", hostID+".json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)

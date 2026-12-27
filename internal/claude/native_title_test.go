@@ -10,7 +10,7 @@ import (
 
 func TestNativeTitleMetadataIdentityRenameAndFailureIsolation(t *testing.T) {
 	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	setDesktopDataDir(t, local)
 	root := filepath.Join(local, "Claude-3p", "claude-code-sessions", "profile", "account")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)

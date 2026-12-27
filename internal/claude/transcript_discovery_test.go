@@ -13,7 +13,7 @@ import (
 func desktopHistoryIdentity(t *testing.T) string {
 	t.Helper()
 	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	setDesktopDataDir(t, local)
 	host := "local_" + fixtureOther
 	path := filepath.Join(local, "Claude-3p", "claude-code-sessions", "user", "account", host+".json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

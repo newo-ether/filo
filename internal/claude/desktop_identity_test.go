@@ -11,12 +11,18 @@ import (
 	"testing"
 )
 
+func setDesktopDataDir(t *testing.T, local string) {
+	t.Helper()
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("XDG_CONFIG_HOME", local)
+}
+
 const fixtureHostSession = "local_30000000-0000-4000-8000-000000000003"
 
 func desktopIdentityFixture(t *testing.T) *desktopIdentity {
 	t.Helper()
 	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	setDesktopDataDir(t, local)
 	path := filepath.Join(local, "Claude-3p", "claude-code-sessions", "profile", "account", fixtureHostSession+".json")
 	writeDesktopIdentityFixture(t, path, fixtureHostSession, fixtureSession)
 	return &desktopIdentity{path: path, engineID: fixtureSession, hostID: fixtureHostSession}
@@ -107,7 +113,7 @@ func TestDesktopIdentityMappingChangeRejectsMetadataAndRenameResults(t *testing.
 }
 
 func TestDesktopIdentityMissingMappingDoesNotDispatch(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	setDesktopDataDir(t, t.TempDir())
 	a, nonce := discoveryFixture(t)
 	for _, action := range []string{"metadata", "rename"} {
 		input := envelope{SessionID: fixtureSession, Nonce: nonce}

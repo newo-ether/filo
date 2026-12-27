@@ -103,11 +103,18 @@ func desktopMetadataPath(ctx context.Context, id string) string {
 // The visitor returns false when it has enough evidence. A false walk result
 // also reports a missing, oversized or incomplete store to identity resolution.
 func walkDesktopMetadata(ctx context.Context, visit func(string) bool) bool {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
+	local := desktopDataDir()
+	if !filepath.IsAbs(local) {
 		return false
 	}
-	root := filepath.Join(local, "Claude-3p", "claude-code-sessions")
+	profile := filepath.Join(local, "Claude-3p")
+	root := filepath.Join(profile, "claude-code-sessions")
+	for _, directory := range []string{profile, root} {
+		info, err := os.Lstat(directory)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
 	users, err := os.ReadDir(root)
 	if err != nil || len(users) > 128 {
 		return false

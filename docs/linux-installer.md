@@ -64,7 +64,7 @@ Keep launching the native apps normally. Filo connects to the original owner. A 
 | Agora Desktop | The app's private local bridge under the current account. |
 | Codex Desktop | The packaged application's desktop entry and bundled runtime. A reversible per-user launcher sets `CODEX_CLI_PATH` for this app only. The package and system launcher are left intact. Use the app menu for the next launch. |
 | Codex CLI | An existing shared daemon and a live terminal. A stored thread ID alone grants no access. |
-| Claude Code and Claude Desktop | The Claude observer Mod under the selected profile. Desktop requires a signed-in **Code** session. |
+| Claude Code and Claude Desktop | The Claude observer Mod under the selected profile. Desktop requires a configured **Code** session. For a managed gateway, launch the original app with the same XDG configuration directory as the Filo user service. See [Claude Desktop identity](claude-desktop-native-capabilities.md). |
 | OpenCode CLI | The TUI plugin under `plugins/filo-terminal`. Only the currently open session is eligible. |
 | OpenCode Desktop | The running desktop app and its native service. A standalone server is insufficient. |
 | DeepSeek Harness | A managed plugin section in `cordis.patch.yml`. The app and web UI can share a session library. |

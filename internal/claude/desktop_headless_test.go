@@ -172,7 +172,7 @@ func TestDesktopReconnectDropsAliasOnIncompleteScan(t *testing.T) {
 	if err := a.ValidateAccess(ctx, fixtureHostSession, before); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("LOCALAPPDATA", "")
+	setDesktopDataDir(t, t.TempDir())
 	after := registerOriginFixture(t, a, "desktop", fixtureSession)
 	if err := a.ValidateAccess(ctx, fixtureHostSession, after); err == nil {
 		t.Fatal("reused mapping without native proof")

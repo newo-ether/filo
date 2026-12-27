@@ -98,7 +98,7 @@ func TestDesktopPublicRenamePublishesOnlyExactAppliedReadback(t *testing.T) {
 
 func TestDesktopPublicRenameMissingRegistrationMappingAndBindingRefuse(t *testing.T) {
 	a, nonce := discoveryFixture(t)
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	setDesktopDataDir(t, t.TempDir())
 	ctx := protocol.WithAccessBinding(context.Background(), nonce)
 	access, err := a.Access(ctx, fixtureSession)
 	if err != nil || access.Capabilities.Rename {

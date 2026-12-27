@@ -250,7 +250,10 @@ one fixed `get_session({session_id:"self"})` through permission-preserving
 refuses a busy native-control slot. Desktop's host `sessionId` and Mod engine
 `cliSessionId` are distinct IDs. The worker resolves their exact association from
 one native `Claude-3p/claude-code-sessions/<user>/<account>/*.json` record before
-queueing. Both fields and the host-ID filename must agree; a missing, ambiguous
+queueing. Windows uses `%LOCALAPPDATA%` as the root. Linux follows
+`$XDG_CONFIG_HOME`, falling back to `$HOME/.config` when unset. The worker
+rejects relative roots and linked profile or session directories.
+Both fields and the host-ID filename must agree; a missing, ambiguous
 or incomplete bounded scan queues no native command. The scan examines at most
 1024 records of at most 256 KiB, with at most 128 user/account entries per level.
 The host UUID can differ from the engine UUID: adding or removing `local_` is not

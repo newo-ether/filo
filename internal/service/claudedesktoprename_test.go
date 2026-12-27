@@ -19,6 +19,7 @@ func TestClaudeDesktopRenameThroughWorkerAndEncryptedGateway(t *testing.T) {
 	const hostID = "local_30000000-0000-4000-8000-000000000003"
 	local := t.TempDir()
 	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("XDG_CONFIG_HOME", local)
 	directory := filepath.Join(local, "Claude-3p", "claude-code-sessions", "profile", "account")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		t.Fatal(err)
