@@ -338,6 +338,9 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 	if strings.HasPrefix(request.URL.Path, "/v1/adapters/") {
 		return s.routeAdapter(w, request)
 	}
+	if request.Method == http.MethodGet && request.URL.Path == "/v1/interactions" && len(s.adapterOrder) > 0 {
+		return s.interactions(w, request)
+	}
 	if s.sessions == nil && request.URL.Path != "/v1/info" && request.URL.Path != "/v1/shutdown" {
 		return s.respond(w, http.StatusServiceUnavailable, errorResponse{Error: "Desktop source is unavailable"})
 	}

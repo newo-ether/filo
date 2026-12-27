@@ -437,6 +437,7 @@ func (s *NativeTaskSession) Snapshot(threadID string) (NativeTaskSnapshot, error
 		runtime.Compacting, _ = state["compacting"].(bool)
 		if value := state["question"]; value != nil {
 			if prompt := readQuestion(value); prompt != nil && prompt.ID != "" && prompt.TurnID == turnID {
+				prompt.NoticeRef, _ = state["questionNotice"].(string)
 				runtime.Question = prompt
 			}
 		}

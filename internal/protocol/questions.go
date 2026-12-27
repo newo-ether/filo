@@ -5,6 +5,8 @@ import "encoding/json"
 // Question is an outstanding native request. Its opaque ID is meaningful only
 // to the task executor that still holds the original JSON-RPC request.
 type Question struct {
+	// NoticeRef is a deduplication hint only. It can never identify a reply capability.
+	NoticeRef  string         `json:"-"`
 	Approval   string         `json:"approval,omitempty"`
 	Async      bool           `json:"async,omitempty"`
 	CancelTurn bool           `json:"cancelTurn,omitempty"`

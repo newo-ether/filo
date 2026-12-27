@@ -50,6 +50,7 @@ func (s *NativeLiveState) WithQuestion(id string) (any, error) {
 	if len(s.questions) > 0 && s.questions[0].prompt.TurnID == nativejson.Text(turn["id"]) &&
 		nativejson.Text(turn["status"]) == "inProgress" {
 		state["question"] = s.questions[0].prompt
+		state["questionNotice"] = s.questions[0].prompt.NoticeRef
 	}
 	return state, nil
 }

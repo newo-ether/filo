@@ -80,6 +80,11 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 			}
 			return v.server.respond(w, http.StatusOK, usage)
 		}
+	case "/v1/interactions":
+		if r.Method != http.MethodGet || v.root.layer != "worker" {
+			return v.unsupported(w)
+		}
+		return v.server.respond(w, http.StatusOK, v.nativeAlerts(ctx))
 	case "/v1/sessions/status":
 		return v.statuses(w, r)
 	}

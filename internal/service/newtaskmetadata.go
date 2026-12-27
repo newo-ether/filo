@@ -60,6 +60,7 @@ func statusFromRuntime(result protocol.SessionStatus, runtime *protocol.Runtime)
 	result.ActiveTurnID = runtime.ActiveTurnID
 	if q := runtime.Question; q != nil && ((q.Async && q.Approval == "") || (runtime.ActiveTurnID != nil && q.TurnID == *runtime.ActiveTurnID)) {
 		result.RequestID = q.ID
+		result.NoticeRef = q.NoticeRef
 		result.Approval = q.Approval != ""
 	}
 	if runtime.CompletedTurnID.Known {

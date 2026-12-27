@@ -78,3 +78,28 @@ func TestNativeQuestionResolutionAndSecretExclusion(t *testing.T) {
 		t.Fatal("stale prompt after completion")
 	}
 }
+
+func TestNativeNoticeIdentitySurvivesReconnectWithoutReusingGrant(t *testing.T) {
+	params := map[string]any{"itemId": "shell-1", "turnId": "turn", "command": "pwd"}
+	first := nativePrompt(commandApproval, params)
+	second := nativePrompt(commandApproval, params)
+	var a, b questionInbox
+	if first == nil || second == nil || !a.add("old", first) || !b.add("new", second) {
+		t.Fatal("pending requests unavailable")
+	}
+	if first.NoticeRef == "" || first.NoticeRef != second.NoticeRef || first.ID == second.ID {
+		t.Fatal("a replay must keep only its notice identity")
+	}
+	if bytes.Contains(executorEncode(first), []byte(first.NoticeRef)) {
+		t.Fatal("private hint leaked into question")
+	}
+	params["itemId"] = "shell-2"
+	if first.NoticeRef == nativePrompt(commandApproval, params).NoticeRef {
+		t.Fatal("consecutive identical commands need separate notifications")
+	}
+	params["itemId"] = "shell-1"
+	params["approvalId"] = "second-decision"
+	if first.NoticeRef == nativePrompt(commandApproval, params).NoticeRef {
+		t.Fatal("different approval on same item")
+	}
+}

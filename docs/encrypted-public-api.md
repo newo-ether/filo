@@ -322,6 +322,30 @@ This does not qualify killed gateway/worker isolation or promise broker process
 death recovery. Fixtures, builds and client-close checks do not by themselves
 qualify native runtime equivalence, installation or full failure isolation.
 
+## Background interactions
+
+An authenticated `GET /v1/interactions` on a multi-source gateway returns a single object
+with a `sources` array in configured order. Each live-capable source has `id`,
+`nativeScopeId` when verified, and a `pending` array. Each entry identifies one session
+and opaque event with `sessionId`, `eventId`, and optional `approval: true`. The default
+event kind is a question. Neither the query nor the notification grants access to answer.
+Open the normal source-scoped session and verify its current prompt and binding to reply.
+
+No prompt text, command arguments, native request handles, paths, titles or session grants
+are part of the public response. Event identity covers source, scope, session and request.
+A Codex owner replay uses its native turn, item and approval identity as a private
+deduplication hint. Only a fresh connection-local nonce authorizes a reply. A deferred
+question can still be present when the owner has no active turn. Use the live
+owner roster where supported. Agora's optional private `info` field `includeInteractions`
+asks for a sparse `statuses` array and older owners fall back to catalog metadata. CLI
+discovery remains live-only and cannot launch or resume an offline session.
+
+Allow one in-flight reader per source. After four seconds, return available results and
+mark incomplete sources with `partial: true`. An unfinished read cannot dismiss an
+existing alert. The same rule applies to a failed request, a repeated cursor or a bounded
+catalog that exceeds 32 pages or 256 alerts per source. Older gateways can be read through
+their scoped catalog and status API in batches of at most 12 session IDs.
+
 ## Session composer
 
 The optional `controls.composer` grant on a source and a conversation allows

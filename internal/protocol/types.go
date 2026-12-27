@@ -144,6 +144,7 @@ type MessageNode struct {
 }
 
 type SessionStatus struct {
+	NoticeRef       string  `json:"-"`
 	RequestID       string  `json:"requestId,omitempty"`
 	Approval        bool    `json:"approval,omitempty"`
 	ID              string  `json:"id"`

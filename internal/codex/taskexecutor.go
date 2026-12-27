@@ -357,6 +357,7 @@ func (e *TaskExecutor) request(method string, params any) (any, error) {
 		}
 		if !nativeClosed && turn != nil && turn.status == "inProgress" && len(e.questions) > 0 && e.questions[0].prompt.TurnID == turn.id {
 			state["question"] = e.questions[0].prompt
+			state["questionNotice"] = e.questions[0].prompt.NoticeRef
 		}
 		e.mu.Unlock()
 		if owned == "" || threadID != owned {

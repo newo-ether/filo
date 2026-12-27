@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync/atomic"
 
 	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/newo-ether/filo/internal/uploads"
@@ -46,7 +47,8 @@ func AccessBinding(ctx context.Context) string { return protocol.AccessBinding(c
 
 type adapterSurface struct {
 	Adapter
-	root *Server
+	root       *Server
+	monitoring atomic.Bool
 }
 
 type adapterView struct {
