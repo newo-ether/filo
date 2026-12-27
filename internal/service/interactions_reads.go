@@ -173,15 +173,12 @@ func (p *gravityProvider) readInteractions(ctx context.Context) ([]protocol.Sess
 	}
 	var result []protocol.SessionStatus
 	for _, r := range d.rows {
-		if r.observer != nil || !r.active() || r.StepCount == 0 {
-			continue
-		}
-		steps, err := r.steps(ctx, max(0, r.StepCount-16), r.StepCount)
+		v, err := r.liveStatus(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if q, _ := r.pending(steps); q != nil {
-			result = append(result, protocol.SessionStatus{ID: r.id, RequestID: q.ID, Approval: q.Approval != ""})
+		if v.RequestID != "" {
+			result = append(result, v)
 		}
 	}
 	return result, nil

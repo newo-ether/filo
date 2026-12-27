@@ -15,14 +15,16 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
+const gravityPageSize = 48
+
 type gravityStep struct {
 	Type, Status string
 	Metadata     struct {
-		CreatedAt, StartedAt, CompletedAt time.Time
-		ExecutionID, GeneratorModel       string
-		ToolCall                          struct{ ID, Name, ArgumentsJSON string }
-		ModelUsage                        struct{ InputTokens, OutputTokens json.Number }
-		SourceTrajectoryStepInfo          struct {
+		CreatedAt, StartedAt, CompletedAt, FinishedGeneratingAt time.Time
+		ExecutionID, GeneratorModel                             string
+		ToolCall                                                struct{ ID, Name, ArgumentsJSON string }
+		ModelUsage                                              gravityModelUsage
+		SourceTrajectoryStepInfo                                struct {
 			CascadeID, TrajectoryID string
 			StepIndex               int
 		}
@@ -167,7 +169,7 @@ func (s gravityStep) tool() sourcePart {
 	return p
 }
 
-func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, steps []gravityStep) {
+func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, steps []gravityStep, models gravityModelData) {
 	for i, s := range steps {
 		id := "ag-" + providerIdentity(r.id, r.TrajectoryID, strconv.Itoa(start+i))
 		turn := s.turn(r)
@@ -215,7 +217,11 @@ func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, st
 		default:
 			continue
 		}
+		before := len(page.Messages)
 		appendSourceParts(page, id, turn, at, []sourcePart{part})
+		if before < len(page.Messages) && s.PlannerResponse != nil {
+			s.messageInfo(&page.Messages[before], models)
+		}
 	}
 }
 
@@ -246,7 +252,7 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 		}
 		end = n
 	}
-	start := max(0, end-48)
+	start := max(0, end-gravityPageSize)
 	steps, err := row.steps(ctx, start, end)
 	if err != nil {
 		return page, err
@@ -255,13 +261,17 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 		v := row.TrajectoryID + "/" + strconv.Itoa(start)
 		page.NextCursor = &v
 	}
-	projectGravity(&page, row, start, steps)
+	models, modelErr := row.host.models(ctx)
+	if modelErr != nil {
+		models = gravityModelData{}
+	}
+	projectGravity(&page, row, start, steps, models)
 	// With multiple roots, relative links are ambiguous.
 	if len(row.Workspaces) == 1 {
 		page.ImageRoot = row.session().Cwd
 	}
 	if cursor == "" {
-		page.Runtime = p.runtime(ctx, row, steps)
+		page.Runtime = p.runtime(ctx, row, steps, models)
 	}
 	return page, nil
 }
@@ -279,7 +289,7 @@ func gravityContextWindow(cfg map[string]json.RawMessage) *float64 {
 	return &n
 }
 
-func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gravityStep) *protocol.Runtime {
+func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gravityStep, data gravityModelData) *protocol.Runtime {
 	title := r.session().Title
 	rt := &protocol.Runtime{Title: &title, Status: "idle"}
 	var model, plan string
@@ -294,19 +304,15 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 				rt.ContextWindow = gravityContextWindow(cfg)
 			}
 		}
-		input, _ := s.Metadata.ModelUsage.InputTokens.Float64()
-		output, _ := s.Metadata.ModelUsage.OutputTokens.Float64()
-		if n := input + output; n > 0 && meterNumber(input) && meterNumber(output) && meterNumber(n) {
-			rt.ContextTokens = &n
-		}
 	}
+	rt.ContextTokens = gravityOccupancy(steps)
 	if len(steps) < r.StepCount && r.LastUserInputStepIndex < r.StepCount-len(steps) {
 		if cfg, err := r.previousConfig(ctx); err == nil {
 			plan = gravityPlanModel(cfg)
 			rt.ContextWindow = gravityContextWindow(cfg)
 		}
 	}
-	if data, err := r.host.models(ctx); err == nil {
+	if len(data.ClientModelConfigs) > 0 {
 		if plan == "" && model == "" {
 			model = data.DefaultOverrideModelConfig.ModelOrAlias.Model
 		}
@@ -323,14 +329,10 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 	if pending, ok := p.selection(r); ok {
 		rt.SettingsChange = &pending
 	}
-	if r.active() && len(steps) > 0 {
-		turn := steps[len(steps)-1].turn(r)
-		rt.Status, rt.ActiveTurnID = "active", &turn
-		rt.ActiveTurnHasUserMessage = protocol.Known(true)
-		if q, _ := r.pending(steps); q != nil {
-			rt.ActiveTurnID = &q.TurnID
-			rt.Question = q
-		}
+	if r.active() {
+		rt.Status = "active"
+		rt.ActiveTurnID, rt.Question = r.activeRequest(steps)
+		rt.ActiveTurnHasUserMessage = protocol.Known(len(steps) > 0)
 	}
 	return rt
 }

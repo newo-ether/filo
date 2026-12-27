@@ -106,6 +106,20 @@ func TestGravityTerminalProjectionOmitsInternalContext(t *testing.T) {
 	}
 }
 
+func TestGravityTranscriptIncludesSeparateCacheReads(t *testing.T) {
+	var row gravityLogRecord
+	if err := json.Unmarshal([]byte(`{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","input_tokens":198,"cache_read_tokens":16000,"output_tokens":7}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if n := terminalOccupancy([]gravityLogRecord{row}); n == nil || *n != 16205 {
+		t.Fatal("lost a cache-dominated sample")
+	}
+	got := row.usage()
+	if got == nil || got.InputTokenCount == nil || *got.InputTokenCount != 16198 || got.CachedInputTokenCount == nil || *got.CachedInputTokenCount != 16000 {
+		t.Fatal("incorrect standalone message input")
+	}
+}
+
 func TestGravityTranscriptCursorSurvivesAnAppend(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "test")
 	if err != nil {

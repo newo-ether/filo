@@ -18,11 +18,11 @@ import (
 // Only fields that have a public timeline representation are decoded.
 type gravityLogRecord struct {
 	Type, Source, Status, Model, Content string
-	Index                                *int      `json:"step_index"`
-	Created                              time.Time `json:"created_at"`
-	Input                                *int64    `json:"input_tokens"`
-	Output                               *int64    `json:"output_tokens"`
-	Cached                               *int64    `json:"cache_read_tokens"`
+	Index                                *int          `json:"step_index"`
+	Created                              time.Time     `json:"created_at"`
+	Input                                *gravityCount `json:"input_tokens"`
+	Output                               *gravityCount `json:"output_tokens"`
+	Cached                               *gravityCount `json:"cache_read_tokens"`
 	Calls                                []struct {
 		Name string
 		Args map[string]string
@@ -121,16 +121,7 @@ func transcriptWindow(f *os.File, key, cursor string) (int64, []gravityLogRecord
 }
 
 func (r gravityLogRecord) usage() *protocol.MessageTokenUsage {
-	for _, v := range []*int64{r.Input, r.Output, r.Cached} {
-		if v != nil && (*v < 0 || *v > 1<<40) {
-			return nil
-		}
-	}
-	if r.Input == nil || r.Output == nil || r.Cached != nil && *r.Cached > *r.Input {
-		return nil
-	}
-	return &protocol.MessageTokenUsage{InputTokenCount: r.Input, OutputTokenCount: r.Output,
-		CachedInputTokenCount: r.Cached, TotalTokenCount: *r.Input + *r.Output}
+	return gravityModelUsage{InputTokens: r.Input, OutputTokens: r.Output, CacheReadTokens: r.Cached}.usage()
 }
 
 func gravityArguments(args map[string]string) json.RawMessage {

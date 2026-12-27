@@ -114,7 +114,7 @@ func TestGravityProjectionBoundsAndFiltersNativeDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	var page protocol.ConversationPage
-	projectGravity(&page, gravityRow{id: "conv"}, 42, batch.items)
+	projectGravity(&page, gravityRow{id: "conv"}, 42, batch.items, gravityModelData{})
 	b, _ := json.Marshal(page)
 	if len(page.Messages) != 3 || !strings.Contains(string(b), "Command returned 5") || !strings.Contains(string(b), "403") || strings.Contains(string(b), "not-public") || strings.Contains(string(b), "past-boundary") {
 		t.Fatalf("projection %s", b)

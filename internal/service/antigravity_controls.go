@@ -167,6 +167,41 @@ func (r gravityRow) pending(steps []gravityStep) (*protocol.Question, gravitySte
 	}
 	return nil, gravityStep{}
 }
+
+// A permission can wait behind other parallel tools. Read the same bounded
+// tail and bind to the same request in a chat, a status poll and a notification.
+func (r gravityRow) activeRequest(steps []gravityStep) (*string, *protocol.Question) {
+	if !r.active() || len(steps) == 0 || r.observer != nil {
+		return nil, nil
+	}
+	if q, _ := r.pending(steps); q != nil {
+		return &q.TurnID, q
+	}
+	turn := steps[len(steps)-1].turn(r)
+	return &turn, nil
+}
+
+func (r gravityRow) liveStatus(ctx context.Context) (protocol.SessionStatus, error) {
+	status := nativeStatus(r.id, r.active())
+	if r.observer != nil || !r.active() || r.StepCount == 0 {
+		return status, nil
+	}
+	steps, err := r.activeSteps(ctx)
+	if err != nil {
+		return protocol.SessionStatus{}, err
+	}
+	turn, q := r.activeRequest(steps)
+	status.ActiveTurnID = turn
+	if q != nil {
+		status.RequestID, status.Approval = q.ID, q.Approval != ""
+	}
+	return status, nil
+}
+
+func (r gravityRow) activeSteps(ctx context.Context) ([]gravityStep, error) {
+	return r.steps(ctx, max(0, r.StepCount-gravityPageSize), r.StepCount)
+}
+
 func (p *gravityProvider) running(ctx context.Context, id string) (gravityRow, []gravityStep, error) {
 	r, err := p.lookup(ctx, id)
 	if err != nil {
@@ -175,7 +210,7 @@ func (p *gravityProvider) running(ctx context.Context, id string) (gravityRow, [
 	if !r.active() || r.StepCount == 0 {
 		return r, nil, activeTurnChanged()
 	}
-	steps, err := r.steps(ctx, max(0, r.StepCount-48), r.StepCount)
+	steps, err := r.activeSteps(ctx)
 	return r, steps, err
 }
 func (p *gravityProvider) Answer(ctx context.Context, id string, input map[string]any) error {

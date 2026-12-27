@@ -104,9 +104,15 @@ func (p *gravityProvider) Statuses(ctx context.Context, ids []string) ([]protoco
 	}
 	var rows []protocol.SessionStatus
 	for _, id := range ids {
-		if r, ok := d.rows[id]; ok {
-			rows = append(rows, nativeStatus(id, r.active()))
+		r, ok := d.rows[id]
+		if !ok {
+			continue
 		}
+		v, err := r.liveStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, v)
 	}
 	return rows, nil
 }
