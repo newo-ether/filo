@@ -67,7 +67,7 @@ func (p *localReader) discover(ctx context.Context, probe func(context.Context) 
 }
 
 func newLocalReader(source string) *localReader {
-	return &localReader{source: source, path: filepath.Join(os.Getenv("LOCALAPPDATA"), "Filo", "providers", source+".json"),
+	return &localReader{source: source, path: filepath.Join(localDataDir(), "Filo", "providers", source+".json"),
 		client: &http.Client{Transport: &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second},
 			Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
@@ -81,7 +81,7 @@ func (p *localReader) endpoint() (localEndpoint, string, error) {
 	if !filepath.IsAbs(p.path) {
 		return cfg, "", sourceUnsupported()
 	}
-	f, err := os.Open(p.path)
+	f, err := openProfileFile(p.path)
 	if err != nil {
 		return cfg, "", sourceUnsupported()
 	}

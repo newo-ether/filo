@@ -18,6 +18,14 @@ func TestRequestContextCancellationPreservesSharedConnection(t *testing.T) {
 		done <- requestResult{value, err}
 	}()
 	f.nextLine(t)
+	// A pipe reader can see the line before Write has returned. Cancellation
+	// during a blocked write deliberately retires the uncertain transport.
+	// This test specifically cancels while waiting for the response.
+	waitFor(t, "fully dispatched request", func() bool {
+		f.rpc.mu.Lock()
+		defer f.rpc.mu.Unlock()
+		return len(f.rpc.writes) == 0
+	})
 	cancel()
 	if result := awaitResult(t, done); !errors.Is(result.err, context.Canceled) {
 		t.Fatal(result.err)

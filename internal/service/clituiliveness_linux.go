@@ -1,0 +1,84 @@
+package service
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/newo-ether/filo/internal/localuser"
+	"golang.org/x/sys/unix"
+)
+
+func cliTUIRecordChildAlive(pid int) bool        { return pid > 0 && localuser.Running(uint32(pid)) }
+func cliTUIProfileLocalAppData() (string, error) { return localuser.Data(), nil }
+
+func enumerateCLITUIProcesses() []cliTUIProcess {
+	var entries []cliTUIProcess
+	localuser.Visit("codex", func(pid uint32, image string) bool {
+		if strings.Contains(image, "/app-server-daemon/") || strings.Contains(image, "/desktop-runtime/") {
+			return false
+		}
+		proc := localuser.Proc(pid)
+		terminal, err := os.Readlink(filepath.Join(proc, "fd", "0"))
+		if err != nil || !(strings.HasPrefix(terminal, "/dev/pts/") || strings.HasPrefix(terminal, "/dev/tty")) {
+			return false
+		}
+		argv := localuser.Args(pid)
+		if len(argv) == 0 {
+			return false
+		}
+		cwd, err := os.Readlink(filepath.Join(proc, "cwd"))
+		if err != nil || !filepath.IsAbs(cwd) {
+			return false
+		}
+		for n, a := range argv[1:] {
+			if cliNonInteractiveSubcommands[strings.ToLower(a)] || a == "--remote" || strings.HasPrefix(a, "--remote=") {
+				return false
+			}
+			if (a == "-C" || a == "--cd") && n+2 < len(argv) {
+				cwd = cliEffectivePath(cwd, argv[n+2])
+			}
+			if strings.HasPrefix(a, "--cd=") {
+				cwd = cliEffectivePath(cwd, strings.TrimPrefix(a, "--cd="))
+			}
+		}
+		started, ok := linuxProcessStart(proc)
+		if !ok || localuser.Image(pid) != image {
+			return false
+		}
+		entries = append(entries, cliTUIProcess{PID: int(pid), Cwd: cwd, Created: started, ResumeID: cliResumeID(argv[1:])})
+		return false
+	})
+	return entries
+}
+
+func cliEffectivePath(cwd, dir string) string {
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	return filepath.Join(cwd, dir)
+}
+
+func linuxProcessStart(proc string) (time.Time, bool) {
+	raw, err := os.ReadFile(filepath.Join(proc, "stat"))
+	if err != nil {
+		return time.Time{}, false
+	}
+	last := strings.LastIndex(string(raw), ") ")
+	if last < 0 {
+		return time.Time{}, false
+	}
+	fields := strings.Fields(string(raw[last+2:]))
+	if len(fields) < 20 {
+		return time.Time{}, false
+	}
+	// Field 22 is in USER_HZ ticks since boot (100 on Linux amd64/arm64).
+	ticks, err := strconv.ParseInt(fields[19], 10, 64)
+	var sys unix.Sysinfo_t
+	if err != nil || ticks < 0 || unix.Sysinfo(&sys) != nil {
+		return time.Time{}, false
+	}
+	return time.Now().Add(-time.Duration(sys.Uptime)*time.Second + time.Duration(ticks)*time.Second/100), true
+}

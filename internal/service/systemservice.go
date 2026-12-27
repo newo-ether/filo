@@ -17,7 +17,6 @@ import (
 	"github.com/newo-ether/filo/internal/history"
 	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/newo-ether/filo/internal/uploads"
-	"github.com/newo-ether/filo/internal/windowsapp"
 )
 
 // The desktop IPC gateway is the service the original Codex desktop launches as
@@ -32,7 +31,7 @@ const (
 	// systemServiceBindRefusal rejects a published or malformed bind/port pair.
 	systemServiceBindRefusal = "Invalid Filo bind/port"
 	// systemServiceSIDRefusal rejects a missing original desktop account SID.
-	systemServiceSIDRefusal = "Missing or invalid Filo desktop account SID"
+	systemServiceSIDRefusal = "Missing or invalid Filo desktop account identity"
 	// systemServiceCredentialRefusal rejects a helper credential path that is
 	// missing or not absolute.
 	systemServiceCredentialRefusal = "Invalid Filo helper credential path"
@@ -104,7 +103,7 @@ func serveSystemService(options systemServiceOptions) error {
 	}
 	desktopEnabled := hasConfiguredSource(ids, codexDesktopSource)
 	sid, _ := config["desktopSid"].(string)
-	if !systemServiceSIDPattern.MatchString(sid) {
+	if !validSourceAccount(sid) {
 		return errors.New(systemServiceSIDRefusal)
 	}
 	token, err := readEntryText(filepath.Join(options.Directory, entryTokenName))
@@ -250,7 +249,7 @@ func nativeHome(sid string) func(context.Context) (string, error) {
 		if resolved {
 			return home, nil
 		}
-		value, err := windowsapp.NativeHome(ctx, sid)
+		value, err := sourceHome(ctx, sid)
 		if err != nil {
 			return "", err
 		}

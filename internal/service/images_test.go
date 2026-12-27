@@ -31,7 +31,7 @@ func pngBytes(t *testing.T) []byte {
 // the percent characters of the literal name still encoded.
 func fileURL(t *testing.T, path string) string {
 	t.Helper()
-	parsed := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path)}
+	parsed := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}
 	return parsed.String()
 }
 
@@ -87,7 +87,7 @@ func TestLocalImagePathAcceptsOnlyLocalAbsolutePaths(t *testing.T) {
 	// A literal path keeps its percent characters; only URI and Markdown
 	// destinations are decoded.
 	decoded := filepath.Join(filepath.Dir(local), "\u4e2d\u6587  image.png")
-	localhost := (&url.URL{Scheme: "file", Host: "localhost", Path: "/" + filepath.ToSlash(local)}).String()
+	localhost := (&url.URL{Scheme: "file", Host: "localhost", Path: "/" + strings.TrimPrefix(filepath.ToSlash(local), "/")}).String()
 	cases := []struct {
 		name   string
 		link   string
@@ -121,12 +121,12 @@ func TestLocalImagePathAcceptsOnlyLocalAbsolutePaths(t *testing.T) {
 	}
 }
 
-func TestLocalImagePathStripsAUrlStyleDriveSlash(t *testing.T) {
+func TestLocalImagePathAcceptsUrlAbsolutePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "image.png")
-	slashed := "/" + filepath.ToSlash(path)
+	slashed := "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")
 	got, ok := LocalImagePath(slashed)
 	if !ok {
-		t.Fatalf("LocalImagePath(%q) refused a drive-prefixed path", slashed)
+		t.Fatalf("LocalImagePath(%q) refused a local absolute path", slashed)
 	}
 	if filepath.ToSlash(got) != filepath.ToSlash(path) {
 		t.Fatalf("LocalImagePath(%q) = %q, want %q", slashed, got, path)

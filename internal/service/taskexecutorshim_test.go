@@ -58,7 +58,7 @@ func startFakeShimServer(t *testing.T) (codexshim.RuntimeRecord, *fakeShimServer
 		Port:      listener.Addr().(*net.TCPAddr).Port,
 		Token:     token,
 		PID:       os.Getpid(),
-		CodexPath: `C:\fake\codex.exe`,
+		CodexPath: filepath.Join(t.TempDir(), "codex"),
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	t.Cleanup(fake.stop)

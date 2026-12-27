@@ -2,9 +2,57 @@
 // Handshake and framing match the current-user pipe in Agora Desktop.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:net'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from 'node:fs'
+
+const linux = process.platform === 'linux'
+const digest = x => createHash('sha256').update(x).digest('hex')
+
+export function providerDirectory() {
+  const xdg = process.env.XDG_DATA_HOME
+  const base = linux
+    ? (xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.local', 'share'))
+    : process.env.LOCALAPPDATA
+  if (base && isAbsolute(base)) return join(base, 'Filo', 'providers')
+}
+
+function privateDir(dir) {
+  try {
+    const entry = lstatSync(dir)
+    return entry.isDirectory() && entry.uid === process.geteuid() && !(entry.mode & 0o077)
+  } catch { return false }
+}
+
+function endpoint(name) {
+  if (!linux) return '\\\\.\\pipe\\' + name
+  const uid = process.geteuid()
+  let base = process.env.XDG_RUNTIME_DIR
+  if (!base || !isAbsolute(base) || Buffer.byteLength(base) > 54 || !privateDir(base)) base = '/run/user/' + uid
+  let dir
+  try {
+    lstatSync(base)
+    if (!privateDir(base)) return
+    dir = join(base, 'filo')
+  } catch (error) {
+    if (error.code !== 'ENOENT') return
+    dir = '/tmp/filo-' + uid
+  }
+  try { mkdirSync(dir, { mode: 0o700 }) } catch (error) { if (error.code !== 'EEXIST') return }
+  if (privateDir(dir)) return join(dir, digest(name).slice(0, 40) + '.sock')
+}
+
+function readKey(path) {
+  if (!linux) return readFileSync(path)
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.uid !== process.geteuid() || st.nlink !== 1 || (st.mode & 0o077) || st.size !== 32) return
+    const data = Buffer.alloc(33)
+    if (readSync(fd, data, 0, 33, 0) === 32) return data.subarray(0, 32)
+  } finally { closeSync(fd) }
+}
 
 function serve(socket, checkKey, dispatch) {
   let bytes = Buffer.alloc(0)
@@ -55,22 +103,24 @@ function serve(socket, checkKey, dispatch) {
 }
 
 export function registerPipe(source, store, dispatch, directory) {
-  if (process.platform !== 'win32') return
+  if (!linux && process.platform !== 'win32') return
   const dir = directory ?? dirname(fileURLToPath(import.meta.url))
+  if (linux && !privateDir(dir)) return
   const keyPath = join(dir, source + '.key')
   const tag = randomBytes(12).toString('hex')
   const id = source + '-' + process.pid + '-' + tag
   const record = join(dir, id + '.host')
-  const digest = x => createHash('sha256').update(x).digest('hex')
   let initial
   const checkKey = () => {
     try {
-      const loaded = readFileSync(keyPath)
-      if (loaded.length === 32 && (!initial || timingSafeEqual(loaded, initial))) return loaded
+      const loaded = readKey(keyPath)
+      if (loaded?.length === 32 && (!initial || timingSafeEqual(loaded, initial))) return loaded
     } catch { /* An uninstalled integration leaves the native client alone. */ }
   }
   initial = checkKey()
   if (!initial) return
+  const address = endpoint('filo-' + id + '-' + digest(initial))
+  if (!address) return
   const storeId = digest(store)
   const clients = new Set()
   let closed = false
@@ -93,7 +143,7 @@ export function registerPipe(source, store, dispatch, directory) {
   }
   pipe.on('error', close)
   pipe.unref()
-  pipe.listen('\\\\.\\pipe\\filo-' + id + '-' + digest(initial), () => {
+  pipe.listen(address, () => {
     if (closed) return
     try {
       writeFileSync(record, JSON.stringify({ storeId }), { flag: 'wx', mode: 0o600 })

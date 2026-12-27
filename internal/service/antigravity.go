@@ -32,9 +32,11 @@ type gravityHost struct {
 	client          *http.Client
 }
 
-func openGravityCLI(_ string) snapshotProvider { return gravity("antigravity-cli", "cli", "agy.exe") }
+func openGravityCLI(_ string) snapshotProvider {
+	return gravity("antigravity-cli", "cli", gravityTerminalImage)
+}
 func openGravityDesktop(_ string) snapshotProvider {
-	return gravity("antigravity", "hub", "language_server.exe")
+	return gravity("antigravity", "hub", gravityHubImage)
 }
 func gravity(profile, kind, image string) *gravityProvider {
 	home, _ := os.UserHomeDir()
@@ -86,7 +88,7 @@ func (p *gravityProvider) readHost(name string) (gravityHost, bool) {
 	if err != nil || port == 0 {
 		return gravityHost{}, false
 	}
-	f, err := os.Open(filepath.Join(p.dir, "daemon", name))
+	f, err := openProfileFile(filepath.Join(p.dir, "daemon", name))
 	if err != nil {
 		return gravityHost{}, false
 	}

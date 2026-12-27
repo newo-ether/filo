@@ -84,13 +84,12 @@ func LocalImagePath(link string) (string, bool) {
 		if parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost") {
 			return "", false
 		}
-		if parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		if parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return "", false
 		}
 		// Parsed.Path is already decoded once, which matches Node's single
-		// decodeURIComponent. Node additionally refuses a file URL that hides a
-		// separator behind an escape on Windows; mirror that refusal.
-		if runtime.GOOS == "windows" && escapesSeparator(parsed.EscapedPath()) {
+		// decodeURIComponent. Do not accept ambiguous encoded path separators.
+		if escapesSeparator(parsed.EscapedPath()) {
 			return "", false
 		}
 		path = parsed.Path

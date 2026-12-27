@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -265,6 +266,10 @@ func standalonePumpSocket(config map[string]any, sid string) (string, error) {
 	}
 	if socket != "" {
 		return socket, nil
+	}
+	// There is no elevated Windows-terminal relay to publish on Linux.
+	if runtime.GOOS != "windows" {
+		return "", nil
 	}
 	if sid != "" {
 		return discoveredDaemonSocket(nativeHome(sid)), nil

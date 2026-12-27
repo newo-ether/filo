@@ -84,7 +84,7 @@ func TestChildEnvironmentStripsRecursionVariables(t *testing.T) {
 
 func TestResolveRealCodexOverride(t *testing.T) {
 	directory := t.TempDir()
-	fake := filepath.Join(directory, "codex.exe")
+	fake := filepath.Join(directory, codexName())
 	if err := os.WriteFile(fake, []byte("MZ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestRuntimeRecordRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), RuntimeFileName)
 	record := RuntimeRecord{
 		Port: 4321, Token: strings.Repeat("ab", 32), PID: 42,
-		CodexPath: `C:\codex.exe`, StartedAt: "2026-12-10T00:00:00Z",
+		CodexPath: filepath.Join(t.TempDir(), codexName()), StartedAt: "2026-12-10T00:00:00Z",
 	}
 	if err := WriteRuntime(path, record); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestRuntimeRecordRoundTrip(t *testing.T) {
 func TestDiscoverRejectsInvalidRecords(t *testing.T) {
 	valid := RuntimeRecord{
 		Port: 4321, Token: strings.Repeat("cd", 32), PID: 7,
-		CodexPath: `C:\codex.exe`, StartedAt: "2026-12-10T00:00:00Z",
+		CodexPath: filepath.Join(t.TempDir(), codexName()), StartedAt: "2026-12-10T00:00:00Z",
 	}
 	breakers := map[string]func(*RuntimeRecord){
 		"port":      func(r *RuntimeRecord) { r.Port = 0 },
@@ -207,7 +207,7 @@ func writeFakeCodex(t *testing.T, dir string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "codex.exe")
+	path := filepath.Join(dir, codexName())
 	if err := os.WriteFile(path, []byte("MZ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +223,7 @@ func TestResolvePrefersAppxBundleOverStandalone(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
 	t.Setenv("ProgramFiles", filepath.Join(t.TempDir(), "Program Files"))
 	older := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
 		"releases", "0.1.0", "bin"))
@@ -256,6 +257,7 @@ func TestResolvePrefersAppxBundleOverStandalone(t *testing.T) {
 func TestResolveFallsBackToNewestStandalone(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
 	t.Setenv("ProgramFiles", filepath.Join(t.TempDir(), "Program Files"))
 	older := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
 		"releases", "0.1.0", "bin"))
@@ -270,7 +272,7 @@ func TestResolveFallsBackToNewestStandalone(t *testing.T) {
 	appxInstallLocation = func() (string, error) { return "", nil }
 	defer func() { appxInstallLocation = previous }()
 
-	path, err := ResolveRealCodex(nil)
+	path, err := resolveRealCodex(nil, func() []string { return nil })
 	if err != nil {
 		t.Fatalf("resolve failed: %v", err)
 	}
@@ -283,7 +285,7 @@ func TestResolveFallsBackToNewestStandalone(t *testing.T) {
 	}
 
 	appxInstallLocation = func() (string, error) { return "", errors.New("package manager offline") }
-	path, err = ResolveRealCodex(nil)
+	path, err = resolveRealCodex(nil, func() []string { return nil })
 	if err != nil {
 		t.Fatalf("resolve failed after appx error: %v", err)
 	}

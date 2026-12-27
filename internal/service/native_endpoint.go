@@ -35,11 +35,7 @@ func localApplicationClient(executables ...string) *http.Client {
 			if err != nil {
 				return nil, err
 			}
-			if !nativeTCPPeer(c, peer.pid, executables...) {
-				c.Close()
-				return nil, sourceAccessChanged()
-			}
-			return c, nil
+			return validatedApplicationConnection(c, peer.pid, executables...)
 		}}
 	return &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

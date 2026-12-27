@@ -1,14 +1,13 @@
 // OpenCode's TUI owns a single route. The shared server can also see old
 // conversations so it may never be used to enumerate terminal windows.
 import { Plugin } from '@opencode/plugin/tui'
-import { join } from 'node:path'
-import { registerPipe } from './session-pipe.mjs'
+import { providerDirectory, registerPipe } from './session-pipe.mjs'
 
 export default Plugin.define({
   id: 'filo-terminal',
   setup(ctx) {
-    if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return
-    const dir = join(process.env.LOCALAPPDATA, 'Filo', 'providers')
+    const dir = providerDirectory()
+    if (!dir) return
     const current = () => {
       const route = ctx.ui.router.current()
       return route?.type === 'session' ? route.sessionID : undefined

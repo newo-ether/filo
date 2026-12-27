@@ -12,6 +12,7 @@ import (
 func TestLastLiveOwnerExited(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("XDG_DATA_HOME", root)
 	t.Setenv("USERPROFILE", root)
 	t.Setenv("HOME", root)
 	ids := []string{"opencode", "antigravity-cli", "deepseek-harness"}

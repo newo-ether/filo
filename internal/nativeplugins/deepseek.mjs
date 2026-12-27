@@ -128,7 +128,8 @@ export function apply(ctx) {
   // Both native interfaces use the same session store. Never offer SDK or headless profiles.
   if (!profile?.home || !['desktop', 'web'].includes(profile.name)) return
   const source = 'deepseek-desktop'
-  const store = resolve(profile.home).toLowerCase()
+  const path = resolve(profile.home)
+  const store = process.platform === 'win32' ? path.toLowerCase() : path
   ctx.effect(() => {
     const close = registerPipe(source, store, async ({ op, request = {} }) => {
       const api = ctx.sessionController

@@ -55,6 +55,7 @@ func TestNativeWorkspaceFilesRequireOriginalSourceAndRevision(t *testing.T) {
 	for _, id := range []string{"opencode", "opencode-desktop", "deepseek-harness", "deepseek-desktop", "antigravity-cli", "antigravity-desktop"} {
 		t.Run(id, func(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", t.TempDir())
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			store, err := uploads.New(t.TempDir())
 			if err != nil {
 				t.Fatal(err)

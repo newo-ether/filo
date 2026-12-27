@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -18,7 +17,7 @@ func readBridgeKey(path string) ([]byte, error) {
 	if !filepath.IsAbs(path) {
 		return nil, sourceUnsupported()
 	}
-	f, err := os.Open(path)
+	f, err := openProfileFile(path)
 	if err != nil {
 		return nil, sourceUnsupported()
 	}

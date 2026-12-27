@@ -188,6 +188,9 @@ func TestConnectCodexHostSendsTheCredentialAndClientInfo(t *testing.T) {
 			return
 		}
 		observed <- observation{authorization: authorization, initialize: initialize, initialized: initialized}
+		// Leave the host running through the return from Notify. The caller
+		// closes its end after inspecting the handshake.
+		_, _ = socket.ReadMessage()
 	})
 	token := strings.Repeat("ab", 32)
 	host, err := ConnectCodexHost(context.Background(), peer.url(), HostOptions{Token: &token})

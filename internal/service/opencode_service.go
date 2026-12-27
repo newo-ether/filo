@@ -36,15 +36,15 @@ func newCodeService() *codeService {
 			dir = filepath.Join(home, ".local", "state")
 		}
 	}
-	return &codeService{filepath.Join(dir, "opencode", "service.json"), localApplicationClient("opencode.exe", "opencode-cli.exe")}
+	return &codeService{filepath.Join(dir, "opencode", "service.json"), codeServiceClient()}
 }
 
 func (p *codeService) endpoint() (codeEndpoint, string, error) {
 	var ep codeEndpoint
-	if !filepath.IsAbs(p.path) || !nativeAppRunning("opencode-desktop.exe") {
+	if !filepath.IsAbs(p.path) || !nativeAppRunning(codeDesktopImage) {
 		return ep, "", sourceUnsupported()
 	}
-	f, err := os.Open(p.path)
+	f, err := openProfileFile(p.path)
 	if err != nil {
 		return ep, "", sourceUnsupported()
 	}

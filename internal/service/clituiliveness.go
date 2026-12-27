@@ -367,6 +367,10 @@ func cliThreadUnixTime(value any) time.Time {
 // cliTUIDirectoryKey normalizes a Windows path for comparison: strips NT
 // prefixes, trims separators and folds case.
 func cliTUIDirectoryKey(path string) string {
+	// Unix owners with case-distinct directories must never share a route.
+	if filepath.Separator == '/' && filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
 	value := strings.TrimSpace(path)
 	switch {
 	case strings.HasPrefix(value, `\\?\UNC\`):

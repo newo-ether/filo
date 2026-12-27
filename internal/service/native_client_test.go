@@ -32,7 +32,7 @@ func TestNativeSessionCatalogSecondsAreAndroidLongs(t *testing.T) {
 
 func TestNativeOwnersExposeOnlySelectedClients(t *testing.T) {
 	root := t.TempDir()
-	for _, key := range []string{"USERPROFILE", "HOME", "LOCALAPPDATA", "XDG_STATE_HOME"} {
+	for _, key := range []string{"USERPROFILE", "HOME", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(key, root)
 	}
 	ids := []string{"agora-desktop", "antigravity-cli", "antigravity-desktop", "deepseek-harness", "deepseek-desktop", "opencode", "opencode-desktop"}

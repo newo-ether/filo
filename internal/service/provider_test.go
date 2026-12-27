@@ -18,6 +18,7 @@ import (
 func TestExtendedProvidersThroughWorkerAndGateway(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("XDG_DATA_HOME", dir)
 	native := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/session":
@@ -149,6 +150,7 @@ func extendedServerWithStore(t *testing.T, ids []string, private []Adapter, stor
 func TestAbsentProvidersHaveNoGrants(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("XDG_DATA_HOME", root)
 	t.Setenv("XDG_STATE_HOME", root)
 	ids := []string{"agora-desktop", "opencode", "deepseek-harness"}
 	var adapters []Adapter

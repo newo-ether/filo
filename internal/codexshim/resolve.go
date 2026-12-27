@@ -23,6 +23,10 @@ const realCodexOverride = "FILO_CODEX_REAL"
 // through the package manager first, because WindowsApps denies directory
 // listing to ordinary users and the glob below usually finds nothing there.
 func ResolveRealCodex(environ []string) (string, error) {
+	return resolveRealCodex(environ, desktopBundleCandidates)
+}
+
+func resolveRealCodex(environ []string, desktopCandidates func() []string) (string, error) {
 	if value := envValue(environ, realCodexOverride); value != "" {
 		if path, err := validateCodexExecutable(value); err == nil {
 			return path, nil
@@ -30,7 +34,7 @@ func ResolveRealCodex(environ []string) (string, error) {
 		return "", errors.New("FILO_CODEX_REAL does not name a usable Codex executable")
 	}
 	bundle := appxBundledCandidates()
-	bundle = append(bundle, desktopBundleCandidates()...)
+	bundle = append(bundle, desktopCandidates()...)
 	for _, candidate := range bundle {
 		if path, err := validateCodexExecutable(candidate); err == nil {
 			return path, nil
@@ -109,6 +113,9 @@ func queryAppxInstallLocation() (string, error) {
 // versions can be present during an update; every match is offered and the
 // newest usable one wins.
 func desktopBundleCandidates() []string {
+	if !isWindows() {
+		return nativeDesktopCandidates()
+	}
 	programFiles := os.Getenv("ProgramFiles")
 	if programFiles == "" {
 		programFiles = `C:\Program Files`
@@ -143,11 +150,11 @@ func validateCodexExecutable(candidate string) (string, error) {
 		// not disqualify the candidate; validate the original path instead.
 		path = candidate
 	}
-	if !strings.EqualFold(filepath.Base(path), codexName()) {
+	if (isWindows() && !strings.EqualFold(filepath.Base(path), codexName())) || (!isWindows() && filepath.Base(path) != codexName()) {
 		return "", errors.New("Not a Codex executable")
 	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || (!isWindows() && info.Mode()&0111 == 0) {
 		return "", errors.New("Not a regular file")
 	}
 	return path, nil

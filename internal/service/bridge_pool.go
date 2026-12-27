@@ -29,7 +29,7 @@ func (h nativeHost) call(ctx context.Context, method string, args, out any) erro
 type bridgePool struct{ dir, source string }
 
 func localPool(source string) *bridgePool {
-	return &bridgePool{filepath.Join(os.Getenv("LOCALAPPDATA"), "Filo", "providers"), source}
+	return &bridgePool{filepath.Join(localDataDir(), "Filo", "providers"), source}
 }
 
 var hostSuffix = regexp.MustCompile("^[1-9][0-9]{0,9}-[0-9a-f]{24}$")
@@ -44,7 +44,7 @@ func (p *bridgePool) readHost(name string, key []byte, fingerprint string) (nati
 	if err != nil || !nativeProcessRunning(uint32(pid)) {
 		return nativeHost{}, false
 	}
-	f, err := os.Open(filepath.Join(p.dir, name))
+	f, err := openProfileFile(filepath.Join(p.dir, name))
 	if err != nil {
 		return nativeHost{}, false
 	}

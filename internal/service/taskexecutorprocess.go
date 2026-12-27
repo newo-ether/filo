@@ -37,10 +37,6 @@ const (
 	executorReleaseGrace = 1500 * time.Millisecond
 	// executorReconnectDelay controls the interval between reconnect attempts.
 	executorReconnectDelay = 500 * time.Millisecond
-	// executorDesktopRuntimeScript resolves the installed desktop runtime, and
-	// executorDesktopRuntimeTimeout bounds that PowerShell call.
-	executorDesktopRuntimeScript  = "resolve-desktop-runtime.ps1"
-	executorDesktopRuntimeTimeout = 60 * time.Second
 	// executorRunnerDiagnostic is the only text a runner failure may print: no
 	// credential, prompt or configuration text enters launcher diagnostics.
 	executorRunnerDiagnostic = "Filo native task executor could not complete its lifecycle"
@@ -435,7 +431,7 @@ func nativeProcessEnvironment(executable string) []string {
 		}
 		environment = append(environment, entry)
 	}
-	return append(environment, "PATH="+filepath.Dir(executable)+";"+path)
+	return append(environment, "PATH="+filepath.Dir(executable)+string(os.PathListSeparator)+path)
 }
 
 // endNativeProcess ends this exact owned child immediately. Every caller has
@@ -495,20 +491,6 @@ func reserveExecutorURL() (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("ws://127.0.0.1:%d", address.Port), nil
-}
-
-// resolveDesktopRuntime asks the Windows-provided shell for the installed
-// desktop runtime of the current user.
-func resolveDesktopRuntime() (string, error) {
-	script, err := deploymentPath("scripts", executorDesktopRuntimeScript)
-	if err != nil {
-		return "", err
-	}
-	stdout, err := windowsPowerShell(script, nil, executorDesktopRuntimeTimeout)
-	if err != nil {
-		return "", err
-	}
-	return parseDesktopRuntime(stdout)
 }
 
 // parseDesktopRuntime validates the resolver output: only an absolute

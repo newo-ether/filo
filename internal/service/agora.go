@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
-	"os"
 	"path/filepath"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -24,7 +23,7 @@ type agoraProvider struct {
 }
 
 func openAgora(_ string) snapshotProvider {
-	return &agoraProvider{filepath.Join(os.Getenv("LOCALAPPDATA"), "AgoraDesktop", "filo-remote.key"), dialNativePipe}
+	return &agoraProvider{filepath.Join(localDataDir(), "AgoraDesktop", "filo-remote.key"), dialNativePipe}
 }
 
 func (p *agoraProvider) Scope(ctx context.Context) (string, error) {
