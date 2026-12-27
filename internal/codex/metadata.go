@@ -227,7 +227,9 @@ func (m *NativeMetadata) LoadedThreads() ([]protocol.Session, error) {
 		if err := decodeMetadata(value, &response); err != nil || response.Thread.ID != id {
 			continue
 		}
-		sessions = append(sessions, response.Thread.liveSession())
+		row := response.Thread.liveSession()
+		row.Draft = EmptyThread(m.rpc, id, (*string)(response.Thread.Preview), row.Status.Value)
+		sessions = append(sessions, row)
 	}
 	return sessions, nil
 }

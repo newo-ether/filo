@@ -19,6 +19,12 @@ func populateCatalogStatus(ctx context.Context, home string, rows []protocol.Ses
 	if len(rows) == 0 {
 		return
 	}
+	// Treat empty metadata only as a candidate. If the index is missing,
+	// locked or incompatible we cannot exclude an image-only first turn.
+	candidates := make([]bool, len(rows))
+	for i := range rows {
+		candidates[i], rows[i].Draft = rows[i].Draft, false
+	}
 	db, err := OpenDatabase(ctx, home, History)
 	if err != nil {
 		return
@@ -36,6 +42,13 @@ func populateCatalogStatus(ctx context.Context, home string, rows []protocol.Ses
 		err := tx.QueryRowContext(ctx, `SELECT status, turn_id, started_at FROM thread_turns
             WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1`, rows[i].ID).Scan(&status, &turn, &started)
 		if err != nil || turn == "" {
+			if candidates[i] && err == sql.ErrNoRows {
+				// An attachment or tool-only session may have no text preview.
+				var exists bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM thread_items WHERE thread_id=?)", rows[i].ID).Scan(&exists); err == nil && !exists {
+					rows[i].Draft = true
+				}
+			}
 			continue
 		}
 		switch status {

@@ -24,6 +24,8 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 }
 
 type Session struct {
+	// Draft is private catalog evidence, never a change to ownership or lookup.
+	Draft     bool              `json:"-"`
 	ParentID  string            `json:"parentId,omitempty"`
 	AgentName string            `json:"agentName,omitempty"`
 	Access    *SessionAccess    `json:"access,omitempty"`

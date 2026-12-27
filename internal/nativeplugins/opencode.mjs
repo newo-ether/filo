@@ -52,8 +52,14 @@ async function execute(ctx, sessionID, { operation, input, cursor, item }) {
   const ref = { sessionID }
   switch (operation) {
     case 'get': return { data: await session.get(ref) }
-    case 'message': return api.message.list(cursor ? { sessionID, cursor } : { sessionID, order: 'desc', limit: 50 })
-    case 'model': return api.model.list({ location: ctx.location })
+    case 'message': return api.message.list(cursor ? { sessionID, cursor } : { sessionID, order: 'desc', limit: input?.limit === 1 ? 1 : 50 })
+    case 'model': {
+      // Model settings can include credentials. Only publish selection fields.
+      const models = await api.model.list({ location: ctx.location })
+      return { data: models.data.map(({ id, providerID, name, type, status, enabled, variants, limit }) =>
+        ({ id, providerID, name, type, status, enabled, variants: variants?.map(({ id }) => ({ id })),
+          limit: { context: limit?.context } })) }
+    }
     case 'inbox': return { data: await session.inbox.list(ref) }
     case 'permission': return { data: await api.permission.list(ref) }
     case 'form': return { data: await session.form.list(ref) }

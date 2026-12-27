@@ -199,6 +199,25 @@ func projectTerminal(page *protocol.ConversationPage, session string, records []
 	return model
 }
 
+// The standalone transcript has per-request occupancy, but does not
+// advertise the model's window. Keep the denominator unknown.
+func terminalOccupancy(records []gravityLogRecord) *float64 {
+	for i := len(records) - 1; i >= 0; i-- {
+		r := records[i]
+		if r.Source != "MODEL" || r.Type != "PLANNER_RESPONSE" || r.Status != "DONE" {
+			continue
+		}
+		if u := r.usage(); u != nil {
+			total := float64(u.TotalTokenCount)
+			if meterNumber(total) {
+				return &total
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
 func (t gravityTerminal) page(ctx context.Context, row gravityRow, cursor string) (protocol.ConversationPage, error) {
 	var page protocol.ConversationPage
 	if err := ctx.Err(); err != nil {
@@ -223,7 +242,7 @@ func (t gravityTerminal) page(ctx context.Context, row gravityRow, cursor string
 	model := projectTerminal(&page, row.id, records)
 	if cursor == "" {
 		title := row.session().Title
-		page.Runtime = &protocol.Runtime{Title: &title, Status: "idle"}
+		page.Runtime = &protocol.Runtime{Title: &title, Status: "idle", ContextTokens: terminalOccupancy(records)}
 		if model != "" {
 			page.Runtime.Model = &model
 		}

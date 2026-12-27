@@ -390,7 +390,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		if err != nil {
 			return err
 		}
-		return s.respond(w, http.StatusOK, page)
+		return s.respond(w, http.StatusOK, page.VisibleCatalog())
 	case request.Method == http.MethodPost && path == "/v1/sessions":
 		input, err := readBody(request)
 		if err != nil {

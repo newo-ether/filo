@@ -32,6 +32,8 @@ type openCodeMessage struct {
 	ID, Type, Text, Status, Finish, Outcome string
 	Time                                    struct{ Created *int64 }
 	Metadata                                codeMeta
+	Tokens                                  *codeUsage
+	Model                                   codeModelRef
 	Error                                   *struct{ Message string }
 	Content                                 []struct {
 		Type, ID, Name, Text string

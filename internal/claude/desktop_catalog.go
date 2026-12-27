@@ -46,14 +46,14 @@ type desktopToolResult struct {
 type catalogEntry struct {
 	HostID, Title, Cwd, EngineID, State string
 	Model, Effort                       string
-	Archived, Running                   bool
+	Archived, Running, Draft            bool
 	LastActivity, seen                  time.Time
 }
 
 type desktopRecordFile struct {
 	HostID, EngineID, Title, Cwd string
 	Model, Effort                string
-	Archived                     bool
+	Archived, Draft              bool
 	LastActivity                 time.Time
 }
 
@@ -81,7 +81,7 @@ func catalogStatus(entry catalogEntry) string {
 }
 
 func catalogRowChanged(old, value catalogEntry) bool {
-	return old.Title != value.Title || old.Cwd != value.Cwd || old.EngineID != value.EngineID ||
+	return old.Draft != value.Draft || old.Title != value.Title || old.Cwd != value.Cwd || old.EngineID != value.EngineID ||
 		old.Model != value.Model || old.Effort != value.Effort ||
 		old.Archived != value.Archived || old.Running != value.Running || old.State != value.State ||
 		!old.LastActivity.Equal(value.LastActivity)
@@ -466,6 +466,9 @@ func (a *Adapter) readCatalog(ctx context.Context, entry catalogEntry, cursor st
 		}
 		return page, nil
 	}
+	if cursor == "" && status != "active" && history.contextModel == entry.Model {
+		runtime.ContextTokens = history.contextTokens
+	}
 	page.Messages = history.Messages
 	page.NextCursor = history.NextCursor
 	page.PageCursor = history.PageCursor
@@ -580,6 +583,7 @@ func (a *Adapter) mergeCatalogLocked(live []catalogEntry, records map[string]*de
 				// The native listing never reports a selection; the record does.
 				entry.Model, entry.Effort = record.Model, record.Effort
 			}
+			entry.Draft = record.Draft && (entry.State == "idle" || entry.State == "") && hostToEngine[hostID] == record.EngineID
 			entry.seen = now
 			byHost[hostID] = entry
 		}
@@ -654,13 +658,14 @@ func parseDesktopRecordFile(path string) *desktopRecordFile {
 		Archived     bool   `json:"isArchived"`
 		LastActivity int64  `json:"lastActivityAt"`
 	}
-	if json.Unmarshal(readTitleFile(path, 256<<10), &record) != nil || record.Kind != "" && record.Kind != "ccd" {
+	data := readTitleFile(path, 256<<10)
+	if json.Unmarshal(data, &record) != nil || record.Kind != "" && record.Kind != "ccd" {
 		return nil
 	}
 	if !desktopHostID(record.HostID) || !nativeUUID.MatchString(record.EngineID) || base != record.HostID+".json" {
 		return nil
 	}
-	value := &desktopRecordFile{HostID: record.HostID, EngineID: record.EngineID, Archived: record.Archived}
+	value := &desktopRecordFile{Draft: emptyDesktopRecord(data), HostID: record.HostID, EngineID: record.EngineID, Archived: record.Archived}
 	if len(record.Title) <= 4096 && utf8.ValidString(record.Title) {
 		value.Title = record.Title
 	}

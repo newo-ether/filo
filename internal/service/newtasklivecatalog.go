@@ -98,6 +98,7 @@ func mergeLoadedSessions(page protocol.SessionPage, loaded []protocol.Session) p
 		}
 		current := page.Sessions[index]
 		current.Status = row.Status
+		current.Draft = current.Draft && row.Draft
 		if current.Title == "" {
 			current.Title = row.Title
 		}

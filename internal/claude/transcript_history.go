@@ -38,7 +38,10 @@ type transcriptSnapshot struct {
 
 type transcriptPage struct {
 	protocol.ConversationPage
-	includeLive bool
+	includeLive    bool
+	contextTokens  *float64
+	contextModel   string
+	contextChecked bool
 }
 
 func (a *Adapter) readTranscript(ctx context.Context, id, cursor string, activity bool, snapshot transcriptSnapshot) (transcriptPage, error) {
@@ -120,7 +123,14 @@ func (a *Adapter) readTranscript(ctx context.Context, id, cursor string, activit
 		}
 		lineEnd := end - 1
 		lineStart := bytes.LastIndexByte(data[first:lineEnd], '\n') + first + 1
-		messages := transcriptMessages(data[lineStart:lineEnd], id, snapshot.origin, state.Cutoff, activity, tools)
+		row, valid := parseTranscriptRecord(data[lineStart:lineEnd], id, snapshot.origin, state.Cutoff)
+		if cursor == "" && snapshot.nonce == catalogHistoryNonce && !page.contextChecked {
+			page.observeOccupancy(row, valid, id)
+		}
+		var messages []protocol.Message
+		if valid {
+			messages = row.project(activity, tools)
+		}
 		encoded, _ := json.Marshal(messages)
 		if len(messages) > maxRows || len(encoded) > 3<<20 {
 			return page, errors.New("Claude native transcript row exceeds the page bound")
@@ -213,6 +223,8 @@ func (a *Adapter) decodeTranscriptCursor(cursor string) (transcriptCursor, error
 
 type transcriptRecord struct {
 	Type, UUID, SessionID, Entrypoint, Timestamp string
+	Subtype                                      string
+	IsCompactSummary                             bool
 	IsSidechain, IsMeta                          bool
 	ParentToolUseID                              string `json:"parent_tool_use_id"`
 	Attachment                                   *struct {
@@ -221,8 +233,9 @@ type transcriptRecord struct {
 		CommandMode string
 	}
 	Message struct {
-		Role    string
-		Content json.RawMessage
+		Role         string
+		Content      json.RawMessage
+		Model, Usage json.RawMessage
 	}
 	blocks []nativeContentBlock
 	stamp  time.Time
@@ -316,6 +329,10 @@ func transcriptMessages(line []byte, id, origin string, cutoff int64, activity b
 	if !valid {
 		return nil
 	}
+	return row.project(activity, tools)
+}
+
+func (row transcriptRecord) project(activity bool, tools map[string]*transcriptTool) []protocol.Message {
 	messages := []protocol.Message{}
 	var combined protocol.Text
 	textMessage := false

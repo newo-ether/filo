@@ -30,7 +30,7 @@ type gravityStep struct {
 	UserInput *struct {
 		UserResponse, ClientMessageID string
 		Items                         []struct{ Text string }
-		// Except for native model selection the configuration is opaque. It
+		// Except for model selection and the checkpoint limit the configuration is opaque. It
 		// remains on the private worker and is never sent to the phone.
 		UserConfig json.RawMessage
 	}
@@ -265,6 +265,20 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 	}
 	return page, nil
 }
+
+// Proto JSON may represent an int64 checkpoint limit as a decimal string.
+func gravityContextWindow(cfg map[string]json.RawMessage) *float64 {
+	var checkpoint struct{ MaxTokenLimit json.Number }
+	if json.Unmarshal(cfg["checkpointConfig"], &checkpoint) != nil {
+		return nil
+	}
+	n, err := checkpoint.MaxTokenLimit.Float64()
+	if err != nil || n <= 0 || !meterNumber(n) {
+		return nil
+	}
+	return &n
+}
+
 func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gravityStep) *protocol.Runtime {
 	title := r.session().Title
 	rt := &protocol.Runtime{Title: &title, Status: "idle"}
@@ -274,31 +288,25 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 			model = m
 		}
 		if u := s.UserInput; u != nil {
-			var cfg struct {
-				PlannerConfig    struct{ PlanModel string }
-				CheckpointConfig struct{ MaxTokenLimit float64 }
-			}
+			var cfg map[string]json.RawMessage
 			if json.Unmarshal(u.UserConfig, &cfg) == nil {
-				if cfg.PlannerConfig.PlanModel != "" {
-					plan = cfg.PlannerConfig.PlanModel
-				}
-				if n := cfg.CheckpointConfig.MaxTokenLimit; n > 0 {
-					rt.ContextWindow = &n
-				}
+				plan = gravityPlanModel(cfg)
+				rt.ContextWindow = gravityContextWindow(cfg)
 			}
 		}
 		input, _ := s.Metadata.ModelUsage.InputTokens.Float64()
 		output, _ := s.Metadata.ModelUsage.OutputTokens.Float64()
-		if n := input + output; n > 0 {
+		if n := input + output; n > 0 && meterNumber(input) && meterNumber(output) && meterNumber(n) {
 			rt.ContextTokens = &n
 		}
 	}
-	if data, err := r.host.models(ctx); err == nil {
-		if plan == "" && len(steps) < r.StepCount && r.LastUserInputStepIndex < r.StepCount-len(steps) {
-			if cfg, err := r.previousConfig(ctx); err == nil {
-				plan = gravityPlanModel(cfg)
-			}
+	if len(steps) < r.StepCount && r.LastUserInputStepIndex < r.StepCount-len(steps) {
+		if cfg, err := r.previousConfig(ctx); err == nil {
+			plan = gravityPlanModel(cfg)
+			rt.ContextWindow = gravityContextWindow(cfg)
 		}
+	}
+	if data, err := r.host.models(ctx); err == nil {
 		if plan == "" && model == "" {
 			model = data.DefaultOverrideModelConfig.ModelOrAlias.Model
 		}

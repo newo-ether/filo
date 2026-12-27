@@ -89,6 +89,9 @@ func TestGravityTerminalProjectionOmitsInternalContext(t *testing.T) {
 	if err != nil || m != "neon-high" || strings.Contains(string(b), "secret") || len(page.Messages) != 3 {
 		t.Fatal("projection", err)
 	}
+	if n := terminalOccupancy(records[:3]); n == nil || *n != 22 || terminalOccupancy(records) != nil {
+		t.Fatal("native token count unavailable or stale")
+	}
 	tool := page.Messages[1]
 	if tool.Activity.State != "succeeded" || tool.Activity.Result.Value != "output" || tool.TokenUsage.TotalTokenCount != 22 ||
 		tool.TurnID != page.Messages[0].TurnID || page.Messages[2].TurnID != tool.TurnID {

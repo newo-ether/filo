@@ -271,7 +271,7 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 				if _, duplicate := tasks[id]; duplicate {
 					continue
 				}
-				row, err := cliLiveSession(value)
+				row, err := cliLiveSession(value, host.Rpc)
 				if err != nil {
 					continue
 				}
@@ -290,7 +290,9 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 	return result, nil
 }
 
-func cliLiveSession(value any) (protocol.Session, error) {
+func cliLiveSession(value any, host interface {
+	Request(string, any) (any, error)
+}) (protocol.Session, error) {
 	fields, _ := nativejson.Fields(value)
 	thread, _ := nativejson.Fields(fields["thread"])
 	id := nativejson.Text(thread["id"])
@@ -310,8 +312,10 @@ func cliLiveSession(value any) (protocol.Session, error) {
 		return protocol.Session{}, errors.New("Native task is no longer loaded")
 	}
 	updated, _ := thread["updatedAt"].(float64)
+	preview, known := nativejson.AsText(thread["preview"])
 	return protocol.Session{
-		ID: id, Title: protocol.Text(title), Cwd: nativejson.Text(thread["cwd"]),
+		Draft: known && codex.EmptyThread(host, id, &preview, &state),
+		ID:    id, Title: protocol.Text(title), Cwd: nativejson.Text(thread["cwd"]),
 		UpdatedAt: updated, Status: protocol.Known(&state),
 	}, nil
 }

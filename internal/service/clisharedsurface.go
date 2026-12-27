@@ -153,7 +153,7 @@ func (s *CLIControlledSessions) liveCatalog(ctx context.Context, cursor string) 
 		if err != nil {
 			continue
 		}
-		row, err := cliLiveSession(value)
+		row, err := cliLiveSession(value, entry.native)
 		if err != nil {
 			continue
 		}

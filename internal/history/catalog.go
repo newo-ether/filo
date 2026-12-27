@@ -63,7 +63,17 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 	if columns["source"] {
 		source = "COALESCE(substr(source,1,8192),'')"
 	}
-	query = strings.Replace(query, "updated_at FROM", "updated_at,"+source+" FROM", 1)
+	// Newer indexes support identifying unused threads without opening a
+	// rollout for each row. has_user_event alone is also zero on real chats.
+	draft := "0"
+	if columns["first_user_message"] && columns["tokens_used"] && columns["preview"] {
+		draft = "CASE WHEN tokens_used=0 AND first_user_message='' AND preview=''"
+		if columns["has_user_event"] {
+			draft += " AND has_user_event=0"
+		}
+		draft += " THEN 1 ELSE 0 END"
+	}
+	query = strings.Replace(query, "updated_at FROM", "updated_at,"+source+","+draft+" FROM", 1)
 	rows, err := db.QueryContext(ctx, query+"ORDER BY updated_at DESC,id DESC LIMIT 31", args...)
 	if err != nil {
 		return page, err
@@ -74,7 +84,7 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 		var session protocol.Session
 		var title, rawSource string
 		var at int64
-		if err := rows.Scan(&session.ID, &title, &session.Cwd, &at, &rawSource); err != nil {
+		if err := rows.Scan(&session.ID, &title, &session.Cwd, &at, &rawSource, &session.Draft); err != nil {
 			return page, err
 		}
 		if len(page.Sessions) == 30 {

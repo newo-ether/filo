@@ -74,6 +74,7 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 	if err != nil {
 		return protocol.SessionPage{}, err
 	}
+	page = page.VisibleCatalog()
 	// Catalog projection uses row access or the source's catalog grant, never an
 	// execution access lookup. Without either, this row stays read-only.
 	for i := range page.Sessions {

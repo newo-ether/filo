@@ -31,6 +31,7 @@ type openCodeSession struct {
 	ID, ParentID, Title, Subpath string
 	Time                         struct{ Updated, Busy, Idle, Archived int64 }
 	Model                        codeModelRef
+	Tokens                       *codeUsage
 	Location                     struct{ Directory string }
 }
 
@@ -73,6 +74,9 @@ func (p *openCodeProvider) Catalog(ctx context.Context, cursor string) (protocol
 	for _, row := range raw.Data {
 		if !validSessionRef(row.ID) {
 			return protocol.SessionPage{}, errors.New("Invalid OpenCode session")
+		}
+		if p.blankSession(ctx, row) {
+			continue
 		}
 		if row.Title == "" {
 			row.Title = row.ID
@@ -125,6 +129,7 @@ func (p *openCodeProvider) Page(ctx context.Context, id, cursor string) (protoco
 		if err := p.live(ctx, &page, s); err != nil {
 			return protocol.ConversationPage{}, err
 		}
+		p.contextMeter(ctx, s, raw.Data).apply(page.Runtime)
 	}
 	return page, nil
 }

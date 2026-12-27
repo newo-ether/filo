@@ -63,14 +63,14 @@ func (p *harnessProvider) rpc(ctx context.Context, method string, args any, out 
 }
 
 type harnessSession struct {
-	SessionID, ParentSessionID, Cwd     string
-	UpdatedAt                           int64
-	Projections                         struct{ Values harnessValues }
-	Running, AgentAvailable, Compacting bool
-	Queue                               []harnessMessage
-	Question                            *harnessQuestion
-	host                                nativeHost
-	ambiguous                           bool
+	SessionID, ParentSessionID, Cwd            string
+	UpdatedAt                                  int64
+	Projections                                struct{ Values harnessValues }
+	Running, AgentAvailable, Compacting, Blank bool
+	Queue                                      []harnessMessage
+	Question                                   *harnessQuestion
+	host                                       nativeHost
+	ambiguous                                  bool
 }
 
 func (p *harnessProvider) Scope(ctx context.Context) (string, error) {
@@ -96,6 +96,11 @@ func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.
 	if err != nil {
 		return page, err
 	}
+	return harnessCatalog(items, cursor)
+}
+
+func harnessCatalog(items []harnessSession, cursor string) (protocol.SessionPage, error) {
+	var page protocol.SessionPage
 	from := 0
 	if cursor != "" {
 		for from < len(items) && items[from].SessionID != cursor {
@@ -106,7 +111,16 @@ func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.
 		}
 	}
 	page.Sessions = []protocol.Session{}
+	parents := make(map[string]bool)
+	for _, item := range items {
+		if item.ParentSessionID != "" {
+			parents[item.ParentSessionID] = true
+		}
+	}
 	for _, item := range items[from:] {
+		if item.Blank && !item.Running && !item.Compacting && len(item.Queue) == 0 && item.Question == nil && !parents[item.SessionID] {
+			continue
+		}
 		if !validSessionRef(item.SessionID) {
 			return protocol.SessionPage{}, sourceUnsupported()
 		}

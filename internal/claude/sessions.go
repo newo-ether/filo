@@ -53,7 +53,13 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 		shown[displayID] = true
 		access := a.accessLocked(r)
 		status := r.status
-		page.Sessions = append(page.Sessions, protocol.Session{ID: displayID,
+		draft := r.transcriptBlank
+		if entry, ok := a.catalogLocked(displayID); ok && entry.EngineID == id {
+			draft = entry.Draft && catalogStatus(entry) == "idle"
+		}
+		draft = draft && !r.dropped && len(r.rows) == 0 && len(r.inputs) == 0 && r.approval == nil && r.activeTurn == "" &&
+			r.completedTurn == "" && (r.contextTokens == nil || *r.contextTokens == 0)
+		page.Sessions = append(page.Sessions, protocol.Session{ID: displayID, Draft: draft,
 			Title: observedTitle(r), Cwd: r.cwd,
 			UpdatedAt: float64(r.updated.Unix()), Status: protocol.Known(&status), Access: &access})
 	}
@@ -69,7 +75,7 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 		}
 		// A catalog row carries no execution access of its own; the source
 		// layer resolves its bounded grant through CatalogAccess.
-		page.Sessions = append(page.Sessions, protocol.Session{ID: entry.HostID,
+		page.Sessions = append(page.Sessions, protocol.Session{ID: entry.HostID, Draft: entry.Draft,
 			Title: protocol.Text(entry.Title), Cwd: entry.Cwd,
 			UpdatedAt: updated, Status: protocol.Known(&status)})
 	}

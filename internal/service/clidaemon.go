@@ -64,7 +64,7 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 			thread["ephemeral"] == true || (thread["threadSource"] != nil && thread["threadSource"] != "user") {
 			continue
 		}
-		row, err := cliLiveSession(value)
+		row, err := cliLiveSession(value, host.Rpc)
 		if err != nil {
 			continue
 		}

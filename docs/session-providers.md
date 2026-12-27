@@ -32,6 +32,36 @@ reading, downloading, replying or sending. Closing or changing the active
 session removes the old route. History alone cannot admit a CLI session.
 Creation belongs to desktop sources whose owner explicitly supports it.
 
+## Session lists and context meters
+
+Hide a draft only when the native owner can establish it has no conversation.
+Keep the cursor of a filtered page. Keep the native route available to a
+create operation until the first prompt arrives. A title such as `New Chat`,
+an empty title, a missing path or zero billed tokens alone cannot establish
+that a chat is empty. Check prompts, turns, attachments and live activity.
+For Codex history, corroborate empty thread metadata against the turn and
+item indexes. A missing index leaves a candidate visible. OpenCode checks
+one message only on sessions without a usage sample or a busy/idle edge.
+DeepSeek Harness supplies a blank flag, with queue, parent and interaction
+checks. Agora Desktop filters before applying the native list limit.
+
+`runtime.contextTokens` is the owner's latest prompt occupancy.
+`runtime.contextWindow` is optional. Display a count on its own if the
+provider omits the limit. Show a percentage only with a positive limit.
+The source of those measurements varies by provider.
+
+| Native source | Measurement |
+| --- | --- |
+| Agora Desktop, Codex Desktop and Codex CLI | Native runtime or recorded turn measurement for the selected conversation |
+| Claude Code and Claude Desktop | Live engine usage. A cold Desktop transcript can supply uncached, read and newly cached input for its last matching response. It carries no negotiated limit. |
+| OpenCode CLI and Desktop | Most recent assistant input, output, reasoning and both cache buckets, with the selected provider and model's context limit. A completed compaction clears the sample. |
+| DeepSeek Harness | Current session's `contextPressure` projection and its window. This requires a detail read. |
+| Antigravity CLI and Desktop | Native model usage and the last user configuration's checkpoint limit when present. A standalone terminal transcript supplies only a count. |
+
+Never fill a missing number from the model name, cumulative billing, an older
+page, another profile or another session. Keep message-specific usage separate.
+A failed optional measurement must leave the conversation readable.
+
 ## Adding a provider
 
 1. Register a family, origin, capability ceiling and factory in `sourceProfiles`.
@@ -115,7 +145,7 @@ transfer separate. Other services and unrecognized process owners are ignored.
 ### Antigravity
 
 The worker resolves each product's own live endpoint and checks the local
-listener against the native process and account. The CLI also requires an
+listener against the native process and account. The CLI also requires a
 live owner. On Linux, an independent agy terminal with a verified same-user
 process, start time and exclusively locked presence file exposes a read-only
 view of that open transcript. Closing the terminal invalidates the binding.

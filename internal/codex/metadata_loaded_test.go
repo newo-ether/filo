@@ -60,6 +60,9 @@ func TestLoadedThreadsKeepsAnEmptyTitleForANewThread(t *testing.T) {
 		if c.method == "thread/loaded/list" {
 			return map[string]any{"data": []any{"new"}, "nextCursor": nil}, nil
 		}
+		if c.method == "thread/turns/list" {
+			return map[string]any{"data": []any{}}, nil
+		}
 		return loadedThread("new", map[string]any{"name": nil, "preview": "", "updatedAt": 1,
 			"status": map[string]any{"type": "idle"}}), nil
 	})
@@ -68,7 +71,7 @@ func TestLoadedThreadsKeepsAnEmptyTitleForANewThread(t *testing.T) {
 		t.Fatalf("loaded threads: %v", err)
 	}
 	// A brand new conversation has no title, and its identity is not one.
-	if len(sessions) != 1 || sessions[0].Title != "" || sessions[0].Cwd != "" {
+	if len(sessions) != 1 || sessions[0].Title != "" || sessions[0].Cwd != "" || !sessions[0].Draft {
 		t.Fatalf("sessions = %+v", sessions)
 	}
 }

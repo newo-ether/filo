@@ -10,6 +10,7 @@ import (
 )
 
 type harnessPage struct {
+	Context        *nativeContext
 	Cursor, Before int64
 	HasMore        bool
 	Records        []struct {
@@ -71,6 +72,7 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 	page.ImageRoot = row.Cwd
 	if cursor == "" && p.pool != nil {
 		row.runtime(&page, turn)
+		raw.Context.apply(page.Runtime)
 	}
 	return page, nil
 }

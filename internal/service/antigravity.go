@@ -119,11 +119,11 @@ type gravityRow struct {
 	observer gravityObservation
 }
 
-// Desktop creates an idle cascade before the first prompt. Keep it addressable
-// by lookup during Create, but do not publish a synthetic conversation for it.
+// Both daemon clients can create a named idle cascade before the first prompt.
+// Keep it addressable by lookup during Create.
 func (r gravityRow) emptyDraft() bool {
 	return r.Status == "CASCADE_RUN_STATUS_IDLE" && r.StepCount == 0 &&
-		r.LastUserInputTime.IsZero() && r.LastUserInputStepIndex == 0 && strings.TrimSpace(r.Summary) == ""
+		r.LastUserInputTime.IsZero() && r.LastUserInputStepIndex == 0
 }
 
 func (r gravityRow) session() protocol.Session {
@@ -254,7 +254,7 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 	}
 	rows := make([]gravityRow, 0, len(d.rows))
 	for _, r := range d.rows {
-		if p.kind == "hub" && r.emptyDraft() {
+		if r.emptyDraft() {
 			continue
 		}
 		rows = append(rows, r)

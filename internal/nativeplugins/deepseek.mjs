@@ -107,6 +107,21 @@ function answer(pending, request) {
   return { accepted: true }
 }
 
+// Read the same occupancy as the native context meter. This projection is
+// intentionally absent from list summaries. tokenUsage is cumulative billing.
+async function contextMeter(api, sessionId, signal) {
+  if (typeof api.projections !== 'function') return
+  try {
+    const read = AbortSignal.any([signal, AbortSignal.timeout(2000)])
+    const snapshot = await api.projections({ sessionId }, read)
+    const pressure = snapshot?.values?.contextPressure
+    const tokens = pressure?.projectedTokens ?? pressure?.pressureTokens
+    const window = pressure?.contextWindow
+    if (Number.isSafeInteger(tokens) && tokens >= 0 && Number.isSafeInteger(window) && window > 0)
+      return { tokens, window }
+  } catch { /* older stores and hosts may not have this optional projection */ }
+}
+
 function listView(items, pending) {
   return { items: items.map(s => {
     const v = s.projections?.values ?? {}
@@ -115,8 +130,9 @@ function listView(items, pending) {
       .filter(item => item.source?.kind === 'user')
     const question = Array.from(pending.values()).find(p => p.view.session === s.sessionId)?.view
     return { sessionId: s.sessionId, updatedAt: s.updatedAt, cwd: s.cwd, parentSessionId: s.parentSessionId,
+      blank: s.blank === true && v.sessionListMetadata?.lastPromptAt == null,
       running: s.running, agentAvailable: s.agentAvailable, queue, question,
-      projections: { values: { title: v.title, permissions: v.permissions, modelSelection: v.modelSelection, tokenUsage: v.tokenUsage } } }
+      projections: { values: { title: v.title, permissions: v.permissions, modelSelection: v.modelSelection } } }
   }) }
 }
 
@@ -148,7 +164,11 @@ export function apply(ctx) {
           const page = pageView(await api.events(request, signal))
           const now = Date.now()
           for (const [id, until] of viewers) if (until <= now) viewers.delete(id)
-          if (!request.beforeSeq) viewers.set(request.address.sessionId, now + 12000)
+          if (!request.beforeSeq) {
+            const id = request.address.sessionId
+            viewers.set(id, now + 12000)
+            page.context = await contextMeter(api, id, signal)
+          }
           return page
         }
         case 'session/prompt': return api.prompt(request, signal)

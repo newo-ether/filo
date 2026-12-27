@@ -140,6 +140,11 @@ func terminalAction(method, path, query string, input any) (terminalCommand, err
 	case "GET message":
 		req.Operation = "message"
 		req.Cursor = urlValues(query).Get("cursor")
+		if req.Cursor == "" && urlValues(query).Get("limit") == "1" {
+			req.Input = map[string]int{"limit": 1}
+		}
+	case "GET model":
+		req.Operation = "model"
 	case "GET inbox", "GET form", "GET permission":
 		req.Operation = suffix
 	case "PATCH ":
