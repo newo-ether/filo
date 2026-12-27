@@ -14,6 +14,11 @@ function Install-FiloRuntime {
     & $script:installRuntime @PSBoundParameters
 }
 function Get-FiloProgramRoot { $program }
+function Remove-FiloRetiredImages {
+    param([string]$Runtime)
+    Assert ($Runtime -eq $program) 'Image retirement must use only the verified runtime'
+    $events.Add('retire-images')
+}
 function Get-CimInstance { param($ClassName) if ($ClassName -eq 'Win32_UserProfile') { [pscustomobject]@{Special=$false;LocalPath=$client.Profile} } }
 function Stop-FiloInstalledResources { $events.Add('stop') }
 function Remove-FiloFirewallRules { $events.Add('firewall-remove') }
@@ -117,6 +122,7 @@ try {
         Assert ($private.bind -eq '127.0.0.1') 'Wildcard public bind never changes private worker binding'
         $tokenLines=@($installOutput | Where-Object { $_ -like 'Access token:*' })
         Assert ($tokenLines.Count -eq 1 -and $tokenLines[0] -ceq ('Access token: '+$token.Trim())) 'Successful non-interactive install prints the installed public token once'
+        Assert ($events.IndexOf('retire-images') -gt $events.IndexOf('health-existing')) 'Retire old images only after encrypted readiness'
         Assert ($events[$events.Count-1] -eq 'token-output') 'Token output follows public readiness and entrypoint validation'
         if ($pass -eq 1) { $firstToken=$token } else { Assert ($token -ceq $firstToken) 'New-layout reinstall keeps the access token' }
     }
@@ -144,6 +150,7 @@ try {
     $failedOutput=[Collections.Generic.List[string]]::new()
     try { Invoke-FiloInstall @arguments | ForEach-Object { $failedOutput.Add([string]$_) } } catch { $rejected=$_.Exception.Message -match 'Injected health failure' }
     Assert ($rejected -and $events[$events.Count-1] -eq 'stop') 'Readiness failure is explicit and leaves resources stopped'
+    Assert (-not $events.Contains('retire-images')) 'Failed public readiness must preserve previous images'
     Assert (@($failedOutput | Where-Object { $_ -like 'Access token:*' }).Count -eq 0) 'Failed public readiness never prints the token'
     Assert ([IO.File]::ReadAllText($publicTokenPath) -ceq $legacyToken) 'Readiness failure keeps the access token'
     $script:failReadiness=$false; $events.Clear()

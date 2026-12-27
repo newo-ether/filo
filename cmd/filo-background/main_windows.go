@@ -18,6 +18,9 @@ import (
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
+	if len(args) == 1 && args[0] == "-RetireImages" {
+		return retireInstalledImages()
+	}
 	if len(args) != 4 || args[0] != "-Role" || args[2] != "-StateDirectory" ||
 		(args[1] != "Host" && args[1] != "Gateway" && args[1] != "TaskGuardian") {
 		return 2

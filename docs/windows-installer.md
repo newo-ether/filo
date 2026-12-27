@@ -76,6 +76,14 @@ Fixed-layout upgrades leave the Desktop proxy and dedicated Codex and Claude
 executor runners alive. New launches use the replacement binaries while an
 existing native turn keeps its process and connection.
 
+After encrypted readiness, the installed background launcher checks the fixed
+program bin directory for images left by earlier replacements. It only retires
+Filo gateway and Codex shim images with the installer's exact GUID names and
+matching embedded Go module and command. Verification and deletion share one
+exclusive file handle. In-use images stay available until a later successful
+upgrade. Links, unrecognized files and manual backups stay in place. The
+launcher never executes these images or accepts a cleanup directory argument.
+
 Run the same command to upgrade. When `-Clients` is omitted, a fixed-layout
 installation retains its configured sources and account even when a native client
 is temporarily unavailable. Pass an explicit `-Clients` list to change sources.

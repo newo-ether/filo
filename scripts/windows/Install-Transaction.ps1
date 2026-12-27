@@ -4,6 +4,27 @@
 . (Join-Path $PSScriptRoot 'Provider-Components.ps1')
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
+# The launcher derives its own installed directory. It never runs a candidate.
+function Remove-FiloRetiredImages {
+    param([string]$Runtime)
+    try {
+        $launcher=Assert-FiloComponentPath (Join-Path $Runtime 'bin\FiloBackground.exe')
+        $start=[Diagnostics.ProcessStartInfo]::new($launcher, '-RetireImages')
+        $start.UseShellExecute=$false
+        $start.CreateNoWindow=$true
+        $process=[Diagnostics.Process]::Start($start)
+        try {
+            if (-not $process.WaitForExit(15000)) {
+                $process.Kill()
+                throw 'Image retirement timed out'
+            }
+            if ($process.ExitCode -ne 0) { throw 'Image retirement was deferred' }
+        } finally { $process.Dispose() }
+    } catch {
+        Write-FiloUiWarn 'Retired executables will be checked again on the next successful installation.'
+    }
+}
+
 function Invoke-FiloInstall {
     param([string]$Bundle,$Manifest,[string]$Root,[string]$State,[string]$Worker,$Client,[string]$Bind,[int]$Port,$SourceOptions)
     if (-not $SourceOptions) {
@@ -146,6 +167,7 @@ function Invoke-FiloInstall {
         Wait-FiloEndpoint ("http://${probeBind}:$Port") (Join-Path $State 'token') $publicMode -FiloPath $filo
         if (-not (Test-Path -LiteralPath $filo -PathType Leaf)) { throw 'Fixed Filo entrypoint is missing' }
         Write-FiloUiOk 'Authenticated endpoint verified'
+        Remove-FiloRetiredImages $runtime
         Write-FiloUiCard -Title 'Installation Complete' -Tone ok -Rows @(
             [pscustomobject]@{ Label='Client';     Value=$Client.Name }
             [pscustomobject]@{ Label='Endpoint';   Value="http://${Bind}:$Port" }
