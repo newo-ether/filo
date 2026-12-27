@@ -1,7 +1,7 @@
 // Package codexshim owns the Filo side of the Codex Desktop shim contract and
 // the shim runtime itself. The shim is a thin proxy Codex Desktop launches
 // through CODEX_CLI_PATH: for the Desktop it is an ordinary app-server on
-// stdio, while underneath it runs the real native codex.exe on a loopback
+// stdio, while underneath it runs the native Codex executable on a loopback
 // WebSocket endpoint and publishes that endpoint in one private runtime file.
 // Filo discovers the file and joins the same endpoint as a second client.
 package codexshim
@@ -40,20 +40,10 @@ type RuntimeRecord struct {
 	StartedAt string `json:"startedAt"`
 }
 
-// DefaultDir resolves the private per-user directory. The runtime record never
-// lands in a shared location and never hardcodes a user name.
-// Inside the Desktop MSIX sandbox LOCALAPPDATA is package-redirected but
-// writable, and ordinary processes see the real per-user directory there, so
-// LOCALAPPDATA is the writer default; USERPROFILE only backs it up.
+// DefaultDir resolves the private per-user directory used by this native app.
 func DefaultDir() (string, error) {
-	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+	if base := runtimeBase(); base != "" {
 		return filepath.Join(base, "Filo"), nil
-	}
-	if base := os.Getenv("USERPROFILE"); base != "" {
-		return filepath.Join(base, "AppData", "Local", "Filo"), nil
-	}
-	if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-		return filepath.Join(cache, "Filo"), nil
 	}
 	return "", errors.New("Cannot resolve the Filo runtime directory")
 }
@@ -67,11 +57,8 @@ func DefaultRuntimePath() (string, error) {
 	return filepath.Join(dir, RuntimeFileName), nil
 }
 
-// CandidateRuntimePaths lists record locations a reader must probe. The shim
-// writes to its own LOCALAPPDATA, which inside the Desktop sandbox is the
-// package-redirected directory; ordinary processes see it under
-// USERPROFILE\AppData\Local\Filo and under the Packages glob for the Desktop
-// package. Deduplicated and sorted so probing is deterministic.
+// CandidateRuntimePaths probes the writer's default plus any redirected
+// directories reported by the host. Keep the order deterministic.
 func CandidateRuntimePaths() []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, 4)
@@ -82,19 +69,11 @@ func CandidateRuntimePaths() []string {
 		seen[dir] = true
 		out = append(out, filepath.Join(dir, RuntimeFileName))
 	}
-	// Linux publishes to the XDG cache directory. Probe the same default
-	// as the writer, including when neither Windows environment variable exists.
 	if dir, err := DefaultDir(); err == nil {
 		add(dir)
 	}
-	profile := os.Getenv("USERPROFILE")
-	if profile != "" {
-		add(filepath.Join(profile, "AppData", "Local", "Filo"))
-		matches, _ := filepath.Glob(filepath.Join(profile, "AppData", "Local", "Packages",
-			"OpenAI.Codex_*", "LocalCache", "Local", "Filo"))
-		for _, dir := range matches {
-			add(dir)
-		}
+	for _, dir := range additionalRuntimeDirs() {
+		add(dir)
 	}
 	sort.Strings(out)
 	return out

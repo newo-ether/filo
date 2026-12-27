@@ -12,15 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/newo-ether/filo/internal/codex"
 )
-
-func isWindows() bool { return runtime.GOOS == "windows" }
 
 const (
 	// defaultReadyTimeout bounds the wait for the native child's endpoint.

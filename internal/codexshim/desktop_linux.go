@@ -1,7 +1,6 @@
 package codexshim
 
 import (
-	"errors"
 	"os/exec"
 	"path/filepath"
 )
@@ -22,11 +21,6 @@ func nativeDesktopCandidates() []string {
 	}
 	return append(paths, "/usr/lib/chatgpt/resources/codex", "/opt/ChatGPT/resources/codex")
 }
-func DesktopExecutable() (string, error) {
-	for _, name := range nativeDesktopCandidates() {
-		if resolved, err := validateCodexExecutable(name); err == nil {
-			return resolved, nil
-		}
-	}
-	return "", errors.New("Desktop runtime is unavailable")
-}
+
+// DesktopExecutable uses precisely the same launcher policy as the shim.
+func DesktopExecutable() (string, error) { return resolveDesktopBundle(nativeDesktopCandidates()) }

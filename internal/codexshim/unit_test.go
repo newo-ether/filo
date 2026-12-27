@@ -84,7 +84,7 @@ func TestChildEnvironmentStripsRecursionVariables(t *testing.T) {
 
 func TestResolveRealCodexOverride(t *testing.T) {
 	directory := t.TempDir()
-	fake := filepath.Join(directory, codexName())
+	fake := filepath.Join(directory, codexName)
 	if err := os.WriteFile(fake, []byte("MZ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestRuntimeRecordRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), RuntimeFileName)
 	record := RuntimeRecord{
 		Port: 4321, Token: strings.Repeat("ab", 32), PID: 42,
-		CodexPath: filepath.Join(t.TempDir(), codexName()), StartedAt: "2026-12-10T00:00:00Z",
+		CodexPath: filepath.Join(t.TempDir(), codexName), StartedAt: "2026-12-10T00:00:00Z",
 	}
 	if err := WriteRuntime(path, record); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestRuntimeRecordRoundTrip(t *testing.T) {
 func TestDiscoverRejectsInvalidRecords(t *testing.T) {
 	valid := RuntimeRecord{
 		Port: 4321, Token: strings.Repeat("cd", 32), PID: 7,
-		CodexPath: filepath.Join(t.TempDir(), codexName()), StartedAt: "2026-12-10T00:00:00Z",
+		CodexPath: filepath.Join(t.TempDir(), codexName), StartedAt: "2026-12-10T00:00:00Z",
 	}
 	breakers := map[string]func(*RuntimeRecord){
 		"port":      func(r *RuntimeRecord) { r.Port = 0 },
@@ -201,95 +201,15 @@ func TestReservePort(t *testing.T) {
 	}
 }
 
-// writeFakeCodex writes a file named codex.exe under dir and returns its path.
+// writeFakeCodex writes a native-named executable under dir and returns its path.
 func writeFakeCodex(t *testing.T, dir string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, codexName())
+	path := filepath.Join(dir, codexName)
 	if err := os.WriteFile(path, []byte("MZ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// TestResolvePrefersAppxBundleOverStandalone verifies the Desktop bundle wins
-// whenever the package manager reports it, even when newer standalone releases
-// exist under the user profile.
-func TestResolvePrefersAppxBundleOverStandalone(t *testing.T) {
-	if !isWindows() {
-		t.Skip("the appx candidate path is Windows-only")
-	}
-	home := t.TempDir()
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("HOME", home)
-	t.Setenv("ProgramFiles", filepath.Join(t.TempDir(), "Program Files"))
-	older := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
-		"releases", "0.1.0", "bin"))
-	newer := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
-		"releases", "0.2.0", "bin"))
-	_ = older
-	_ = newer
-	bundle := writeFakeCodex(t, filepath.Join(t.TempDir(), "Codex", "app", "resources"))
-
-	previous := appxInstallLocation
-	appxInstallLocation = func() (string, error) {
-		return filepath.Dir(filepath.Dir(filepath.Dir(bundle))), nil
-	}
-	defer func() { appxInstallLocation = previous }()
-
-	path, err := ResolveRealCodex(nil)
-	if err != nil {
-		t.Fatalf("resolve failed: %v", err)
-	}
-	want, err := filepath.EvalSymlinks(bundle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path != want {
-		t.Fatalf("resolved %q, want the appx bundle %q", path, want)
-	}
-}
-
-// TestResolveFallsBackToNewestStandalone verifies that an appx lookup failure
-// or absence drops through to the newest usable standalone release.
-func TestResolveFallsBackToNewestStandalone(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("HOME", home)
-	t.Setenv("ProgramFiles", filepath.Join(t.TempDir(), "Program Files"))
-	older := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
-		"releases", "0.1.0", "bin"))
-	newer := writeFakeCodex(t, filepath.Join(home, ".codex", "packages", "standalone",
-		"releases", "0.2.0", "bin"))
-	// Force the modtimes apart so "newest" is deterministic.
-	if err := os.Chtimes(older, time.Now(), time.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-
-	previous := appxInstallLocation
-	appxInstallLocation = func() (string, error) { return "", nil }
-	defer func() { appxInstallLocation = previous }()
-
-	path, err := resolveRealCodex(nil, func() []string { return nil })
-	if err != nil {
-		t.Fatalf("resolve failed: %v", err)
-	}
-	want, err := filepath.EvalSymlinks(newer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path != want {
-		t.Fatalf("resolved %q, want the newest standalone %q", path, want)
-	}
-
-	appxInstallLocation = func() (string, error) { return "", errors.New("package manager offline") }
-	path, err = resolveRealCodex(nil, func() []string { return nil })
-	if err != nil {
-		t.Fatalf("resolve failed after appx error: %v", err)
-	}
-	if path != want {
-		t.Fatalf("resolved %q, want the newest standalone %q", path, want)
-	}
 }

@@ -8,8 +8,8 @@ import (
 
 func TestLinuxPublicationMatchesCacheLookup(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("LOCALAPPDATA", "")
-	t.Setenv("USERPROFILE", "")
+	t.Setenv("LOCALAPPDATA", filepath.Join(root, "foreign"))
+	t.Setenv("USERPROFILE", filepath.Join(root, "foreign profile"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "private cache"))
 	path, err := DefaultRuntimePath()
 	if err != nil || path != filepath.Join(root, "private cache", "Filo", RuntimeFileName) {
@@ -54,6 +54,48 @@ func TestLinuxPublicationMatchesCacheLookup(t *testing.T) {
 	if drop, err := claimPublication(alias); err == nil {
 		drop()
 		t.Fatal("accepted a symlink publisher")
+	}
+}
+
+func TestInvalidCacheUsesTheNativeHome(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("LOCALAPPDATA", "C:\\Users\\example")
+	t.Setenv("USERPROFILE", root)
+	for _, xdg := range []string{"", "relative/cache"} {
+		t.Setenv("XDG_CACHE_HOME", xdg)
+		path, err := DefaultRuntimePath()
+		if err != nil || path != filepath.Join(root, ".cache", "Filo", RuntimeFileName) {
+			t.Fatal("wrong cache", path, err)
+		}
+		if paths := CandidateRuntimePaths(); len(paths) != 1 || paths[0] != path {
+			t.Fatalf("paths %q", paths)
+		}
+	}
+	t.Setenv("HOME", "")
+	if _, err := DefaultDir(); err == nil || len(CandidateRuntimePaths()) != 0 {
+		t.Fatal("expected no runtime roots")
+	}
+}
+
+func TestLinuxDesktopDoesNotLaunchAnUnrelatedCLI(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("PATH", filepath.Join(root, "bin"))
+	writeFakeCodex(t, filepath.Join(root, "bin"))
+	writeFakeCodex(t, filepath.Join(root, ".codex", "packages", "standalone", "releases", "1", "bin"))
+	if _, err := resolveDesktopBundle(nil); err == nil {
+		t.Fatal("selected the terminal after losing the desktop bundle")
+	}
+	real := writeFakeCodex(t, filepath.Join(root, "app", "resources"))
+	if path, err := resolveDesktopBundle([]string{real}); err != nil || path != real {
+		t.Fatal(path, err)
+	}
+	if err := os.Chmod(real, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveDesktopBundle([]string{real}); err == nil {
+		t.Fatal("launched a non-executable file")
 	}
 }
 

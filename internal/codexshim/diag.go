@@ -31,9 +31,7 @@ func diagnosticPath() string {
 			diagPath = filepath.Join(dir, DiagnosticFileName)
 			return
 		}
-		if temp := os.Getenv("TEMP"); temp != "" {
-			diagPath = filepath.Join(temp, "filo-codex-shim-diagnostic.log")
-		}
+		diagPath = fallbackDiagnosticPath()
 	})
 	return diagPath
 }

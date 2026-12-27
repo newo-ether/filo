@@ -70,7 +70,7 @@ Keep launching the native apps normally. Filo connects to the original owner. A 
 | DeepSeek Harness | A managed plugin section in `cordis.patch.yml`. The app and web UI can share a session library. |
 | Antigravity CLI and Desktop | Open a session in the original client. The app can use a configured [Enterprise Gateway](linux-remote-verification.md). In gateway mode the standalone CLI exposes a read-only transcript. |
 
-Use the same `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and application profile overrides when running setup or upgrades. Both units and their private communication stay under this account. Their lifetime follows the user service manager.
+Use the same `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and application profile overrides for setup, upgrades and the desktop launcher. Codex Desktop and Filo use `$XDG_CACHE_HOME/Filo` for live connection records, with `$HOME/.cache/Filo` as the default. Linux ignores imported Windows profile variables. If the desktop bundle is missing, the bridge leaves the standalone CLI alone. Both units and their private communication stay under this account. Their lifetime follows the user service manager.
 
 ## Verification
 

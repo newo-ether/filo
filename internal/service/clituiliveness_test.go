@@ -175,8 +175,14 @@ func TestCLIThreadUnixTime(t *testing.T) {
 	}
 }
 
+func setTerminalRecordRoot(t *testing.T, root string) {
+	t.Helper()
+	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("XDG_DATA_HOME", root)
+}
+
 func TestCLITUIRecordRoundTrip(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	setTerminalRecordRoot(t, t.TempDir())
 	substituteCLITUIProfileLocal(t, t.TempDir())
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	record := cliTUIRecord{Version: 1, ChildPID: 4242, ChildStart: now.Format(time.RFC3339Nano),
@@ -222,7 +228,7 @@ func TestCLITUIRecordRoundTrip(t *testing.T) {
 }
 
 func TestCLITUIRecordRejectsInvalidInput(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	setTerminalRecordRoot(t, t.TempDir())
 	substituteCLITUIProfileLocal(t, t.TempDir())
 	if _, err := WriteCLITUIRecord(cliTUIRecord{}); err == nil {
 		t.Fatal("empty record accepted")
@@ -235,7 +241,7 @@ func TestCLITUIRecordRejectsInvalidInput(t *testing.T) {
 
 func TestBeginCLITUIRecordLifecycle(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("LOCALAPPDATA", root)
+	setTerminalRecordRoot(t, root)
 	substituteCLITUIProfileLocal(t, t.TempDir())
 	stop := BeginCLITUIRecord(9001, false)
 	directory := filepath.Join(root, cliTUIRecordDirectoryName, cliTUIRecordSubdirectory)
@@ -260,7 +266,7 @@ func TestBeginCLITUIRecordLifecycle(t *testing.T) {
 func TestCLITUIRecordProfileFallback(t *testing.T) {
 	environment := t.TempDir()
 	profile := t.TempDir()
-	t.Setenv("LOCALAPPDATA", environment)
+	setTerminalRecordRoot(t, environment)
 	substituteCLITUIProfileLocal(t, profile)
 	// The wrapper publishes under the interactive profile while the helper
 	// environment points elsewhere; the fallback directory still yields it.

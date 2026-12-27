@@ -72,7 +72,7 @@ type cliTUIProcess struct {
 }
 
 // cliTUIRecord is the wrapper's per-launch rendezvous, written atomically
-// under LOCALAPPDATA\Filo\codex-tui and refreshed until the child exits.
+// under the user data directory and refreshed until the child exits.
 type cliTUIRecord struct {
 	Version    int    `json:"version"`
 	ChildPID   int    `json:"childPid"`
@@ -99,10 +99,8 @@ func cliTUIRecordDirectory() (string, error) {
 	return directories[0], nil
 }
 
-// cliTUIRecordDirectories lists candidate record directories: the
-// LOCALAPPDATA environment path first, then the profile resolved from the
-// process token. A service-style helper can start without LOCALAPPDATA while
-// the interactive wrapper still publishes under the user's own profile.
+// Probe the host data directory and, on Windows, also the profile of
+// the process token when a service inherited a different environment.
 func cliTUIRecordDirectories() []string {
 	directories := []string{}
 	seen := map[string]bool{}
@@ -112,10 +110,10 @@ func cliTUIRecordDirectories() []string {
 			directories = append(directories, path)
 		}
 	}
-	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+	if base := localDataDir(); filepath.IsAbs(base) {
 		addDirectory(filepath.Join(base, cliTUIRecordDirectoryName, cliTUIRecordSubdirectory))
 	}
-	if local, err := cliTUIProfileLocal(); err == nil {
+	if local, err := cliTUIProfileLocal(); err == nil && filepath.IsAbs(local) {
 		addDirectory(filepath.Join(local, cliTUIRecordDirectoryName, cliTUIRecordSubdirectory))
 	}
 	return directories

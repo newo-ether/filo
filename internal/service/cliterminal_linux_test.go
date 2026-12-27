@@ -2,10 +2,21 @@ package service
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 )
+
+func TestLinuxTerminalUsesOnlyItsNativeRecordDirectory(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	want := filepath.Join(root, cliTUIRecordDirectoryName, cliTUIRecordSubdirectory)
+	if dirs := cliTUIRecordDirectories(); len(dirs) != 1 || dirs[0] != want {
+		t.Fatalf("record directories %q, want %q", dirs, want)
+	}
+}
 
 func TestLiveTerminalHasStableLinuxIdentity(t *testing.T) {
 	proc := "/proc/" + strconv.Itoa(os.Getpid())

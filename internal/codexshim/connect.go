@@ -40,22 +40,9 @@ func DiscoverLatest() (RuntimeRecord, bool) {
 	return best, found
 }
 
-// JoinDefault probes every candidate runtime location and joins the newest
-// published shim. A sandboxed Desktop writes into its package-redirected
-// LOCALAPPDATA, which only the Packages glob reveals to this process, so a
-// single default path is not enough.
+// JoinDefault uses the same published identity as passive discovery.
 func JoinDefault(ctx context.Context, timeout time.Duration) (*Rendezvous, error) {
-	var best RuntimeRecord
-	found := false
-	for _, path := range CandidateRuntimePaths() {
-		record, err := Discover(path)
-		if err != nil {
-			continue
-		}
-		if !found || record.StartedAt > best.StartedAt {
-			best, found = record, true
-		}
-	}
+	best, found := DiscoverLatest()
 	if !found {
 		return nil, ErrNoRuntimeFile
 	}
