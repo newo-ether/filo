@@ -59,6 +59,7 @@ const MaxAdapters = 11
 // SessionControls are independent of message delivery. An explicit empty
 // object revokes all controls, including compatibility defaults.
 type SessionControls struct {
+	Composer       bool `json:"composer,omitempty"`
 	MessageActions bool `json:"messageActions,omitempty"`
 	Compact        bool `json:"compact"`
 	Permission     bool `json:"permission"`
@@ -68,6 +69,7 @@ type SessionControls struct {
 
 func (c SessionControls) Intersect(other SessionControls) *SessionControls {
 	return &SessionControls{
+		Composer:       c.Composer && other.Composer,
 		MessageActions: c.MessageActions && other.MessageActions,
 		Compact:        c.Compact && other.Compact, Permission: c.Permission && other.Permission,
 		Answer: c.Answer && other.Answer, Restore: c.Restore && other.Restore,

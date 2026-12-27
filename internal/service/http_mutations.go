@@ -44,10 +44,11 @@ func (s *Server) mutate(w *tracking, r *http.Request, id, action string) error {
 			return err
 		}
 	}
-	return s.mutateInput(w, ctx, id, action, input)
+	return s.mutateInput(w, ctx, id, action, input, codex.ParseSettings)
 }
 
-func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string, input map[string]any) error {
+func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string, input map[string]any,
+	parseSettings func(map[string]any) (protocol.SessionSettings, error)) error {
 	switch action {
 	case "rename":
 		name, ok := input["name"].(string)
@@ -78,7 +79,7 @@ func (s *Server) mutateInput(w *tracking, ctx context.Context, id, action string
 		}
 		return s.respond(w, http.StatusOK, unarchiveResponse{Unarchived: true, Cwd: cwd})
 	case "settings":
-		settings, err := codex.ParseSettings(input)
+		settings, err := parseSettings(input)
 		if err != nil {
 			return err
 		}

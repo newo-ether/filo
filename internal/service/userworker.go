@@ -362,6 +362,9 @@ func (worker *UserWorker) Create(ctx context.Context, text, clientID string,
 // null serviceTier keeps its meaning of the native default.
 func createSettingsObject(settings protocol.SessionSettings) map[string]any {
 	object := map[string]any{}
+	if settings.Composer != nil {
+		object["composer"] = settings.Composer
+	}
 	if settings.Model.Known {
 		object["model"] = settings.Model.Value
 	}

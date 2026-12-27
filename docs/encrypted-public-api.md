@@ -322,6 +322,30 @@ This does not qualify killed gateway/worker isolation or promise broker process
 death recovery. Fixtures, builds and client-close checks do not by themselves
 qualify native runtime equivalence, installation or full failure isolation.
 
+## Session composer
+
+The optional `controls.composer` grant on a source and a conversation allows
+the same settings queue to carry model-specific controls. Use the optional
+`runtime.composer` for a selected model or `model.composer` for a draft.
+Unsupported switches are absent. Reasoning and tier IDs still use the existing
+`effort` and `serviceTier` fields. An explicit tier named `default` and a disabled
+tier (null) are distinct when the native runtime reports both.
+
+Within a scoped adapter, read `GET /v1/composer-tools?model=…&sessionId=…` on
+demand. Omit the session only for a creatable draft. This read returns group
+availability, display names, descriptions and token estimates. It conveys no
+permission to run tools. Keep schemas, prompts and endpoint settings private.
+
+The optional `composer` patch inside session settings names `expectedModel` and
+changes only supplied controls. Budget, provider switches, Web Search, Shell,
+individual group changes and the complete six nullable generation parameters
+are validated at both boundaries. A write uses the original access binding or
+a scoped create. The native owner checks the selected model, tool availability
+and idle requirement for advanced changes again. Confirm by reading that same
+conversation. Never change global settings. Older clients and sources retain
+the original three settings. An optional `runtime.contextBreakdown` supplies
+system, tools, messages and Compact policy from the same sample as the total.
+
 ## Pending Desktop questions
 
 An active Codex Desktop runtime can include a `question` with an opaque `id`,

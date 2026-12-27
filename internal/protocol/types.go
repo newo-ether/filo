@@ -146,6 +146,8 @@ type ThreadGoal struct {
 }
 
 type Runtime struct {
+	ContextBreakdown         *ContextBreakdown `json:"contextBreakdown,omitempty"`
+	Composer                 *ComposerState    `json:"composer,omitempty"`
 	PendingPermission        string            `json:"pendingPermission,omitempty"`
 	Compacting               bool              `json:"compacting,omitempty"`
 	Permission               string            `json:"permission,omitempty"`
@@ -212,6 +214,7 @@ type ServiceTier struct {
 }
 
 type Model struct {
+	Composer               *ComposerState    `json:"composer,omitempty"`
 	ID                     string            `json:"id"`
 	Name                   Text              `json:"name"`
 	IsDefault              bool              `json:"isDefault"`
@@ -222,6 +225,7 @@ type Model struct {
 }
 
 type SessionSettings struct {
+	Composer    *ComposerPatch    `json:"composer,omitempty"`
 	Model       Optional[string]  `json:"model,omitzero"`
 	Effort      Optional[string]  `json:"effort,omitzero"`
 	ServiceTier Optional[*string] `json:"serviceTier,omitzero"`

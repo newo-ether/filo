@@ -15,7 +15,7 @@ import (
 func agoraCapabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, HistoryMode: "complete", Live: true, LazyMessages: true,
 		Create: true, Uploads: true, IdleSend: true, ActiveSend: "native-steer", Stop: true, Rename: true, Models: true, Settings: []string{"model", "effort", "serviceTier"},
-		Controls: &protocol.SessionControls{Compact: true, Answer: true, MessageActions: true}}
+		Controls: &protocol.SessionControls{Compact: true, Answer: true, MessageActions: true, Composer: true}}
 }
 
 type agoraProvider struct {
@@ -88,16 +88,15 @@ func (p *agoraProvider) DesktopControl(ctx context.Context, id, action string, i
 	return p.confirm(ctx, map[string]any{"op": "compact", "id": id})
 }
 func agoraSettings(cmd map[string]any, s protocol.SessionSettings) map[string]any {
-	if s.Model.Known {
-		cmd["model"] = s.Model.Value
-	}
-	if s.Effort.Known {
-		cmd["effort"] = s.Effort.Value
-	}
-	if s.ServiceTier.Known {
-		cmd["serviceTier"] = s.ServiceTier.Value
+	for key, value := range createSettingsObject(s) {
+		cmd[key] = value
 	}
 	return cmd
+}
+
+func (p *agoraProvider) ComposerTools(ctx context.Context, id, model string) (result protocol.ComposerTools, err error) {
+	_, err = p.call(ctx, map[string]any{"op": "composer-tools", "id": id, "model": model}, &result)
+	return result, err
 }
 
 func (p *agoraProvider) UpdateSettings(ctx context.Context, id string, s protocol.SessionSettings) error {

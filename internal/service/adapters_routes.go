@@ -48,6 +48,10 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 		case http.MethodPost:
 			return v.create(w, r)
 		}
+	case "/v1/composer-tools":
+		if r.Method == http.MethodGet {
+			return v.composerTools(w, r)
+		}
 	case "/v1/models":
 		if r.Method == http.MethodGet {
 			if !v.Capabilities.Models {
@@ -276,7 +280,7 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 		if err := settingsAllowed(object, v.Capabilities); err != nil {
 			return err
 		}
-		settings, err = codex.ParseSettings(object)
+		settings, err = parseAdapterSettings(object, true)
 		if err != nil {
 			return err
 		}
@@ -419,11 +423,14 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	// mutateInput uses the original native surface. No source is selected again.
 	native := &Server{sessions: v.Sessions, uploads: v.Uploads, expected: v.root.expected}
-	return native.mutateInput(w, ctx, id, action, input)
+	return native.mutateInput(w, ctx, id, action, input, parseSessionPatch)
 }
 
 func settingsAllowed(input map[string]any, caps protocol.AdapterCapabilities) error {
 	for field := range input {
+		if field == "composer" && caps.Controls != nil && caps.Controls.Composer {
+			continue
+		}
 		found := false
 		for _, allowed := range caps.Settings {
 			if field == allowed {
