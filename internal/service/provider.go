@@ -25,6 +25,16 @@ type providerLimits interface {
 	capabilities() protocol.AdapterCapabilities
 }
 
+// A provider can combine writable and observation-only native owners. A
+// narrower grant must survive catalog, page and fresh dispatch checks.
+type ownerGrantProvider interface {
+	ownerGrant(context.Context, string) (string, *protocol.SessionAccess, error)
+}
+
+type providerLiveLimits interface {
+	liveCapabilities(context.Context) (protocol.AdapterCapabilities, error)
+}
+
 type archiveProvider interface {
 	Archive(context.Context, string) (string, error)
 }
@@ -65,8 +75,12 @@ func providerAdapter(id, directory string, changed func(string, string)) Adapter
 			changed(id, session)
 		}
 	}, caps}
-	return Adapter{ID: id, Family: profile.family, Origin: profile.origin, Scope: p.Scope, Sessions: s, Capabilities: caps,
+	a := Adapter{ID: id, Family: profile.family, Origin: profile.origin, Scope: p.Scope, Sessions: s, Capabilities: caps,
 		Status: func() AdapterStatus { return AdapterStatus{State: "connected"} }}
+	if limited, ok := p.(providerLiveLimits); ok {
+		a.CapabilitySource = limited.liveCapabilities
+	}
+	return a
 }
 
 // No cross-source continuity is inferred from equal native session IDs.
@@ -79,23 +93,43 @@ func providerIdentity(parts ...string) string {
 	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 
-func (s *providerSurface) grant(scope, id string) protocol.SessionAccess {
+func (s *providerSurface) grant(scope, id string, owner *protocol.SessionAccess) protocol.SessionAccess {
+	if _, dynamic := s.snapshotProvider.(ownerGrantProvider); dynamic && owner != nil {
+		g := *owner
+		g.Capabilities = intersectCaps(g.Capabilities, s.caps)
+		return g
+	}
 	ref := providerIdentity(scope, id)
 	return protocol.SessionAccess{NativeScopeID: scope, CanonicalSessionRef: ref, Binding: ref, Capabilities: s.caps}
 }
 func (s *providerSurface) Access(ctx context.Context, id string) (protocol.SessionAccess, error) {
-	scope, err := s.Scope(ctx)
+	var scope string
+	var grant *protocol.SessionAccess
+	var err error
+	if owners, ok := s.snapshotProvider.(ownerGrantProvider); ok {
+		scope, grant, err = owners.ownerGrant(ctx, id)
+	} else {
+		scope, err = s.Scope(ctx)
+	}
 	if err != nil {
 		return protocol.SessionAccess{}, err
 	}
-	return s.grant(scope, id), nil
+	return s.grant(scope, id, grant), nil
 }
 func (s *providerSurface) ValidateAccess(ctx context.Context, id, binding string) error {
 	if err := protocol.ValidateScope(ctx); err != nil {
 		return err
 	}
 	scope := protocol.NativeScopeID(ctx)
-	if scope == "" || s.grant(scope, id).Binding != binding {
+	grant := s.grant(scope, id, nil)
+	if _, ok := s.snapshotProvider.(ownerGrantProvider); ok {
+		current, err := s.Access(ctx, id)
+		if err != nil {
+			return err
+		}
+		grant = current
+	}
+	if scope == "" || grant.NativeScopeID != scope || grant.Binding != binding {
 		return sourceAccessChanged()
 	}
 	return nil
@@ -110,7 +144,7 @@ func (s *providerSurface) List(ctx context.Context, cursor string) (protocol.Ses
 		return protocol.SessionPage{}, err
 	}
 	for i, row := range page.Sessions {
-		g := s.grant(scope, row.ID)
+		g := s.grant(scope, row.ID, row.Access)
 		page.Sessions[i].Access = &g
 	}
 	return page, nil
@@ -125,7 +159,7 @@ func (s *providerSurface) Read(ctx context.Context, id, cursor string, activity 
 		return protocol.ConversationPage{}, err
 	}
 	projectInputReceipts(&page)
-	g := s.grant(scope, id)
+	g := s.grant(scope, id, page.Access)
 	page.Access = &g
 	if page.Messages == nil {
 		page.Messages = []protocol.Message{}

@@ -221,9 +221,21 @@ func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, st
 
 func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol.ConversationPage, error) {
 	var page protocol.ConversationPage
-	row, err := p.lookup(ctx, id)
+	d, err := p.directory(ctx)
 	if err != nil {
 		return page, err
+	}
+	row, ok := d.rows[id]
+	if !ok {
+		return page, protocol.ErrSessionGone
+	}
+	if row.observer != nil {
+		projected, err := row.observer.page(ctx, row, cursor)
+		if err != nil {
+			return page, err
+		}
+		projected.Access = row.observationGrant(d.scope)
+		return projected, nil
 	}
 	end := row.StepCount
 	if cursor != "" {

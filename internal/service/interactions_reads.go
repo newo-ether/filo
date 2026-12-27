@@ -173,7 +173,7 @@ func (p *gravityProvider) readInteractions(ctx context.Context) ([]protocol.Sess
 	}
 	var result []protocol.SessionStatus
 	for _, r := range d.rows {
-		if !r.active() || r.StepCount == 0 {
+		if r.observer != nil || !r.active() || r.StepCount == 0 {
 			continue
 		}
 		steps, err := r.steps(ctx, max(0, r.StepCount-16), r.StepCount)

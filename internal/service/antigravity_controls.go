@@ -33,6 +33,9 @@ func (p *gravityProvider) Models(ctx context.Context) ([]protocol.Model, error) 
 	if err != nil {
 		return nil, err
 	}
+	if len(d.hosts) == 0 {
+		return nil, sourceUnsupported()
+	}
 	var catalogs []gravityModelData
 	for _, host := range d.hosts {
 		data, err := host.models(ctx)

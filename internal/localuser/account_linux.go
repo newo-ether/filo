@@ -82,6 +82,35 @@ func OpenPrivate(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return privateFile(fd, path)
+}
+
+// OpenPrivateIn rejects symlinks, absolute paths and traversal anywhere below
+// the native profile. A caller must not retry an unsupported open as a plain open.
+func OpenPrivateIn(root, relative string) (*os.File, error) {
+	if !filepath.IsAbs(root) || !filepath.IsLocal(relative) {
+		return nil, ErrPrivate
+	}
+	dir, err := unix.Open(root, unix.O_DIRECTORY|unix.O_PATH|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(dir)
+	var st unix.Stat_t
+	if unix.Fstat(dir, &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0022 != 0 {
+		return nil, ErrPrivate
+	}
+	fd, err := unix.Openat2(dir, relative, &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return privateFile(fd, filepath.Join(root, relative))
+}
+
+func privateFile(fd int, path string) (*os.File, error) {
 	var st unix.Stat_t
 	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 {
 		unix.Close(fd)

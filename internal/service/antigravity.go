@@ -114,8 +114,9 @@ type gravitySummary struct {
 }
 type gravityRow struct {
 	gravitySummary
-	host gravityHost
-	id   string
+	host     gravityHost
+	id       string
+	observer gravityObservation
 }
 
 // Desktop creates an idle cascade before the first prompt. Keep it addressable
@@ -161,7 +162,7 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 		return result, sourceUnsupported()
 	}
 	files, err := os.ReadDir(filepath.Join(p.dir, "daemon"))
-	if err != nil {
+	if err != nil && !(p.kind == "cli" && os.IsNotExist(err)) {
 		return result, sourceUnsupported()
 	}
 	parts := []string{p.kind}
@@ -198,13 +199,21 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 				continue
 			}
 			seen[id] = true
-			result.rows[id] = gravityRow{s, h, id}
+			result.rows[id] = gravityRow{gravitySummary: s, host: h, id: id}
 		}
 	}
-	if p.kind == "cli" && len(seen) == 0 && !failed {
+	if p.kind == "cli" {
+		if err := p.addTerminals(ctx, &result, seen); err != nil {
+			return gravityDirectory{}, err
+		}
+		if len(result.hosts) == 0 {
+			parts = append(parts, "local", p.dir)
+		}
+	}
+	if p.kind == "cli" && len(result.rows) == 0 && len(seen) == 0 && !failed {
 		return gravityDirectory{}, protocol.ErrSessionGone
 	}
-	if len(result.hosts) == 0 || (p.kind == "cli" && len(result.rows) == 0) {
+	if (p.kind == "hub" && len(result.hosts) == 0) || (p.kind == "cli" && len(result.rows) == 0) {
 		return gravityDirectory{}, sourceUnsupported()
 	}
 	result.scope = providerIdentity(parts...)
@@ -231,6 +240,9 @@ func (p *gravityProvider) lookup(ctx context.Context, id string) (gravityRow, er
 	r, ok := d.rows[id]
 	if !ok {
 		return gravityRow{}, protocol.ErrSessionGone
+	}
+	if r.observer != nil {
+		return gravityRow{}, sourceUnsupported()
 	}
 	return r, nil
 }
@@ -264,7 +276,9 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 			page.NextCursor = &r.id
 			break
 		}
-		page.Sessions = append(page.Sessions, r.session())
+		s := r.session()
+		s.Access = r.observationGrant(d.scope)
+		page.Sessions = append(page.Sessions, s)
 		if r.active() {
 			status := "active"
 			page.Statuses = append(page.Statuses, protocol.SessionStatus{ID: r.id, Status: &status})
