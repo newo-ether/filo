@@ -2,6 +2,7 @@ package codex
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -304,5 +305,67 @@ func TestTaskActivityIgnoresOtherTasksAndOlderTurns(t *testing.T) {
 	}
 	if merged[0].Text != "done" {
 		t.Fatalf("a completed item was extended: %q", merged[0].Text)
+	}
+}
+
+func TestRollingPageDoesNotBridgeAnOldJobAcrossAPaginationGap(t *testing.T) {
+	live, event := taskActivityFixture()
+	job := map[string]any{"type": "commandExecution", "id": "job", "command": "build", "status": "inProgress"}
+	event("item/started", map[string]any{"item": job})
+	for _, id := range []string{"commentary", "first", "newer"} {
+		event("item/completed", map[string]any{"item": taskActivityItem(id, id)})
+	}
+	page := protocol.ConversationPage{NextCursor: pointer("older"), Messages: []protocol.Message{
+		taskActivityMessage("first"), taskActivityMessage("newer"),
+	}}
+	assertIDs := func(want ...string) {
+		t.Helper()
+		for range 2 {
+			got := live.MergePage(page, pointer("turn"), true, false)
+			if !slices.Equal(taskActivityIDs(got), want) {
+				t.Fatalf("non-contiguous page %v, want %v", taskActivityIDs(got), want)
+			}
+		}
+	}
+	assertIDs("first", "newer")
+	job["status"], job["exitCode"] = "completed", float64(0)
+	event("item/completed", map[string]any{"item": job})
+	assertIDs("first", "newer", "job")
+	out := live.MergePage(page, pointer("turn"), true, false)
+	page.Messages = append(page.Messages, out[2])
+	assertIDs("first", "newer", "job")
+	page.Messages = page.Messages[1:]
+	event("item/completed", map[string]any{"item": taskActivityItem("latest", "latest")})
+	assertIDs("newer", "job", "latest")
+	if got := live.MergePage(page, pointer("turn"), false, false); !slices.Equal(taskActivityIDs(got), []string{"newer", "latest"}) {
+		t.Fatal("activity opt-out was lost")
+	}
+}
+
+func TestRollingPageKeepsPersistedCommandAheadOfLateActivity(t *testing.T) {
+	for _, state := range []string{"succeeded", "failed", "stopped"} {
+		t.Run(state, func(t *testing.T) {
+			live, event := taskActivityFixture()
+			start := map[string]any{"type": "commandExecution", "id": "job", "command": "build", "status": "inProgress"}
+			event("item/started", map[string]any{"item": start})
+			event("item/completed", map[string]any{"item": taskActivityItem("note", "note")})
+			record := taskActivityMessage("job")
+			record.Activity = &protocol.Activity{Type: "tool", ToolName: "execute_shell_command", State: state}
+			page := protocol.ConversationPage{NextCursor: pointer("earlier"), Messages: []protocol.Message{
+				taskActivityMessage("note"), record,
+			}}
+			got := live.MergePage(page, pointer("turn"), true, false)
+			if len(got) != 2 || got[1].ID != "job" || got[1].Activity.State != state {
+				t.Fatal("indexed terminal shell was replaced or moved by a late start")
+			}
+			end := map[string]any{"type": "commandExecution", "id": "job", "command": "build", "status": "completed", "exitCode": float64(0)}
+			event("item/completed", map[string]any{"item": end})
+			event("item/started", map[string]any{"item": start})
+			page.Messages = page.Messages[:1]
+			got = live.MergePage(page, pointer("turn"), true, false)
+			if len(got) != 2 || got[1].ID != "job" || got[1].Activity.State != "succeeded" {
+				t.Fatal("terminal result was reopened by a duplicate start")
+			}
+		})
 	}
 }

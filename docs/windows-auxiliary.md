@@ -30,6 +30,11 @@ access or unreadable exit status cannot establish that the writer ended.
 `NativeTaskSession` handles only that admitted executor's creation, settings,
 runtime metadata, stop and archive. `NativeHistory` is the sole persisted-history
 reader; `TaskActivity` retains bounded public deltas while history catches up.
+For a paged live view, use command completion order when the owner publishes a
+nonblocking shell result. Keep an older running job outside a newer physical
+page once its launch has passed the leading history anchor. Never overwrite
+a terminal indexed shell result with a delayed start event. Keep one native
+identity for launch and completion, so presentation does not duplicate grants.
 There is no generic second history cursor, queue reader or unbounded live cache.
 Once native state reports no active turn, persisted message bodies supersede stale
 partial deltas. The first indexed page retains a terminal native error even when

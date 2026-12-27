@@ -388,7 +388,7 @@ func (s *TaskSessions) Read(ctx context.Context, id, cursor string, activity boo
 	}
 	// The activity channel is an opt-in addition to a page, so a caller that did
 	// not ask for it still receives the persisted messages unchanged.
-	page.Messages = entry.activity.Merge(page.Messages, currentTurn, activity,
+	page.Messages = entry.activity.MergePage(page, currentTurn, activity,
 		snapshot.Page.Runtime == nil || snapshot.Page.Runtime.ActiveTurnID == nil)
 	return page, nil
 }

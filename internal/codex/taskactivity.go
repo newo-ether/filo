@@ -2,7 +2,10 @@ package codex
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -23,10 +26,11 @@ const (
 // completed entry is never replaced by a later delta, and its summary keeps the
 // native paragraph separation of a reasoning item.
 type taskActivityEntry struct {
-	message  protocol.Message
-	complete bool
-	chars    int
-	summary  []string
+	message   protocol.Message
+	complete  bool
+	chars     int
+	summary   []string
+	published uint64
 }
 
 // TaskActivity keeps the bounded public activity of exactly one native task.
@@ -46,6 +50,7 @@ type TaskActivity struct {
 	order      []string
 	chars      int
 	overflowed bool
+	sequence   uint64
 }
 
 // NewTaskActivity builds one activity buffer with the native defaults.
@@ -211,8 +216,11 @@ func (a *TaskActivity) Receive(method string, params any) {
 // put accounts one message against the buffer bounds and evicts the oldest
 // entries until both bounds hold as long as nothing overflows.
 func (a *TaskActivity) put(message protocol.Message, complete bool, summary []string) {
-	chars := taskActivityCharsOf(message)
 	previous := a.entries[message.ID]
+	if !complete && previous != nil && previous.complete && shellActivity(previous.message) {
+		return
+	}
+	chars := taskActivityCharsOf(message)
 	if previous != nil {
 		a.chars -= previous.chars
 	}
@@ -224,11 +232,19 @@ func (a *TaskActivity) put(message protocol.Message, complete bool, summary []st
 	if previous == nil {
 		a.order = append(a.order, message.ID)
 	}
+	// The rolling item store publishes a nonblocking command at completion.
+	// Its original start may already be several history packets behind us.
+	a.sequence++
+	published := a.sequence
+	if previous != nil && (previous.complete || !complete || !shellActivity(message)) {
+		published = previous.published
+	}
 	a.entries[message.ID] = &taskActivityEntry{
-		message:  message,
-		complete: complete,
-		chars:    chars,
-		summary:  summary,
+		published: published,
+		message:   message,
+		complete:  complete,
+		chars:     chars,
+		summary:   summary,
 	}
 	a.chars += chars
 	for len(a.order) > a.maxItems || a.chars > a.maxChars {
@@ -252,16 +268,61 @@ func (a *TaskActivity) clear() {
 // anchor.
 func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	activity bool, preferPersisted bool) []protocol.Message {
+	return a.merge(messages, currentTurnID, activity, preferPersisted, false)
+}
+
+// MergePage keeps a moving history window contiguous. An incomplete job
+// preceding the first known item is not an anchor for replacing that window.
+func (a *TaskActivity) MergePage(page protocol.ConversationPage, currentTurnID *string,
+	activity, preferPersisted bool) []protocol.Message {
+	return a.merge(page.Messages, currentTurnID, activity, preferPersisted, page.NextCursor != nil)
+}
+
+func shellActivity(m protocol.Message) bool {
+	return m.Activity != nil && m.Activity.Type == "tool" && m.Activity.ToolName == "execute_shell_command"
+}
+
+func settledShell(message protocol.Message) bool {
+	if !shellActivity(message) {
+		return false
+	}
+	switch message.Activity.State {
+	case "succeeded", "failed", "stopped":
+		return true
+	}
+	return false
+}
+
+func (a *TaskActivity) merge(messages []protocol.Message, currentTurnID *string,
+	activity, preferPersisted, paged bool) []protocol.Message {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.turnID == "" || currentTurnID == nil || *currentTurnID != a.turnID {
 		return taskActivitySnapshot(messages)
 	}
-	positions := make(map[string]int, len(a.order))
-	for index, id := range a.order {
+	order := a.order
+	if paged {
+		order = slices.Clone(order)
+		slices.SortStableFunc(order, func(x, y string) int {
+			return cmp.Compare(a.entries[x].published, a.entries[y].published)
+		})
+	}
+	positions := make(map[string]int, len(order))
+	for index, id := range order {
 		positions[id] = index
 	}
-	messages = orderLiveItems(messages, a.turnID, positions)
+	// An indexed completion can win the race with item/completed. Do not use
+	// the command's old start position to sort that result into the past.
+	sortPositions := positions
+	for _, m := range messages {
+		if entry := a.entries[m.ID]; entry != nil && !entry.complete && settledShell(m) {
+			if len(sortPositions) == len(positions) {
+				sortPositions = maps.Clone(positions)
+			}
+			delete(sortPositions, m.ID)
+		}
+	}
+	messages = orderLiveItems(messages, a.turnID, sortPositions)
 	anchor := -1
 	first := len(a.order)
 	present := make(map[string]bool, len(messages))
@@ -283,7 +344,7 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	// their next persisted anchor instead of appending every block to the page.
 	before := make(map[string][]protocol.Message)
 	pending := make([]protocol.Message, 0, len(a.order))
-	for index, id := range a.order {
+	for index, id := range order {
 		if present[id] {
 			if len(pending) > 0 {
 				before[id] = pending
@@ -292,6 +353,9 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 			continue
 		}
 		entry := a.entries[id]
+		if paged && anchor >= 0 && index < first && shellActivity(entry.message) {
+			continue
+		}
 		if entry.complete && currentTurnPersisted && (anchor < 0 || index < first) {
 			continue
 		}
@@ -300,7 +364,8 @@ func (a *TaskActivity) Merge(messages []protocol.Message, currentTurnID *string,
 	merged := make([]protocol.Message, 0, len(messages)+len(a.order))
 	for _, message := range messages {
 		merged = append(merged, before[message.ID]...)
-		if entry := a.entries[message.ID]; entry != nil && !preferPersisted && (!entry.complete || message.Activity != nil && message.Activity.State == "running") {
+		if entry := a.entries[message.ID]; entry != nil && !preferPersisted && !settledShell(message) &&
+			(!entry.complete || message.Activity != nil && message.Activity.State == "running") {
 			merged = append(merged, entry.message)
 			continue
 		}
