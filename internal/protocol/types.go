@@ -130,9 +130,10 @@ type SessionPage struct {
 }
 
 type QueuedInput struct {
-	ID       string `json:"id"`
-	ClientID string `json:"clientId"`
-	Text     Text   `json:"text"`
+	AttachmentCount int    `json:"attachmentCount,omitempty"`
+	ID              string `json:"id"`
+	ClientID        string `json:"clientId"`
+	Text            Text   `json:"text"`
 }
 
 type PlanStep struct {

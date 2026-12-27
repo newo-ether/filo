@@ -70,6 +70,11 @@ composer media processing without consuming an open draft. Retries cannot
 create a second chat for a previously admitted creation ID. Message actions
 recheck the visible branch, graph revision, current run and target. Fork, edit,
 regenerate, switch sibling and delete are offered only with a current grant.
+Each idle agent chat uses its own grants and mailbox. An accepted sibling switch
+may return the selected native anchor as `targetMessageId`, so a client can wait
+for the exact branch and settle its layout before revealing it. Earlier owners may
+omit the anchor. Queued inputs preserve their order, stable ID and optional
+`attachmentCount` through page and topology reads.
 Deletion of the entire conversation through a message action is refused.
 
 ### OpenCode

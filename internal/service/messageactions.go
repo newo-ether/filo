@@ -18,9 +18,10 @@ type messageAction struct {
 }
 
 type actionReceipt struct {
-	Accepted  bool   `json:"accepted"`
-	TurnID    string `json:"turnId,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
+	Accepted        bool   `json:"accepted"`
+	TurnID          string `json:"turnId,omitempty"`
+	SessionID       string `json:"sessionId,omitempty"`
+	TargetMessageID string `json:"targetMessageId,omitempty"`
 }
 
 func (a messageAction) payload() map[string]any {
@@ -63,6 +64,10 @@ func (v *adapterView) messageAction(w *tracking, ctx context.Context, id string,
 		return err
 	}
 	startsTurn := a.Action == "edit" || a.Action == "regenerate"
+	target := receipt.TargetMessageID
+	if target != "" && ((a.Action != "previous" && a.Action != "next") || target == a.MessageID || !validSessionRef(target)) {
+		return sourceAccessChanged()
+	}
 	if !receipt.Accepted || startsTurn != (receipt.TurnID != "") || len(receipt.TurnID) > 1024 ||
 		(a.Action == "fork") != (receipt.SessionID != "") ||
 		receipt.SessionID != "" && (!validSessionRef(receipt.SessionID) || id == receipt.SessionID) {

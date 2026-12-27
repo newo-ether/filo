@@ -18,11 +18,21 @@ func (*actionFixture) Scope(context.Context) (string, error) { return "test-desk
 func (*actionFixture) Page(_ context.Context, id, _ string) (protocol.ConversationPage, error) {
 	m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: "m", TurnID: "t", Role: "assistant",
 		Actions: &protocol.MessageActions{MessageID: "m", Revision: "2", BranchIndex: 0, BranchCount: 2, Fork: true}}, Text: "reply"}
-	return protocol.ConversationPage{Messages: []protocol.Message{m}}, nil
+	return protocol.ConversationPage{Messages: []protocol.Message{m},
+		Queued: []protocol.QueuedInput{{ID: "pending", Text: "file", AttachmentCount: 2}}}, nil
 }
 func (f *actionFixture) MessageAction(ctx context.Context, id string, a messageAction) (actionReceipt, error) {
 	if protocol.NativeScopeID(ctx) != "test-desktop" || protocol.AccessBinding(ctx) == "" ||
-		id != "chat" || a != (messageAction{Action: "fork", MessageID: "m", Revision: "2"}) {
+		id != "chat" || a.MessageID != "m" || a.Revision != "2" || a.Text != "" {
+		return actionReceipt{}, sourceAccessChanged()
+	}
+	if a.Action == "next" {
+		return actionReceipt{Accepted: true, TargetMessageID: "sibling"}, nil
+	}
+	if a.Action == "previous" {
+		return actionReceipt{Accepted: true, TargetMessageID: "m"}, nil
+	}
+	if a.Action != "fork" {
 		return actionReceipt{}, sourceAccessChanged()
 	}
 	f.accepted.Add(1)
@@ -41,6 +51,7 @@ func TestMessageActionsRequireAnExactSessionGrantAndRevision(t *testing.T) {
 		var page protocol.TopologyPage
 		if status != 200 || json.Unmarshal(raw, &page) != nil || len(page.Nodes) != 1 || page.Nodes[0].Actions == nil ||
 			!page.Nodes[0].Actions.Fork || page.Nodes[0].Actions.BranchCount != 2 ||
+			len(page.Queued) != 1 || page.Queued[0].AttachmentCount != 2 ||
 			page.Access == nil || page.Access.Capabilities.Controls.MessageActions != allow {
 			t.Fatalf("topology %d %s", status, raw)
 		}
@@ -62,6 +73,19 @@ func TestMessageActionsRequireAnExactSessionGrantAndRevision(t *testing.T) {
 		if send(path+"2", binding, "2", "") == 200 || send(path, binding, "1", "") == 200 ||
 			send(path, binding, "2", "extra") == 200 || send(path, "", "2", "") == 200 || f.accepted.Load() != 0 {
 			t.Fatal("an unbound or stale action was executed")
+		}
+		for _, action := range []string{"next", "previous"} {
+			code, data := adapterRequest(t, c, "POST", path+"/message-action", map[string]any{
+				"accessBinding": binding, "action": action, "messageId": "m", "revision": "2",
+			}, nil)
+			var receipt actionReceipt
+			if allow && action == "next" {
+				if code != 200 || json.Unmarshal(data, &receipt) != nil || receipt.TargetMessageID != "sibling" {
+					t.Fatalf("missing selected sibling %d %s", code, data)
+				}
+			} else if code == 200 {
+				t.Fatalf("invalid sibling receipt %s", data)
+			}
 		}
 		code := send(path, binding, "2", "")
 		if allow && (code != 200 || f.accepted.Load() != 1) || !allow && (code != 501 || f.accepted.Load() != 0) {

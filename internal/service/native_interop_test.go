@@ -3,8 +3,12 @@ package service
 import (
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/newo-ether/filo/internal/uploads"
 )
 
 // TestNativeInteropServer connects the Android production client to one
@@ -26,8 +30,24 @@ func TestNativeInteropServer(t *testing.T) {
 		}
 		adapter = providerAdapter(id, t.TempDir(), nil)
 	}
-	if key := os.Getenv("FILO_TEST_AGORA_KEY_PATH"); key != "" && id == "agora-desktop" {
-		adapter.Sessions.(*providerSurface).snapshotProvider.(*agoraProvider).keyPath = key
+	var store *uploads.Store
+	if id == "agora-desktop" {
+		key := os.Getenv("FILO_TEST_AGORA_KEY_PATH")
+		if os.Getenv("FILO_TEST_NATIVE_BRANCHES") == "1" {
+			dir := filepath.Dir(path)
+			if !filepath.IsAbs(dir) || !strings.HasPrefix(filepath.Base(dir), "agora-composer-") ||
+				key != filepath.Join(dir, "filo-remote.key") {
+				t.Fatal("expected an isolated Agora branch fixture")
+			}
+			var err error
+			store, err = uploads.New(filepath.Join(dir, "uploads"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if key != "" {
+			adapter.Sessions.(*providerSurface).snapshotProvider.(*agoraProvider).keyPath = key
+		}
 	}
 	secret, public := entryTestToken(t), entryTestToken(t)
 	private := newTestServer(t, ServerOptions{Identity: &ServiceIdentity{SessionMode: "standalone"}, Token: secret, Adapters: []Adapter{adapter}})
@@ -36,7 +56,7 @@ func TestNativeInteropServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer worker.Close()
-	gateway, err := NewPublicServer(ServerOptions{Token: public, Adapters: gatewaySourceAdapters([]string{id}, worker, func(string, string) {}, Adapter{}, nil)})
+	gateway, err := NewPublicServer(ServerOptions{Token: public, Adapters: gatewaySourceAdapters([]string{id}, worker, func(string, string) {}, Adapter{}, store)})
 	if err != nil {
 		t.Fatal(err)
 	}
