@@ -49,8 +49,9 @@ DeepSeek Harness supplies a blank flag, with queue, parent and interaction
 checks. Agora Desktop filters before applying the native list limit.
 
 `runtime.contextTokens` is the owner's latest prompt occupancy.
-`runtime.contextWindow` is optional. Display a count on its own if the
-provider omits the limit. Show a percentage only with a positive limit.
+`runtime.contextWindow` is optional. A count without a limit is valid on the wire.
+Agora hides the context control unless both usage and a positive limit
+are available.
 The source of those measurements varies by provider.
 
 | Native source | Measurement |
@@ -156,8 +157,13 @@ listener against the native process and account. The CLI also requires a
 live owner. On Linux, an independent agy terminal with a verified same-user
 process, start time and exclusively locked presence file exposes a read-only
 view of that open transcript. Closing the terminal invalidates the binding.
-The native hub is required for control operations. These sources use the running app's own model
-access. Filo neither signs the user in nor transfers Google credentials.
+The native hub is required for control operations. In Enterprise Gateway
+mode, agy 1.6.4 runs a standalone CLI and disables its shared server.
+The Desktop app still publishes its own hub. Neither a desktop session
+nor a saved terminal transcript grants access to control the other client.
+
+Filo uses the running app's model access. It leaves sign-in, provider
+configuration and account verification to the original client.
 A failed eligibility check can leave the catalog readable while generation
 returns a provider error. Report that separately from local connectivity.
 The Desktop login page itself opens a hub. A single destination also needs a
@@ -165,6 +171,12 @@ usable native model catalog for Create. If its model probe fails, the next
 descriptor withdraws Create, Models and model settings. History remains
 readable and existing turns keep Stop and eligible decisions. See
 [Linux Remote verification](linux-remote-verification.md).
+
+For both transports, add cache reads to uncached input once. Thinking
+is already part of output. Use the message's own model and generation
+timestamps when present. Skip missing or invalid usage without dropping
+the message. Resolve the current approval and turn from the same bounded
+tail for the chat, background interaction reader and answer operation.
 
 Both catalogs fold recognized trailing effort labels into the model's
 `reasoningEfforts`. Keep unrelated parenthetical text. Expose only the

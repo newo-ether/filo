@@ -28,8 +28,8 @@ account before expanding the table. Each check applies to the specific native bu
 | OpenCode Desktop | The original app edited a Python file, ran it and returned the expected value. | File upload and download, stop, settings, rename and Compact. An empty draft vanished from the list and a real conversation named New Chat remained visible. |
 | OpenCode CLI | The active TUI completed the same file task. Inactive histories did not appear. | Verified the live model context count, file exchange, stop and Compact. The Windows elevated-terminal adapter is specific to Windows. |
 | DeepSeek Harness | The native controller edited a file and executed the test. An independent check confirmed the result. | Upload, download, context pressure, stop, Compact, approve and deny writes and answer a question. Background discovery still found the prompt when the foreground reader expired. The separate Windows service is a different installation scope. |
-| Antigravity CLI | A standalone terminal read a file and replied using a Gemini-compatible DeepSeek endpoint. Its follow-up and current token count reached Remote. | Observation only in this configuration. Closing one of four terminals removed exactly that row. A resumed terminal got a new binding. Input and approvals need the signed-in native hub. |
-| Antigravity Desktop | **Blocked at Google sign-in** on 2.43.1. No coding result. | The local hub was reachable with zero chats and no usable model list. The same custom endpoint gave a real CLI reply but received no Desktop generation request. Creation failed without leaving an empty row. |
+| Antigravity CLI | The standalone terminal (1.6.4) read a file, wrote a Python program and ran it with DeepSeek. The phone path verified its reply and cached token counts. | Read-only in gateway mode. The client disables the shared CLI server in this mode. Closing one of four terminals removed exactly that row. Resuming created a fresh binding. |
+| Antigravity Desktop | The app (2.43.1) used DeepSeek through its Enterprise Gateway. Tested local and Remote turns in the same native project, Remote creation, a Python edit and run, and model switches in both directions. | Verified file approval and denial, upload and download with a second cache hit, stale decision rejection, stop and usage per message. A pending approval survived a Filo upgrade and the phone path declined it. With just the sign-in screen and no models, creation stayed unavailable. |
 
 ## Reproduce the important boundaries
 
@@ -52,9 +52,21 @@ account before expanding the table. Each check applies to the specific native bu
    `FILO_TEST_NATIVE_DISPOSABLE=1` and `FILO_TEST_NATIVE_DECLINE=1` along
    with the selected session and private loopback interop file for
    `FiloNativeClientLiveTest`. The test refuses a different command.
-4. For Antigravity, compare the original app's sign-in state and usable model
-   picker before testing generation. Google documents [custom endpoints for
-   CLI](https://antigravity.google/docs/plans/) and [the separate Desktop
-   API key prerequisites](https://antigravity.google/docs/models/). After
-   changing login state, refresh the source. Require a real task, approval
-   and follow-up in the original app before counting Desktop as passed.
+4. For Antigravity, start the original client with a usable model. With a
+   compatible provider, follow Google's [Enterprise Gateway setup](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway).
+   Check the native picker and complete a real turn. Setting only the CLI's
+   Gemini endpoint did not configure the Desktop app in this test. Filo
+   does not install a gateway, change the provider or copy credentials.
+5. Open a disposable project in the app. Send locally and match the same
+   session and directory in Remote. Switch models for the next input, check
+   the actual response and revisit the previous message's model and usage.
+   To check a denial, request a single read of `FILO_INTEROP_DECLINE.txt`
+   in the project where read approval is required. Use the Android decline
+   flags from step 3 with `FILO_TEST_NATIVE_SOURCE=antigravity-desktop`.
+   Check that the request clears both in the original window and in Remote.
+6. In a project with a fixture named `filo-probe.csv` whose exact contents
+   are `answer\n42` (two lines, no final newline), request a Markdown link
+   from the model. Run the Android test with `FILO_TEST_NATIVE_DOWNLOAD=1`
+   and `FILO_TEST_NATIVE_DOWNLOAD_ROLE=assistant`. It checks the bytes, size,
+   progress and a cache hit without another transfer. The default role is
+   `user` for sessions that started from a file upload.

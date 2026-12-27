@@ -68,7 +68,7 @@ Keep launching the native apps normally. Filo connects to the original owner. A 
 | OpenCode CLI | The TUI plugin under `plugins/filo-terminal`. Only the currently open session is eligible. |
 | OpenCode Desktop | The running desktop app and its native service. A standalone server is insufficient. |
 | DeepSeek Harness | A managed plugin section in `cordis.patch.yml`. The app and web UI can share a session library. |
-| Antigravity CLI and Desktop | The native signed-in terminals or app hub. Filo leaves account verification with the original client. |
+| Antigravity CLI and Desktop | Open a session in the original client. The app can use a configured [Enterprise Gateway](linux-remote-verification.md). In gateway mode the standalone CLI exposes a read-only transcript. |
 
 Use the same `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and application profile overrides when running setup or upgrades. Both units and their private communication stay under this account. Their lifetime follows the user service manager.
 
