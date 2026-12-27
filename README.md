@@ -41,16 +41,16 @@ Keep the token and installer output private. New installations listen on all IPv
 
 | Client | What you can do in Agora |
 | --- | --- |
-| **Agora Desktop** | Chat, manage the queue, answer prompts, attach files, configure models, compact context, regenerate replies and switch branches. |
+| **Agora Desktop** | Chat, manage the queue, answer prompts, attach files, check draft context, select system prompts and models, compact context, regenerate replies, switch branches and fork. |
 | **Codex Desktop** | Search history, open or create tasks, steer or stop a turn, change model settings, rename or archive tasks and exchange files. |
 | **Codex CLI** | Follow a live terminal, send, steer, stop the current turn and adjust model or effort. |
-| **Claude Desktop** | Follow **Code** sessions, send, insert, stop, adjust effort and rename. Chat and Cowork are outside this integration. |
+| **Claude Desktop** | Follow **Code** sessions, send, insert, stop, adjust effort, rename and answer supported one-time permissions. Chat and Cowork are outside this integration. |
 | **Claude Code** | Read live messages and tools, send, insert, stop and answer supported permission requests. |
 | **OpenCode Desktop** | Use the OpenCode controls below, plus browse history, create, archive and restore conversations. |
 | **OpenCode CLI** | Follow the active TUI, send, steer, stop, switch models or variants, answer prompts, rename, compact and exchange files. |
 | **DeepSeek Harness** | Open or create app and web conversations, send, steer, stop, change model, effort or permissions, compact, rename, answer prompts and exchange files. |
-| **Antigravity Desktop** | Browse and create conversations in the app hub and use the controls below. |
-| **Antigravity CLI** | Follow open `agy` sessions, send while idle, stop, select model and effort, answer supported approvals and exchange files. |
+| **Antigravity Desktop** | Browse conversations in the app hub. Creating a chat needs a usable native model catalog. Sign in through the app. |
+| **Antigravity CLI** | Follow open `agy` sessions. A signed-in hub adds idle input, stop, model and effort, approvals and files. [Standalone Linux sessions](docs/linux-remote-verification.md) can be read-only. |
 
 On Windows, choose [OpenCode CLI (Admin)](docs/windows-installer.md#administrator-terminals) separately for elevated terminals, including SSH. Remote input inherits the open terminal's privileges. The ordinary OpenCode selection stays limited to regular terminals.
 

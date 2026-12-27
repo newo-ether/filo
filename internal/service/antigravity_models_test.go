@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -141,11 +144,44 @@ func verifyGravityEfforts(t *testing.T, a Adapter, id string, models []protocol.
 }
 
 func TestAntigravityCreateNeedsOneDesktopDestination(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData" || r.Method != "POST" {
+			t.Errorf("unexpected probe %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(gravityExample())
+	}))
+	defer server.Close()
 	for n := 0; n <= 2; n++ {
 		d := gravityDirectory{hosts: make([]gravityHost, n)}
-		caps := d.capabilities("hub")
-		if caps.Create != (n == 1) || caps.Models != (n > 0) || d.capabilities("cli").Create {
+		if n == 1 {
+			d.hosts[0] = gravityHost{nativePeer: nativePeer{origin: server.URL}, client: server.Client()}
+		}
+		caps := d.capabilities(t.Context(), "hub")
+		if caps.Create != (n == 1) || caps.Models != (n > 0) || d.capabilities(t.Context(), "cli").Create {
 			t.Fatalf("%d owners %+v", n, caps)
+		}
+	}
+}
+
+func TestAntigravityLoginKeepsHistoryWithoutAdvertisingDraft(t *testing.T) {
+	for _, body := range []string{"", "{}", "{", `{"clientModelConfigs":[{"label":"Missing native alias","modelId":"bad"}]}`} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if body == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		d := gravityDirectory{hosts: []gravityHost{{nativePeer: nativePeer{origin: server.URL}, client: server.Client()}}}
+		caps := d.capabilities(t.Context(), "hub")
+		server.Close()
+		if caps.Create || caps.Models || len(caps.Settings) > 0 || !caps.History || !caps.Live || !caps.Controls.Answer || !caps.Stop {
+			t.Fatalf("unexpected logged-out capabilities: %+v", caps)
+		}
+		if _, err := normalizedCaps(caps); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

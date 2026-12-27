@@ -74,6 +74,8 @@ Use the same `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and application profile override
 
 ## Verification
 
+See [Linux Remote verification](linux-remote-verification.md) for per-client results, native login requirements and the difference between observation and control.
+
 From a clean source checkout, use the output path produced by the build step.
 
 ```sh

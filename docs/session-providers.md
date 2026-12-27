@@ -160,6 +160,11 @@ The native hub is required for control operations. These sources use the running
 access. Filo neither signs the user in nor transfers Google credentials.
 A failed eligibility check can leave the catalog readable while generation
 returns a provider error. Report that separately from local connectivity.
+The Desktop login page itself opens a hub. A single destination also needs a
+usable native model catalog for Create. If its model probe fails, the next
+descriptor withdraws Create, Models and model settings. History remains
+readable and existing turns keep Stop and eligible decisions. See
+[Linux Remote verification](linux-remote-verification.md).
 
 Both catalogs fold recognized trailing effort labels into the model's
 `reasoningEfforts`. Keep unrelated parenthetical text. Expose only the

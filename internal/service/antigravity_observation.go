@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -39,15 +40,25 @@ func (p *gravityProvider) liveCapabilities(ctx context.Context) (protocol.Adapte
 	if err != nil && !errors.Is(err, protocol.ErrSessionGone) {
 		return snapshotCapabilities(), err
 	}
-	return d.capabilities(p.kind), nil
+	return d.capabilities(ctx, p.kind), nil
 }
 
-func (d gravityDirectory) capabilities(kind string) protocol.AdapterCapabilities {
+func (d gravityDirectory) capabilities(ctx context.Context, kind string) protocol.AdapterCapabilities {
 	if len(d.hosts) == 0 {
 		return snapshotCapabilities()
 	}
 	if kind == "hub" && len(d.hosts) == 1 {
-		return gravityDesktopCapabilities()
+		// The login screen starts a live hub with a readable (often empty)
+		// history. Its model catalog can still be missing. Never advertise
+		// a writable draft on the strength of a listening socket alone.
+		probe, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		models, err := d.hosts[0].models(probe)
+		caps := gravityDesktopCapabilities()
+		if err != nil || len(models.catalog()) == 0 {
+			caps.Create, caps.Models, caps.Settings = false, false, []string{}
+		}
+		return caps
 	}
 	// Create requires one unambiguous owner. Existing rows retain their
 	// per-conversation controls even when several owners publish models.
