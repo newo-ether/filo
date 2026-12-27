@@ -21,7 +21,14 @@ func daemonFixtureDirectory(t *testing.T) (string, string, string) {
 	if err := requireDaemonNonElevated(token); err != nil {
 		t.Skip("UDS fixture requires an ordinary selected-user token: ", err)
 	}
-	root, err := os.MkdirTemp("", "fuds-")
+	// Match the daemon's profile-based socket location. Packaged Windows
+	// shells can redirect LocalAppData (including TEMP), where an AF_UNIX
+	// listener may bind successfully but reject the matching connection.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp(home, ".filo-uds-")
 	if err != nil {
 		t.Fatal(err)
 	}
