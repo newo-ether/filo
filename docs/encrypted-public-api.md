@@ -71,8 +71,11 @@ descriptors. This adds `opencode-desktop`, `deepseek-desktop`, `antigravity-cli`
 and `antigravity-desktop`. All levels keep the same public protocol version 2.
 Request `GET /v1/info?sourceCatalog=2&serviceInstances=1` to include the optional
 `deepseek-service` descriptor (family `deepseek`, origin `service`). Both
-parameters are required for that descriptor. This projection supports twelve
-IDs including the historical alias. Current installs use up to eleven. Service
+parameters are required for that descriptor. Add `&elevatedTerminals=1` to
+recognize `opencode-admin` (family `opencode`, origin `cli`). Without all three
+parameters, the existing projections omit the administrator source. Discovery
+flags only select a compatible response. The installed account and service
+configuration determine access. Full catalogs have at most twelve entries. Service
 controls require their own scope and binding. Only the system gateway has
 an execution surface for these routes. DeepSeek Harness uses `deepseek-desktop` for its app and web profiles. Accept the
 historical live-only `deepseek-harness` descriptor without reusing its binding

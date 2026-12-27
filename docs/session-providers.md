@@ -12,6 +12,7 @@ provider login or API-key copy.
 | --- | --- | --- | --- |
 | Agora Desktop | `agora-desktop` | DesktopRuntime in the user's open app | Send or queue, create, stop, rename, model, effort and tier where supported, compact, questions, approvals, file transfer and branch actions |
 | OpenCode CLI | `opencode` | Active TUI route | Send, steer, stop, model and variant, rename, compact, questions, approvals and files |
+| OpenCode CLI (Admin) | `opencode-admin` | Explicit Windows selection, live elevated terminal under the selected account | Native terminal controls with an independent binding. No creation or gateway file access. |
 | OpenCode Desktop | `opencode-desktop` | Running app and matching local service | CLI controls plus stored history, create, archive and restore |
 | DeepSeek Harness | `deepseek-desktop` | Native Session Controller in the app or web interface | Stored history, create, send, steer, stop, model and reasoning level, rename, compact, permission mode, prompts and files |
 | Antigravity CLI | `antigravity-cli` | Running agy session with live presence | Idle input, exact stop, model and effort, supported approvals and files |
@@ -23,6 +24,8 @@ apply. See [the architecture](agent-connection-architecture.md) for the four
 original integrations and [wire compatibility](encrypted-public-api.md)
 for the versioned catalog. Use `GET /v1/info?sourceCatalog=2` to discover
 the ten ordinary sources. Add `&serviceInstances=1` to opt into service profiles.
+Include `&elevatedTerminals=1` as well when the caller recognizes the separately
+labeled Windows [administrator terminal](windows-installer.md#administrator-terminals).
 
 ## CLI admission
 

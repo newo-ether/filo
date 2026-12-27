@@ -47,7 +47,10 @@ empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;
 the existing key name is retained for compatibility. The private worker verifies
 its current process SID before any native source connection and refuses SYSTEM or
-a different account. Public LocalSystem code never opens those native sources.
+a different account. Regular native clients remain worker-owned. The separately enabled
+[OpenCode CLI (Admin)](windows-installer.md#administrator-terminals) source
+runs its checks at the gateway. The worker can only report registration IDs
+and store digests. The gateway never follows a worker-supplied path or URL.
 
 Desktop selection creates its task executor directory, IPC client and auxiliary
 app-server connection. CLI and Claude Code have independent owned executors;
@@ -136,7 +139,7 @@ attachment. A changed, ambiguous or unselected roster revokes the old binding.
 Rebinding acquires a fresh nonce and discards old queued observations. The
 native owner retains execution. Live registrations can grant input, Stop,
 effort and one-time permission decisions as described in the
-[Claude controls](../README.md#claude-code-and-claude-desktop). Each installed
+[Claude controls](client-notes.md#claude-code-and-claude-desktop). Each installed
 source stays visible offline until its own registration succeeds. Filo preserves
 native settings, authentication, history and transcripts. Component ownership
 receipts limit updates and removal to managed files and support rollback. Stopping the

@@ -1,193 +1,90 @@
 # Filo
 
-Filo connects [Agora](https://github.com/newo-ether/Agora) to coding agents on your
-computer. Its Windows integration lets you browse Codex Desktop tasks, read live
-messages, send or steer a turn, stop generation, and manage task history from Agora.
-
-Filo runs independently of Codex. Stopping or removing Filo must leave ordinary
-Codex startup, existing tasks and accepted native generation unaffected. It does
-not patch Codex, change its normal startup configuration, or automate the desktop.
-
-## Supported clients
-
-Windows setup discovers the native clients for one user and installs their Filo
-components automatically. A separately selectable DeepSeek Harness service
-runs as LocalSystem. It is excluded from bulk selection. See the
-[service account requirements](docs/windows-installer.md#deepseek-harness-service).
-
-| Client | What Agora can do |
-| --- | --- |
-| **Codex Desktop** | Full task workflow: browse and search history, follow live tasks, send, steer, stop, create, rename, archive, change model settings, read images and upload files. Needs no separate Codex CLI. |
-| **Codex CLI** | Control terminals you start normally: send, steer, exact-turn stop and model/effort changes on loaded threads. History follows the open native terminal. No new conversations. |
-| **Claude Code** | Mod sessions in the terminal: live text, current model and effort, send/insert, exact-turn stop. Previously Filo-created sessions also support model and effort selection, rename and attachments. No new conversations. |
-| **Claude Desktop** | **Code** only (no Chat or Cowork): live text, tools and titles, send, insert while running, exact-turn stop, effort changes and rename. No model selection. |
-| **Agora Desktop** | Use the native chat, queue, prompts, composer files, model controls, compact and per-message branch actions. |
-| **OpenCode CLI** | Follow the active TUI session, send or steer, stop, switch model and variant, reply to prompts, rename, compact and exchange files. |
-| **OpenCode Desktop** | Use the native service and desktop history with the controls above, plus create, archive and restore. |
-| **DeepSeek Harness** | Open or create conversations through the native app or web interface. Send, steer, stop, change model, effort and permissions, compact, rename, answer prompts and exchange files. |
-| **Antigravity CLI** | Follow open agy sessions, send while idle, stop, select model and effort, answer supported approvals and exchange files. |
-| **Antigravity Desktop** | Use the app hub's catalog and conversation creation in addition to the shared Antigravity controls. |
-
-See [provider capabilities and native requirements](docs/session-providers.md).
-CLI sources connect only to live sessions. Start each client as usual.
-
-### Codex Desktop
-
-| Capability | Behavior |
-| --- | --- |
-| Tasks and history | Search the native catalog; read the latest bounded page, then load older messages on demand. |
-| Live tasks | Follow the original owner through verified Desktop IPC; send, steer and stop using native turn identity. |
-| New tasks | Create on the first explicit Send, using the unmodified runtime supplied by Desktop when IPC cannot provide creation. Immediate Desktop sidebar visibility is not guaranteed. |
-| Task management | Rename and archive through native APIs. Archive preserves the original records. |
-| Model settings | Read supported models, thinking levels and service tiers; apply them to subsequent turns. |
-| Progress and questions | Follow a thread goal and the current turn's plan independently. Answer pending questions while the original owner admits replies. |
-| Images and files | Preview inline images and saved Codex generations. Upload photos or files as unchanged bytes. |
-| Usage | Show native usage information when the connected account provides it. |
-
-If only Goal appears, the current turn may have no structured plan. A list written
-in a chat message stays in the transcript. For generated image previews, use Filo
-0.5.1 or later with Agora 2.3.6 or later and keep the original output on the host.
-
-The adapter checks application identity, account ownership and actual protocol
-capabilities. It does not pin a Codex version or take over another writer.
-Unavailable operations return explicit errors. Codex Desktop and Remote can
-resolve the same verified command or file edit request once. Session grants,
-secret input and unsupported prompts stay in Codex. See the
-[Desktop controls and media contract](docs/encrypted-public-api.md#desktop-controls-and-media).
-
-### Codex CLI
-
-Start Codex normally. Filo connects to the account's official shared daemon,
-which must already be running under the selected Windows account. Filo never
-starts or installs it; if the socket is missing, the source stays offline.
-
-Filo verifies the local peer and native handshake, reads up to eight pages of loaded
-IDs within one two-second discovery budget (240 IDs maximum), and follows only
-main threads matched to a live terminal. It never resumes a thread just to observe it.
-A terminal waiting for input stays online. Closing it or switching with `/new`
-removes access to the old thread, including direct reads by ID. Use the native
-`codex resume <id>` command to reopen an older conversation. Settings changes
-require fresh confirmation for that task. Send, switch, resume and disconnect
-were checked on 0.180.0. Model and effort readback were checked on 0.164.0.
-
-A verified shared terminal can expose `codexControls` on both the source and
-the current session. This supports idle compaction, permission presets, and
-answers to supported requests delivered on that exact connection. Approvals
-owned solely by another client stay there. The native runtime must confirm
-permission changes or defer them to the next supported turn. CLI workspace
-files linked by the assistant use the same bounded download path as Desktop,
-without the external Desktop video-cache exception.
-
-Older Filo-owned CLI tasks retain their existing controls only while their native
-owner lives. Filo never revives them by ID. The `filo codex` launcher has been removed.
-
-### Claude Code and Claude Desktop
-
-Selecting either Claude client installs an observer Mod at
-`~/.claude/skills/filo-observer` in the selected user's profile. No manual copy,
-environment variable or plugin flag is needed. It talks to a private bridge on
-`127.0.0.1:7438` using its own token file; Filo does not change Claude's
-authentication, history or startup.
-
-Requirements: terminal Claude Code **v2.1.287+**, or Desktop's embedded Claude
-Code engine **v2.1.286+**. The Desktop app version and a separate CLI install do
-not tell you the engine version. A source stays offline until a compatible native
-session actually registers. After updating the Mod, restart running sessions so
-they load it.
-
-Behavior and limits:
-
-- An active Mod may expose a pending native Bash, PowerShell, Write or Edit
-  permission. Approve once or decline from the phone. The local dialog stays
-  available. A local decision, source change or timeout closes the remote offer.
-  This never adds a permission rule.
-- Idle Send and running Insert use `submitted_observed` receipts without an exact
-  public input linkage. Running Insert is delivered once through native tool-result
-  context. Its `observed` receipt requires a settled engine request and exact API
-  readback; it carries the turn ID and no invented message UUID.
-- An expired target is rejected only before dispatch. An unconfirmed input blocks
-  resend and is never replayed.
-- Effort changes stay pending until the next native request confirms them.
-- Mod sessions cannot change models: the Mod only sees configuration aliases, and
-  Desktop's model menu comes from a catalog the Mod cannot read.
-- Older history comes from the session transcript (text, thinking and tool pages).
-  Media and branch ancestry are not reconstructed, so it is not a complete
-  transcript.
-- Live legacy Claude Code executors use a separate stream-json connection with
-  their own model catalog. They do not support steering, archive or service tiers,
-  and they deny native approval requests.
-- Accepted turns keep running if the Filo gateway or worker goes down.
-- WSL clients are not supported.
-
-### Configuration and status
-
-The installer selects one to ten [sources](docs/agent-connection-architecture.md)
-in the `sources` array. Omitting the array selects only Codex Desktop. CLI-only or
-Claude-only setups do not start the Desktop auxiliary host. The selected account
-is still stored as `desktopSid` for compatibility. Optional `codexDaemonSocket`
-points at an existing daemon socket; the default is the official one under the
-native home.
-
-Every installed client stays listed in Agora while offline. Readiness is checked
-per client: a running gateway or readable history does not mean the native client
-is online. See the [integration architecture](docs/agent-connection-architecture.md)
-and [installer guide](docs/windows-installer.md) for identity, bounds and
-qualification details.
-
-## How it works
-
-```text
-Agora
-  | authenticated, encrypted application channel
-Filo Windows service (LocalSystem)
-  | authenticated private loopback connection
-Filo adapter (selected Windows user)
-  |-- Codex Desktop IPC; unmodified Desktop runtime for missing capabilities
-  |-- Codex CLI official shared-daemon RPC and Filo-owned execution
-  |-- Codex CLI exact-ID history and task-free model/usage reads
-  |-- Claude Code Filo-owned stream-json execution
-  `-- Claude Code / Claude Desktop Code native Mod observation and exact-turn Stop
-```
-
-Filo's service, adapter, GUI background entry and independent lifetime observer are
-implemented in Go. PowerShell handles Windows discovery and transactional
-installation. No Node.js, TypeScript compiler or C# runtime helper is required.
-Claude runs the observer in its native Mod runtime. Filo-owned Desktop tasks have
-an independent lifetime: losing the remote service does not cancel an accepted
-turn. Filo never signals the original Desktop backend.
+Use [Agora](https://github.com/newo-ether/Agora) on your phone to follow a coding session on your computer, send a message, or answer an approval request.
 
 ## Install on Windows
 
-Open **PowerShell as administrator** and run this one command, just like Conch:
+Open **PowerShell as administrator** and run this command to install or upgrade.
 
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force; irm https://raw.githubusercontent.com/newo-ether/filo/main/install.ps1 | iex
 ```
 
-The installer downloads and verifies the latest Windows release, discovers local
-clients, then shows a checkbox selector. Choose one or more supported native clients
-under the same Windows account; their required Filo components install automatically.
-Run the same command again to upgrade. Reinstalls and earlier-layout migration
-preserve the public access token, including interrupted installs and retries.
-Invalid existing public tokens abort before interruption and remain unchanged.
-The executable is `C:\Program Files\Filo\bin\filo.exe`, added once to machine
-PATH; private data and logs live under `C:\ProgramData\Filo`. Earlier layouts are
-removed without migrating other configuration or private credentials. A failed
-run stops Filo resources and returns an error.
-End users need their selected
-native clients and the Filo bundle, without Git, Go, Node.js or manual component
-downloads. A Desktop-only selection needs no separate CLI. See the
-[installer guide](docs/windows-installer.md) for unattended options, offline
-installation and integrity checks.
+Choose the clients you use under one Windows account and confirm. Setup verifies the [latest release](https://github.com/newo-ether/filo/releases/latest) and installs the selected integrations. A Desktop client can run without a separate CLI.
+
+## Install on Linux
+
+From an [extracted Linux bundle](docs/linux-installer.md#obtain-a-bundle), run the following as your **regular user** in a systemd session.
+
+```sh
+sh ./install.sh --offline .
+```
+
+Select clients with **Space** and confirm with **Enter**. You can also use **Settings → Remote** in a Linux build of Agora Desktop that bundles Filo.
+
+> **Release availability** · Version 0.5.2 ships Windows assets only. To try the newest integrations on `main`, [build the Linux bundle](docs/linux-installer.md#obtain-a-bundle) or [build the Windows bundle](#build-an-offline-windows-bundle).
+
+## Connect your phone
+
+1. Open **Remote** in Agora, add a device and give it a name.
+2. Enter the computer's reachable address, for example `http://100.64.0.12:7435`. Replace the example IP with your own. Use the port shown by setup.
+3. Paste the private access token. Windows prints it after setup. On Linux, run the `pair` command shown by the installer.
+4. Start your coding client as usual. Select the device and client in Agora, then open a session.
+
+Keep the token and installer output private. New installations listen on all IPv4 interfaces by default. Restrict access to trusted peers. The Windows installer manages a tailnet-only firewall rule. Linux keeps your existing firewall rules.
+
+[Supported clients](#supported-clients) · [Troubleshooting](#troubleshooting) · [Windows setup](docs/windows-installer.md) · [Linux setup](docs/linux-installer.md) · [Development](#development)
+
+## Supported clients
+
+**CLI sessions must be open.** Closing the terminal removes the session from Remote. Desktop clients can also expose saved conversations when their native interfaces allow it. The table describes the integrations on `main`.
+
+| Client | What you can do in Agora |
+| --- | --- |
+| **Agora Desktop** | Chat, manage the queue, answer prompts, attach files, configure models, compact context, regenerate replies and switch branches. |
+| **Codex Desktop** | Search history, open or create tasks, steer or stop a turn, change model settings, rename or archive tasks and exchange files. |
+| **Codex CLI** | Follow a live terminal, send, steer, stop the current turn and adjust model or effort. |
+| **Claude Desktop** | Follow **Code** sessions, send, insert, stop, adjust effort and rename. Chat and Cowork are outside this integration. |
+| **Claude Code** | Read live messages and tools, send, insert, stop and answer supported permission requests. |
+| **OpenCode Desktop** | Use the OpenCode controls below, plus browse history, create, archive and restore conversations. |
+| **OpenCode CLI** | Follow the active TUI, send, steer, stop, switch models or variants, answer prompts, rename, compact and exchange files. |
+| **DeepSeek Harness** | Open or create app and web conversations, send, steer, stop, change model, effort or permissions, compact, rename, answer prompts and exchange files. |
+| **Antigravity Desktop** | Browse and create conversations in the app hub and use the controls below. |
+| **Antigravity CLI** | Follow open `agy` sessions, send while idle, stop, select model and effort, answer supported approvals and exchange files. |
+
+On Windows, choose [OpenCode CLI (Admin)](docs/windows-installer.md#administrator-terminals) separately for elevated terminals, including SSH. Remote input inherits the open terminal's privileges. The ordinary OpenCode selection stays limited to regular terminals.
+
+A Windows [DeepSeek Harness service](docs/windows-installer.md#deepseek-harness-service) runs under a separate account. Select it explicitly if needed. Bulk selection excludes this service.
+
+For version requirements and native limitations, see [client details](docs/client-notes.md) and the [session provider guide](docs/session-providers.md).
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| The phone cannot connect | Check the computer address, port, firewall and pairing token. `0.0.0.0` is a listen address. Use a reachable device IP in Agora. |
+| The computer is online but a client is offline | Open the selected client under the account you chose at setup. A client that loads plugins at launch may need to be reopened once. |
+| A conversation is missing | Send the first message in the native client. Empty drafts are hidden. For a CLI, open the session in its terminal. |
+| A control is missing | Check [native capabilities](docs/session-providers.md). Model menus, approvals, context usage and creation depend on the connected client. |
+| A send was interrupted | Check the original session before retrying. Filo avoids replaying a request when its outcome is unknown. |
+
+## How it works
+
+Agora connects to a Filo gateway over an [authenticated, encrypted channel](docs/encrypted-public-api.md). A private adapter connects to the selected session through the client's native API, plugin or local bridge. The original client owns its history, sign-in and active work. Stopping Filo leaves accepted native turns running.
+
+On Windows the gateway runs as a service and connects to an account-specific adapter. On Linux both processes run as systemd user services. The transport is shared with [Conch](https://github.com/newo-ether/conch).
+
+## Development
+
+Start with the [architecture](docs/agent-connection-architecture.md), [Codex connection contract](docs/codex-connection-contract.md) and [error handling](docs/errors.md). The [CI workflow](.github/workflows/ci.yml) checks pushes to `main`, pull requests into `main` and version tags on Windows and Linux.
+
+- Use the Go version in [go.mod](go.mod). Run `go mod verify`, `go vet ./...` and `go test -count=1 -timeout=180s ./...`. Each maintained source file must stay below the 800-line gate.
+- On Windows run `.\scripts\run-windows-tests.ps1`. On Linux run [the bootstrap checks](docs/linux-installer.md#verification).
+- Check real installation, rollback, native session survival and mobile behavior separately. Keep credentials, raw transcripts, logs and machine-specific data out of commits.
 
 ## Build an offline Windows bundle
 
-Building requires Git, the Go version declared in `go.mod`, Windows PowerShell,
-and a verified local [NSSM](https://nssm.cc/) executable. End users need the complete
-Windows bundle and their selected native clients. They do not need Go; selecting
-only Codex Desktop does not require a separate Codex CLI.
-
-From a clean source checkout:
+Use a clean checkout, Windows PowerShell, Git, Go and a verified local [NSSM](https://nssm.cc/) executable. Replace the example NSSM path with your own.
 
 ```powershell
 git clone https://github.com/newo-ether/filo.git
@@ -198,82 +95,7 @@ go test ./...
 .\scripts\build-windows.ps1 -WrapperPath 'C:\Tools\nssm.exe' -OutputDirectory '.\dist'
 ```
 
-The build produces an immutable ZIP with compiled binaries, installation scripts,
-third-party notices and a per-file SHA-256 manifest. `C:\Tools\nssm.exe` is an example;
-pass the actual path of your verified NSSM installation. Build-time tools and NSSM
-are separate prerequisites, not downloaded or executed by the installer.
-
-Extract the complete ZIP. Run `Install-Filo.ps1` from an administrator PowerShell
-terminal and select the discovered native clients under one Windows account. The
-installer configures their required components automatically. CLI-only or Claude-only
-selection does not register a Desktop auxiliary Host. Reinstalls keep the existing
-public token and verify worker and public readiness before reporting success.
-`-ListClients`, `-ValidateOnly` and `-Uninstall` support discovery, preflight and
-removal; see the [installer guide](docs/windows-installer.md).
-
-In Agora, open **Remote**, add a device name, and enter a reachable Filo service
-URL and its access token. New installations listen on `0.0.0.0` (all IPv4 interfaces);
-fixed-layout upgrades preserve their prior bind unless `-Bind 0.0.0.0` is supplied.
-Loopback and explicit tailnet IPv4 binding remain available. The managed firewall
-rule still permits only tailnet peers; all-interface binding does not add a general
-LAN/Internet allow rule. Enter the device's reachable address, never `0.0.0.0`.
-After verified successful installation, the installer prints the access token
-directly, including SSH, non-interactive and redirected invocations. Keep the token
-private and redact it from any retained installer output. Internet relays and browser
-clients remain outside the supported scope.
-
-## Encrypted transport
-
-Filo reuses [Conch](https://github.com/newo-ether/conch)'s Go encryption and HTTP
-transport code as a regular Go module dependency, pinned in `go.mod` and verified
-by `go.sum`. There is no separate Filo cryptographic implementation.
-
-Public requests, responses, errors, event streams, images and raw uploads use the
-authenticated encrypted channel. The shared implementation binds requests to their
-method and target, authenticates response direction and status, and checks stream
-sequence and termination. It rejects replay, tampering and plaintext downgrade.
-Clients and servers must use matching protocol support; a failed mutation is never
-automatically resent after reconnecting.
-
-The access token remains the trust root. Encryption does not protect an already
-compromised endpoint or prevent an attacker from blocking traffic. Private adapter
-connections stay on authenticated loopback; they are not public compatibility
-endpoints. Service secrets are restricted to administrators and SYSTEM, while
-per-user adapter credentials remain accessible only to their intended account and
-the service. See the [public API contract](docs/encrypted-public-api.md).
-
-## Development
-
-Read the [Codex connection contract](docs/codex-connection-contract.md) and
-[architecture guide](docs/agent-connection-architecture.md) before changing code.
-
-| Directory | Responsibility |
-| --- | --- |
-| `cmd/filo` | Service, adapter, native executor and diagnostic entry points |
-| `cmd/filo-background` | Windows GUI entry and independent native lifetime observer |
-| `internal/codex`, `internal/desktop` | Native protocol, identity and ownership |
-| `internal/history`, `internal/sessions` | Read-only history and task projections |
-| `internal/service`, `internal/protocol` | Bounded HTTP/SSE, images, uploads and external records |
-| `internal/sourcebudget` | Maintained-source line budget |
-| `scripts/windows`, `scripts/tests` | Installation, rollback, discovery and Windows lifecycle fixtures |
-
-Every maintained source file must stay below the 800-line gate. Changes must pass
-Go tests, Windows lifecycle checks and relevant native behavior comparisons before
-deployment. Real installation, rollback, failure isolation and mobile acceptance
-are distinct checks; a build or unit-test pass does not certify all of them.
-
-[CI](.github/workflows/ci.yml) runs on Windows for pull requests into `main`,
-pushes to `main`, and `v*` tags. It uses the Go version in `go.mod`, verifies
-modules, runs `go vet ./...` and uncached `go test ./...` (including the source
-budget), then runs all default PowerShell fixtures. Interactive Desktop and real
-service-installation checks remain separate; CI does not publish or deploy.
-
-Never commit credentials, private logs, raw task transcripts, installed state or
-machine-specific diagnostics. The public repository begins at the reviewed Go
-baseline; private development evidence and earlier local history are not published.
-
-API failures have stable codes, readable fallback messages and bounded diagnostics.
-See [the error contract](docs/errors.md); Agora localizes these codes in its application language.
+Extract the complete ZIP and run `Install-Filo.ps1` as administrator. The bundle includes the binaries, setup scripts, notices and per-file SHA-256 manifest. See [Windows setup](docs/windows-installer.md) for discovery, unattended installation and removal.
 
 ## License
 

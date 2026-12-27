@@ -102,6 +102,8 @@ function Copy-Payload([string]$Source,[string]$Relative) {
 }
 foreach ($relative in @('README.md','LICENSE','THIRD_PARTY_NOTICES.txt','docs\windows-installer.md','docs\windows-auxiliary.md',
     'docs\codex-connection-contract.md','docs\original-desktop-attachment.md','docs\errors.md',
+    'docs\client-notes.md','docs\session-providers.md','docs\linux-installer.md','docs\encrypted-public-api.md',
+    'docs\agent-connection-architecture.md','docs\claude-desktop-native-capabilities.md','docs\WINDOWS-SYSTEM.md',
     'scripts\install.ps1','scripts\system-service.ps1',
     'scripts\resolve-desktop-runtime.ps1','scripts\windows\Desktop-Runtime.ps1',
     'scripts\windows\Host-Lifecycle.ps1',

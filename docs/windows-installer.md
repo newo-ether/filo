@@ -16,7 +16,7 @@ stale workers and a native session open during installation. See the
 
 ## Current implementation
 
-Filo offers up to ten choices under one Windows account. Codex Desktop, Codex
+Filo offers up to twelve choices under one Windows account. Codex Desktop, Codex
 CLI, Claude Code and Claude Desktop share the installer with [Agora Desktop,
 DeepSeek Harness, OpenCode and Antigravity](session-providers.md). OpenCode and
 Antigravity have separate desktop and terminal entries. DeepSeek Harness has
@@ -161,8 +161,7 @@ the single unchanged Desktop runtime copy live under
 `%LOCALAPPDATA%\Filo` / `FiloStandalone` are deleted, never migrated.
 
 Gateway configuration, worker configuration and `launch.json` contain the same
-bounded `sources` array with up to eleven current entries. The loader accepts
-twelve IDs including the historical live-only Harness alias. Both historic Harness choices resolve to one
+bounded `sources` array with up to twelve entries, including any historical alias. Both historic Harness choices resolve to one
 selection, including account-qualified aliases. Setup retires the redundant managed
 key and keeps unrelated plugin entries intact. `desktopSid` retains its
 compatibility name and identifies the selected user. Only the explicit dsh service integration runs under the service identity.
@@ -341,6 +340,28 @@ native Mod autoload and registration on each compatible Claude surface, and Agor
 acceptance remain distinct qualification gates. See
 [the connection contract](codex-connection-contract.md). Previously distributed
 global-routing packages remain withdrawn.
+
+## Administrator terminals
+
+Use **OpenCode CLI** for normal terminals. If you also run OpenCode in an
+administrator console or in an elevated Windows SSH session, explicitly select
+**OpenCode CLI (Admin)** (`opencode-admin`). Selecting all leaves privileged
+choices alone. The two selections share one TUI plugin. Setup reuses its
+registration key so a terminal that already loaded the plugin stays open.
+
+Paired devices can send messages and answer native prompts under the privileges
+of that open terminal. OpenCode still decides when to ask for permission. An SSH
+login alone grants nothing. The ordinary worker reads registration IDs and store
+digests from its own profile, even when it cannot open the process. Only the
+authenticated private worker endpoint supplies these hints. The gateway verifies
+the selected Windows SID, elevated token, executable, process start time and
+actual pipe server PID before the plugin handshake. It checks the live route again
+on every operation. A closed terminal, saved transcript or background service
+alone grants no access. The gateway does not open files for this source.
+
+A connected phone with support for this source shows **OpenCode CLI · Admin**
+separately. Older clients retain their regular catalog. Deselect the administrator
+entry to remove privileged access while keeping ordinary OpenCode sessions.
 
 ## DeepSeek Harness service
 
