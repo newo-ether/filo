@@ -111,8 +111,12 @@ func (t gravityTerminal) row(birth string) (gravityRow, bool) {
 	}}, true
 }
 
+func (p *gravityProvider) terminalDirectory() bool {
+	return localuser.PrivateDir(filepath.Join(p.dir, "presence"))
+}
+
 func (p *gravityProvider) addTerminals(ctx context.Context, d *gravityDirectory, seen map[string]bool) error {
-	if !localuser.PrivateDir(filepath.Join(p.dir, "presence")) {
+	if !p.terminalDirectory() {
 		return nil
 	}
 	owners := make(map[uint32]bool)

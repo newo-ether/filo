@@ -64,8 +64,12 @@ type providerSurface struct {
 }
 
 func providerAdapter(id, directory string, changed func(string, string)) Adapter {
+	return providerAdapterFor(id, sourceProfiles[id].open(directory), changed)
+}
+
+// Bind the scope, capability probes and session calls to the same native owner.
+func providerAdapterFor(id string, p snapshotProvider, changed func(string, string)) Adapter {
 	profile := sourceProfiles[id]
-	p := profile.open(directory)
 	caps := profile.ceiling()
 	if limited, ok := p.(providerLimits); ok {
 		caps = intersectCaps(limited.capabilities(), caps)

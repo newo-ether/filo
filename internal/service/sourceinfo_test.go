@@ -94,9 +94,7 @@ func TestGatewayInfoReadsOneFreshWorkerSnapshot(t *testing.T) {
 
 func TestIndividualSourceReadIsolatesOwnerChecks(t *testing.T) {
 	f := &actionFixture{}
-	a := providerAdapter("agora-desktop", "", nil)
-	a.Scope = f.Scope
-	a.Sessions.(*providerSurface).snapshotProvider = f
+	a := providerAdapterFor("agora-desktop", f, nil)
 	var reads atomic.Int32
 	other := providerAdapter("deepseek-harness", "", nil)
 	other.Scope = func(context.Context) (string, error) {

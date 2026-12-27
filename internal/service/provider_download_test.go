@@ -48,9 +48,7 @@ func TestNativeFilesFollowOriginalMessageAndBoundWorker(t *testing.T) {
 	}
 	defer store.Close()
 	f := &attachmentFixture{&workspaceFixture{sent: make(chan string, 2)}, store}
-	a := providerAdapter("agora-desktop", "", nil)
-	a.Scope = f.Scope
-	a.Sessions.(*providerSurface).snapshotProvider = f
+	a := providerAdapterFor("agora-desktop", f, nil)
 	_, base, c := extendedServerWithStore(t, []string{a.ID}, []Adapter{a}, store)
 	prefix := base + "/v1/adapters/" + a.ID
 	path := prefix + "/sessions/chat"

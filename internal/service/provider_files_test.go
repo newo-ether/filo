@@ -63,9 +63,7 @@ func TestNativeWorkspaceFilesRequireOriginalSourceAndRevision(t *testing.T) {
 			defer store.Close()
 			payload := []byte("answer\n42")
 			f := &workspaceFixture{workspace: filepath.Dir(writeFile(t, "export.csv", payload)), sent: make(chan string, 2)}
-			a := providerAdapter(id, "", nil)
-			a.Scope = f.Scope
-			a.Sessions.(*providerSurface).snapshotProvider = f
+			a := providerAdapterFor(id, f, nil)
 			_, base, c := extendedServerWithStore(t, []string{id}, []Adapter{a}, store)
 			prefix := base + "/v1/adapters/" + id
 			path := prefix + "/sessions/chat"

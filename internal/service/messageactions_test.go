@@ -41,9 +41,7 @@ func (f *actionFixture) MessageAction(ctx context.Context, id string, a messageA
 func TestMessageActionsRequireAnExactSessionGrantAndRevision(t *testing.T) {
 	for _, allow := range []bool{false, true} {
 		f := &actionFixture{}
-		a := providerAdapter("agora-desktop", "", nil)
-		a.Scope = f.Scope
-		a.Sessions.(*providerSurface).snapshotProvider = f
+		a := providerAdapterFor("agora-desktop", f, nil)
 		a.Capabilities.Controls.MessageActions = allow
 		_, base, c := extendedServer(t, []string{a.ID}, []Adapter{a})
 		path := base + "/v1/adapters/" + a.ID + "/sessions/chat"

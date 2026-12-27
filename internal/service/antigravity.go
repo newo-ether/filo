@@ -162,7 +162,7 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 		return result, sourceUnsupported()
 	}
 	files, err := os.ReadDir(filepath.Join(p.dir, "daemon"))
-	if err != nil && !(p.kind == "cli" && os.IsNotExist(err)) {
+	if err != nil && !(p.kind == "cli" && os.IsNotExist(err) && p.terminalDirectory()) {
 		return result, sourceUnsupported()
 	}
 	parts := []string{p.kind}

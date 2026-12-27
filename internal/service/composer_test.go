@@ -58,9 +58,7 @@ func (f *composerFixture) Create(ctx context.Context, text, client string, s pro
 func TestComposerControlsCrossEncryptedGatewayAndWorkerWithTheOriginalGrant(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		native := &composerFixture{}
-		a := providerAdapter("agora-desktop", "", nil)
-		a.Scope = native.Scope
-		a.Sessions.(*providerSurface).snapshotProvider = native
+		a := providerAdapterFor("agora-desktop", native, nil)
 		a.Capabilities.Controls.Composer = allow
 		_, base, c := extendedServer(t, []string{a.ID}, []Adapter{a})
 		root := base + "/v1/adapters/" + a.ID
