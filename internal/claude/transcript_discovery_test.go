@@ -114,7 +114,7 @@ func TestDesktopHistoryDiscoveryRejectsCancelledAndOversizedStores(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	if found := desktopTranscriptPath(context.Background(), fixtureSession); found != "" {
+	if found := nativeTranscriptPath(context.Background(), fixtureSession); found != "" {
 		t.Fatal("discovery accepted an oversized native store")
 	}
 }

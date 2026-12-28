@@ -449,7 +449,7 @@ func (a *Adapter) readCatalog(ctx context.Context, entry catalogEntry, cursor st
 		}
 		return page, nil
 	}
-	path := desktopTranscriptPath(ctx, entry.EngineID)
+	path := nativeTranscriptPath(ctx, entry.EngineID)
 	if path == "" {
 		if cursor != "" {
 			return protocol.ConversationPage{}, errors.New("Claude Desktop catalog history is unavailable")

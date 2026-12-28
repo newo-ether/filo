@@ -95,6 +95,7 @@ type registration struct {
 	renameReadback    *protocol.Text
 	transcript        string
 	transcriptBlank   bool
+	transcriptProbed  bool
 	metadata          string
 	completedTurn     string
 	modelOptions      []string

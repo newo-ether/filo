@@ -14,6 +14,9 @@ import (
 // Native metadata is optional. Its failure must never break live conversation
 // reads. Read only bounded title records; never recover or rewrite transcripts.
 func (a *Adapter) refreshTitle(ctx context.Context, id string) {
+	if a.origin == "terminal" {
+		a.discoverTerminalTranscript(ctx, id)
+	}
 	a.mu.Lock()
 	r, err := a.findLocked(id)
 	if err != nil {

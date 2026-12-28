@@ -82,6 +82,11 @@ Behavior and limits:
 - Mod sessions cannot change models: the Mod only sees configuration aliases, and
   Desktop's model menu comes from a catalog the Mod cannot read.
 - Older history comes from the session transcript (text, thinking and tool pages).
+  A reconnect can precede Claude Code's next history event. For a registered
+  terminal, Filo checks for one exact session file and a matching native CLI
+  record and working directory. Missing or conflicting evidence leaves the
+  live view available until Claude supplies the path. A file alone never lists
+  a terminal or enables control.
   Media and branch ancestry are not reconstructed, so it is not a complete
   transcript.
 - Live legacy Claude Code executors use a separate stream-json connection with

@@ -223,6 +223,7 @@ func (a *Adapter) decodeTranscriptCursor(cursor string) (transcriptCursor, error
 
 type transcriptRecord struct {
 	Type, UUID, SessionID, Entrypoint, Timestamp string
+	Cwd                                          string
 	Subtype                                      string
 	IsCompactSummary                             bool
 	IsSidechain, IsMeta                          bool
