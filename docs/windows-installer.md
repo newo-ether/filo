@@ -346,25 +346,31 @@ global-routing packages remain withdrawn.
 
 ## Administrator terminals
 
-Use **OpenCode CLI** for normal terminals. If you also run OpenCode in an
-administrator console or in an elevated Windows SSH session, explicitly select
-**OpenCode CLI (Admin)** (`opencode-admin`). Selecting all leaves privileged
-choices alone. The two selections share one TUI plugin. Setup reuses its
-registration key so a terminal that already loaded the plugin stays open.
+Choose the CLI once. The selection covers the selected Windows account across
+local terminals, SSH, remote desktop and elevated consoles. A paired device
+can send input, stop a turn and answer supported requests with the privileges
+of that live terminal. Native approval settings still apply. To remove access,
+deselect the CLI or close the terminal. An independent Windows service account
+such as the DeepSeek Harness system service remains a separate installation.
 
-Paired devices can send messages and answer native prompts under the privileges
-of that open terminal. OpenCode still decides when to ask for permission. An SSH
-login alone grants nothing. The ordinary worker reads registration IDs and store
-digests from its own profile, even when it cannot open the process. Only the
-authenticated private worker endpoint supplies these hints. The gateway verifies
-the selected Windows SID, elevated token, executable, process start time and
-actual pipe server PID before the plugin handshake. It checks the live route again
-on every operation. A closed terminal, saved transcript or background service
-alone grants no access. The gateway does not open files for this source.
+**OpenCode CLI** installs one TUI plugin and reuses its existing registration
+key. Setup expands the choice into the normal and elevated transports. Older
+saved selections and the `opencode-admin` command-line alias map to this same
+choice. Compatible phones show one OpenCode CLI tab, with each entry bound to
+its own live transport. Older phones only see the normal transport.
 
-A connected phone with support for this source shows **OpenCode CLI · Admin**
-separately. Older clients retain their regular catalog. Deselect the administrator
-entry to remove privileged access while keeping ordinary OpenCode sessions.
+The worker reports registration IDs and store digests from its own profile over
+the authenticated private endpoint. For elevated OpenCode, the gateway verifies
+the Windows SID, token, executable, creation time and pipe server PID before the
+plugin handshake and rechecks the route before operations. Uploads use the same
+scoped IDs as an ordinary terminal. This route cannot open arbitrary host paths.
+
+For agy and Codex CLI, a read-only local pipe supplies process identity for
+the selected account and enabled CLIs. The worker verifies the LocalSystem
+owner. The service accepts no PID, path, endpoint or command from the caller.
+Native registration, lock ownership and a verified native connection remain
+necessary for interactive control. Standalone sessions with a verifiable writer
+but no control endpoint may appear read-only. Saved history alone never qualifies.
 
 ## DeepSeek Harness service
 

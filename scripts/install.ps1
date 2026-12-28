@@ -114,6 +114,9 @@ $sources=@($selected | ForEach-Object {
     if ($_.PSObject.Properties['Source']) { [string]$_.Source }
     elseif ($_.PSObject.Properties['Id']) { Get-FiloClientSource $_ } else { 'codex-desktop' }
 } | Select-Object -Unique)
+# One OpenCode CLI choice, with two Windows transports under the same user.
+# The ordinary token cannot open all administrator / SSH pipes.
+if ($sources -contains 'opencode' -and $sources -notcontains 'opencode-admin') { $sources += 'opencode-admin' }
 if ($ClaudeModDirectory) { throw 'ClaudeModDirectory is no longer supported. Selecting a Claude client installs its observer automatically in the user plugin directory.' }
 if ($CopyClaudeMod -and -not @($sources | Where-Object { $_ -in @('claude-code','claude-desktop') }).Count) {
     throw 'CopyClaudeMod requires a selected Claude client; its observer is installed automatically'

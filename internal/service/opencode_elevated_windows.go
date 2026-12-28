@@ -2,7 +2,6 @@ package service
 
 import (
 	"net"
-	"path/filepath"
 	"strings"
 	"unsafe"
 
@@ -58,20 +57,11 @@ func terminalOwner(pid uint32, sid string, elevated bool) (uint64, bool) {
 	if !elevated {
 		return 0, true
 	}
-	var created, exited, kernel, user windows.Filetime
-	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+	if !processImageMatches(h, "opencode.exe") {
 		return 0, false
 	}
-	path := make([]uint16, 32768)
-	n := uint32(len(path))
-	if windows.QueryFullProcessImageName(h, 0, &path[0], &n) != nil || !strings.EqualFold(filepath.Base(windows.UTF16ToString(path[:n])), "opencode.exe") {
-		return 0, false
-	}
-	state, err := windows.WaitForSingleObject(h, 0)
-	if err != nil || state != uint32(windows.WAIT_TIMEOUT) {
-		return 0, false
-	}
-	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), true
+	birth := liveProcessBirth(h)
+	return birth, birth != 0
 }
 
 func normalTerminalProcess(pid uint32) bool {

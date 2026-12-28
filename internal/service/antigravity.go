@@ -79,7 +79,7 @@ func (h gravityHost) call(ctx context.Context, method string, request, out any) 
 	return readSessionReply(response, out)
 }
 
-func (p *gravityProvider) readHost(name string) (gravityHost, bool) {
+func (p *gravityProvider) readHost(name string, proofs func() map[uint32]uint64) (gravityHost, bool) {
 	prefix := p.kind + "_"
 	if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".json") {
 		return gravityHost{}, false
@@ -100,10 +100,25 @@ func (p *gravityProvider) readHost(name string) (gravityHost, bool) {
 		CsrfToken, SubclientType string
 	}
 	if err != nil || len(data) > 4096 || json.Unmarshal(data, &state) != nil ||
-		state.SubclientType != p.kind || state.HTTPPort != uint16(port) || state.CsrfToken == "" || !nativeProcessRunning(state.PID) {
+		state.SubclientType != p.kind || state.HTTPPort != uint16(port) || state.CsrfToken == "" || state.PID == 0 {
 		return gravityHost{}, false
 	}
-	return gravityHost{nativePeer{loopbackOrigin(state.HTTPPort), state.PID}, state.CsrfToken, providerIdentity(p.dir, name, string(data)), p.client}, true
+	h := gravityHost{nativePeer{loopbackOrigin(state.HTTPPort), state.PID}, state.CsrfToken, providerIdentity(p.dir, name, string(data)), p.client}
+	if !nativeProcessRunning(state.PID) {
+		if p.kind != "cli" {
+			return gravityHost{}, false
+		}
+		started := proofs()[state.PID]
+		if started == 0 {
+			return gravityHost{}, false
+		}
+		h.client = verifiedGravityClient(state.PID, started)
+		if h.client == nil {
+			return gravityHost{}, false
+		}
+		h.identity = providerIdentity(h.identity, strconv.FormatUint(started, 10))
+	}
+	return h, true
 }
 
 type gravitySummary struct {
@@ -169,11 +184,12 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 	failed := false
 	seen := map[string]bool{}
 	result.rows = make(map[string]gravityRow)
+	proofs := sync.OnceValue(func() map[uint32]uint64 { return terminalProofs(ctx, "antigravity-cli") })
 	for _, f := range files {
 		if !f.Type().IsRegular() {
 			continue
 		}
-		h, ok := p.readHost(f.Name())
+		h, ok := p.readHost(f.Name(), proofs)
 		if !ok {
 			continue
 		}
@@ -206,9 +222,9 @@ func (p *gravityProvider) directory(ctx context.Context) (gravityDirectory, erro
 		if err := p.addTerminals(ctx, &result, seen); err != nil {
 			return gravityDirectory{}, err
 		}
-		if len(result.hosts) == 0 {
-			parts = append(parts, "local", p.dir)
-		}
+		// The set of open terminals changes independently. Pin each host in
+		// its row grant so opening a sibling does not reset other clients.
+		parts = []string{p.kind, "local", p.dir}
 	}
 	if p.kind == "cli" && len(result.rows) == 0 && len(seen) == 0 && !failed {
 		return gravityDirectory{}, protocol.ErrSessionGone
@@ -244,6 +260,11 @@ func (p *gravityProvider) lookup(ctx context.Context, id string) (gravityRow, er
 	if r.observer != nil {
 		return gravityRow{}, sourceUnsupported()
 	}
+	if grant := r.sessionGrant(d.scope, p.kind); grant != nil {
+		if b := protocol.AccessBinding(ctx); b != "" && b != grant.Binding {
+			return gravityRow{}, sourceAccessChanged()
+		}
+	}
 	return r, nil
 }
 func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.SessionPage, error) {
@@ -277,7 +298,7 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 			break
 		}
 		s := r.session()
-		s.Access = r.observationGrant(d.scope)
+		s.Access = r.sessionGrant(d.scope, p.kind)
 		page.Sessions = append(page.Sessions, s)
 		if r.active() {
 			status := "active"

@@ -24,6 +24,12 @@ func (p nativePeer) context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, nativePeerKey{}, p)
 }
 func localApplicationClient(executables ...string) *http.Client {
+	return pinnedApplicationClient(func(_ context.Context, c net.Conn, pid uint32) (net.Conn, error) {
+		return validatedApplicationConnection(c, pid, executables...)
+	})
+}
+
+func pinnedApplicationClient(verify func(context.Context, net.Conn, uint32) (net.Conn, error)) *http.Client {
 	dialer := &net.Dialer{Timeout: time.Second}
 	transport := &http.Transport{DisableKeepAlives: true, MaxConnsPerHost: 10,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -35,7 +41,7 @@ func localApplicationClient(executables ...string) *http.Client {
 			if err != nil {
 				return nil, err
 			}
-			return validatedApplicationConnection(c, peer.pid, executables...)
+			return verify(ctx, c, peer.pid)
 		}}
 	return &http.Client{Transport: transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

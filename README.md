@@ -54,7 +54,7 @@ Keep the token and installer output private. New installations listen on all IPv
 | **Antigravity Desktop** | Browse the app's conversations. Creating a chat needs a usable native model catalog. Sign in or use an [Enterprise Gateway](docs/linux-remote-verification.md). |
 | **Antigravity CLI** | Follow open `agy` sessions. Its native hub adds idle input, stop, model and effort, approvals and files. Standalone Linux sessions are read-only. |
 
-On Windows, choose [OpenCode CLI (Admin)](docs/windows-installer.md#administrator-terminals) separately for elevated terminals, including SSH. Remote input inherits the open terminal's privileges. The ordinary OpenCode selection stays limited to regular terminals.
+Select each CLI once. Filo includes that account's open console, SSH and [administrator terminals](docs/windows-installer.md#administrator-terminals) in the same list. Remote actions run with the terminal's privileges and follow its native approval rules. Closing the CLI removes the session from Remote.
 
 A Windows [DeepSeek Harness service](docs/windows-installer.md#deepseek-harness-service) runs under a separate account. Select it explicitly if needed. Bulk selection excludes this service.
 

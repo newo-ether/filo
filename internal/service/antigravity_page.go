@@ -243,6 +243,7 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 		projected.Access = row.observationGrant(d.scope)
 		return projected, nil
 	}
+	page.Access = row.sessionGrant(d.scope, p.kind)
 	end := row.StepCount
 	if cursor != "" {
 		bound, cut, ok := strings.Cut(cursor, "/")

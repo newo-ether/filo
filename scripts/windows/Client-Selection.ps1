@@ -60,7 +60,7 @@ function Get-FiloClients {
         if ($cli.Count) {
             [pscustomobject]@{
                 Id='codex-cli:' + $profile.SID; Source='codex-cli'; Name="Codex CLI ($account)"; Supported=$true
-                RuntimeState='discovered'; Detail='Open native terminals only; no daemon startup'
+                RuntimeState='discovered'; Detail='Open terminals for this account, including SSH and elevated terminals'
                 Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=$cli
             }
         }
@@ -72,7 +72,7 @@ function Get-FiloClients {
             [pscustomobject]@{
                 Id='claude-code:' + $profile.SID; Source='claude-code'; Name="Claude Code ($account)$suffix"; Supported=$true
                 Version=$compatibility.Version; Compatibility=$compatibility.State
-                RuntimeState='discovered'; Detail="Live native sessions via automatic observer; $($compatibility.Label); Mods must be enabled"
+                RuntimeState='discovered'; Detail="Live native sessions, including SSH, via automatic observer; $($compatibility.Label); Mods must be enabled"
                 Profile=$profile.LocalPath; Sid=$profile.SID; Account=$account; Desktop=$null; CliCandidates=@()
             }
         }
@@ -102,6 +102,7 @@ function Resolve-FiloSelection {
     $Ids = @($Ids | ForEach-Object { "$_".Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     foreach ($requested in $Ids) {
         $id = if ($requested -eq 'codex') { 'codex-desktop' }
+            elseif ($requested -match '^opencode-admin(:|$)') { $requested -replace '^opencode-admin','opencode' }
             elseif ($requested -match '^deepseek-desktop(:|$)') { $requested -replace '^deepseek-desktop','deepseek-harness' }
             elseif ($requested.StartsWith('codex:')) { 'codex-desktop:' + $requested.Substring(6) } else { $requested }
         $matches = @($Clients | Where-Object {
@@ -122,7 +123,7 @@ function Resolve-FiloSelection {
 }
 function Test-FiloExplicitSelection {
     param($Client)
-    return (Get-FiloClientSource $Client) -in @('deepseek-service','opencode-admin')
+    return (Get-FiloClientSource $Client) -in @('deepseek-service')
 }
 function Select-FiloClients {
     param([object[]]$Clients, [string[]]$InitialIds = @())

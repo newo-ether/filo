@@ -11,10 +11,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -44,15 +46,26 @@ func main() {
 	elevated, _ := currentElevated()
 	endpoint, _ := service.ReadCodexWSEndpoint()
 	decision := planInjection(os.Args[1:], elevated, endpoint, probeDaemon)
+	if decision.Inject {
+		// Without --cd the remote daemon uses its own data directory.
+		// Keep explicit workspace flags and the user's launch directory.
+		cwd, err := os.Getwd()
+		if err != nil || !filepath.IsAbs(cwd) {
+			decision = injectionDecision{Args: os.Args[1:]}
+		} else {
+			decision.Args = service.CodexRemoteWorkspace(cwd, decision.Args)
+		}
+	}
 	path, err := realCodexPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "filo-codex-wrapper:", err)
 		os.Exit(1)
 	}
-	// Every interactive launch publishes a liveness record, injected or not:
-	// elevated children stay invisible to the helper, so the record is the
-	// only proof their terminal lives.
-	os.Exit(execute(path, decision.Args, decision.Env, subcommandIsTUI(os.Args[1:])))
+	// Only record candidates for the local daemon. An embedded or explicit
+	// remote TUI must never keep a different loaded thread online.
+	args := os.Args[1:]
+	record := subcommandIsTUI(args) && !userControlsRemote(args) && !asksForHelpOrVersion(args) && (!elevated || decision.Inject)
+	os.Exit(execute(path, decision.Args, decision.Env, record))
 }
 
 // planInjection is the whole policy, kept pure so tests can drive every
@@ -84,6 +97,9 @@ func codexWSEndpointUsable(endpoint service.CodexWSEndpoint) bool {
 // token source or disabled the daemon; injection would conflict or override.
 func userControlsRemote(args []string) bool {
 	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
 		name := arg
 		if index := strings.Index(arg, "="); index >= 0 {
 			name = arg[:index]
@@ -101,6 +117,8 @@ func userControlsRemote(args []string) bool {
 func asksForHelpOrVersion(args []string) bool {
 	for _, arg := range args {
 		switch arg {
+		case "--":
+			return false
 		case "--version", "-V", "--help", "-h":
 			return true
 		}
@@ -108,17 +126,37 @@ func asksForHelpOrVersion(args []string) bool {
 	return false
 }
 
-// subcommandIsTUI reports whether this invocation opens the interactive TUI:
-// no subcommand, or the resume subcommand. The first non-flag token decides,
-// so a flag value that looks positional only ever causes a passthrough.
+// Codex accepts a positional initial prompt. Use the same exclusion list
+// as terminal discovery, including commands with positional option values.
 func subcommandIsTUI(args []string) bool {
-	for _, arg := range args {
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-		return arg == "resume"
+	return service.InteractiveCodexArgs(args)
+}
+
+// An SSH logon may be unable to traverse the standalone installer's
+// "current" junction. Resolve its explicit local package marker before PATH,
+// which can still point at an older release. Never interpret it as a path.
+var packageVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[0-9]+)?-(?:x86_64|aarch64)-pc-windows-msvc$`)
+
+func standaloneBinary(root string) string {
+	current := filepath.Join(root, "current", "bin", "codex.exe")
+	if codexWrapperExists(current) {
+		return current
 	}
-	return true
+	f, err := os.Open(filepath.Join(root, "auto-update-version"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 129))
+	version := strings.TrimSpace(string(b))
+	if err != nil || len(b) > 128 || !packageVersion.MatchString(version) {
+		return ""
+	}
+	path := filepath.Join(root, "releases", version, "bin", "codex.exe")
+	if codexWrapperExists(path) {
+		return path
+	}
+	return ""
 }
 
 // realCodexPath resolves the real Codex executable: the standalone package
@@ -126,8 +164,7 @@ func subcommandIsTUI(args []string) bool {
 // wrapper's own file, so the wrapper never launches itself.
 func realCodexPath() (string, error) {
 	if home, err := os.UserHomeDir(); err == nil {
-		candidate := filepath.Join(home, ".codex", "packages", "standalone", "current", "bin", "codex.exe")
-		if codexWrapperExists(candidate) {
+		if candidate := standaloneBinary(filepath.Join(home, ".codex", "packages", "standalone")); candidate != "" {
 			return candidate, nil
 		}
 	}

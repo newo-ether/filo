@@ -47,10 +47,14 @@ empty, duplicate or unknown source is rejected. `desktopSid` is the selected
 ordinary Windows account for all sources;
 the existing key name is retained for compatibility. The private worker verifies
 its current process SID before any native source connection and refuses SYSTEM or
-a different account. Regular native clients remain worker-owned. The separately enabled
-[OpenCode CLI (Admin)](windows-installer.md#administrator-terminals) source
-runs its checks at the gateway. The worker can only report registration IDs
-and store digests. The gateway never follows a worker-supplied path or URL.
+a different account. Regular native clients remain worker-owned. Each selected CLI covers all logins for that SID.
+For the [elevated OpenCode transport](windows-installer.md#administrator-terminals)
+the worker reports registration IDs and store digests. The gateway verifies
+the real pipe server. It never follows a worker-supplied path or URL.
+For Codex CLI and agy the gateway publishes a bounded snapshot of matching
+process IDs, start times and source names through a local account-restricted
+pipe. The worker checks the system owner before using these hints. The service
+keeps command lines private and never brokers arbitrary operations.
 
 Desktop selection creates its task executor directory, IPC client and auxiliary
 app-server connection. CLI and Claude Code have independent owned executors;

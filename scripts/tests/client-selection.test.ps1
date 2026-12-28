@@ -73,11 +73,12 @@ try {
         [IO.File]::WriteAllText($file,'native stub')
     }
     $detected=@(Get-FiloClients)
-    Assert ($detected.Count -eq 11) 'Installed clients are selectable even before the first integration is configured'
+    Assert ($detected.Count -eq 10) 'Installed clients are selectable even before the first integration is configured'
     Assert (@(Resolve-FiloSelection $detected @('antigravity-cli,antigravity-desktop,opencode,opencode-desktop,deepseek-harness,deepseek-desktop,agora-desktop')).Count -eq 6) 'Separate only products with a distinct live terminal'
     $adminTerminal=@(Resolve-FiloSelection $detected @('opencode-admin'))
-    Assert ($adminTerminal.Count -eq 1 -and (Test-FiloExplicitSelection $adminTerminal[0])) 'Administrator terminals require explicit selection'
-    Assert (-not (Test-FiloExplicitSelection (Resolve-FiloSelection $detected @('opencode')))) 'Ordinary terminals stay distinct'
+    Assert ($adminTerminal.Count -eq 1 -and $adminTerminal[0].Source -eq 'opencode') 'Legacy administrator alias selects one harness'
+    Assert (@($detected | Where-Object Source -eq 'opencode-admin').Count -eq 0) 'No second administrator checkbox'
+    Assert (@(Resolve-FiloSelection $detected @('opencode,opencode-admin')).Count -eq 1) 'Both aliases choose the same native terminal'
     $harness=@($detected | Where-Object { $_.Name -like 'DeepSeek*' })
     Assert ($harness.Count -eq 1 -and $harness[0].Name -match '^DeepSeek Harness \(') 'One native Harness entry regardless of launcher'
     Assert ($harness[0].Id -eq ('deepseek-harness:'+$fixtureSid)) 'Client ID matches the native product'
@@ -90,6 +91,10 @@ try {
     $saved=@(Get-FiloSavedClients $legacy)
     Assert ($saved.Count -eq 2 -and $saved[0].Id -eq $harness[0].Id -and $saved[0].Source -eq 'deepseek-desktop') 'Saved split selections migrate once'
     Assert ($saved[0].Name -match '^DeepSeek Harness \(') 'Reinstallation keeps the same name'
+    foreach ($selection in @('opencode-admin','opencode,opencode-admin','opencode')) {
+        $saved=@(Get-FiloSavedClients ([pscustomobject]@{desktopSid=$fixtureSid;sources=$selection.Split(',')}))
+        Assert ($saved.Count -eq 1 -and $saved[0].Source -eq 'opencode') 'Restore OpenCode once across legacy configurations'
+    }
     Remove-Item Function:\Get-ItemPropertyValue
     $fixtureVersion='1.0.0.0'
     Assert (@(Get-FiloClients)[0].Supported) 'Versions are not admission criteria'

@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/newo-ether/filo/internal/protocol"
 )
 
 const (
@@ -19,13 +17,6 @@ const (
 	terminalHintsPath  = "/v1/private/opencode-registrations"
 	maxTerminalHints   = 2 * maxLiveHosts
 )
-
-func elevatedTerminalCapabilities() protocol.AdapterCapabilities {
-	c := terminalCapabilities()
-	// Native actions only. Never let an SSH prompt confer a gateway filesystem grant.
-	c.Uploads = false
-	return c
-}
 
 // A registration is only a hint. The ordinary worker reads its own profile.
 // It cannot supply paths, addresses, executable names, secrets or actions.

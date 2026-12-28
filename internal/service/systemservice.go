@@ -134,6 +134,13 @@ func serveSystemService(options systemServiceOptions) error {
 	if err != nil {
 		return err
 	}
+	if stopProofs, err := startTerminalProofs(ids, sid); err == nil {
+		defer stopProofs()
+	} else {
+		// Without verified presence the worker refuses inaccessible terminals.
+		// A busy pipe must not take other native clients offline.
+		writeEntryDiagnostic(options.Error, systemServiceDiagnosticPrefix, err.Error())
+	}
 	var attachments *uploads.Store
 	if usesUploadStore(ids) {
 		attachments, err = uploads.New(filepath.Join(filepath.Dir(workerTokenPath), "uploads"))
@@ -178,7 +185,11 @@ func serveSystemService(options systemServiceOptions) error {
 		if id == elevatedTerminalID {
 			endpoints := &elevatedTerminals{dir: options.Directory, sid: sid, worker: worker}
 			provider := &openCodeProvider{&terminalService{endpoints}}
-			adapters = append(adapters, providerAdapterFor(id, provider, changes.changed))
+			terminal := providerAdapterFor(id, provider, changes.changed)
+			// Only existing, source-bound gateway uploads. Local paths and reads
+			// through the system account remain unavailable.
+			terminal.Uploads = attachments
+			adapters = append(adapters, terminal)
 		} else if sourceProfiles[id].systemOnly {
 			adapters = append(adapters, providerAdapter(id, options.Directory, changes.changed))
 		}

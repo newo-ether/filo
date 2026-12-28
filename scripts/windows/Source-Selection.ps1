@@ -21,11 +21,12 @@ function Get-FiloSavedClients {
     $profile = Get-ItemPropertyValue -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Name ProfileImagePath
     # The native app and web UI share one profile. Keep the existing full-session wire ID.
     $sources = @(Get-FiloConfiguredSources $Config | ForEach-Object {
-        if ($_ -eq 'deepseek-harness') { 'deepseek-desktop' } else { $_ }
+        if ($_ -eq 'deepseek-harness') { 'deepseek-desktop' }
+        elseif ($_ -eq 'opencode-admin') { 'opencode' } else { $_ }
     } | Select-Object -Unique)
     foreach ($source in $sources) {
         $id = if ($source -eq 'deepseek-desktop') { 'deepseek-harness' } else { $source }
-        $name = if ($id -eq 'deepseek-harness') { 'DeepSeek Harness' } elseif ($id -eq 'deepseek-service') { 'DeepSeek Harness (dsh, LocalSystem)' } elseif ($id -eq 'opencode-admin') { 'OpenCode CLI (Admin)' } else { $id }
+        $name = if ($id -eq 'deepseek-harness') { 'DeepSeek Harness' } elseif ($id -eq 'deepseek-service') { 'DeepSeek Harness (dsh, LocalSystem)' } elseif ($id -eq 'opencode') { 'OpenCode CLI' } else { $id }
         [pscustomobject]@{Id=($id + ':' + $sid);Source=$source;Sid=$sid;Profile=$profile;
             Name=($name + ' (' + $sid + ')');Supported=$true;Detail='Previously installed integration; native availability is checked at runtime'}
     }

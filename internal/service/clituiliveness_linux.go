@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,19 @@ import (
 
 func cliTUIRecordChildAlive(pid int) bool        { return pid > 0 && localuser.Running(uint32(pid)) }
 func cliTUIProfileLocalAppData() (string, error) { return localuser.Data(), nil }
+
+func cliWriterOwners(ctx context.Context) map[uint32]uint64 {
+	if ctx.Err() != nil {
+		return nil
+	}
+	owners := map[uint32]uint64{}
+	for _, t := range enumerateCLITUIProcesses() {
+		if t.Created.UnixNano() > 0 {
+			owners[uint32(t.PID)] = uint64(t.Created.UnixNano())
+		}
+	}
+	return owners
+}
 
 func enumerateCLITUIProcesses() []cliTUIProcess {
 	var entries []cliTUIProcess
@@ -34,17 +48,15 @@ func enumerateCLITUIProcesses() []cliTUIProcess {
 		if err != nil || !filepath.IsAbs(cwd) {
 			return false
 		}
-		for n, a := range argv[1:] {
-			if cliNonInteractiveSubcommands[strings.ToLower(a)] || a == "--remote" || strings.HasPrefix(a, "--remote=") {
+		if !InteractiveCodexArgs(argv[1:]) {
+			return false
+		}
+		for _, a := range argv[1:] {
+			if a == "--remote" || strings.HasPrefix(a, "--remote=") {
 				return false
 			}
-			if (a == "-C" || a == "--cd") && n+2 < len(argv) {
-				cwd = cliEffectivePath(cwd, argv[n+2])
-			}
-			if strings.HasPrefix(a, "--cd=") {
-				cwd = cliEffectivePath(cwd, strings.TrimPrefix(a, "--cd="))
-			}
 		}
+		cwd = cliLaunchDirectory(cwd, argv[1:])
 		started, ok := linuxProcessStart(proc)
 		if !ok || localuser.Image(pid) != image {
 			return false
@@ -53,13 +65,6 @@ func enumerateCLITUIProcesses() []cliTUIProcess {
 		return false
 	})
 	return entries
-}
-
-func cliEffectivePath(cwd, dir string) string {
-	if filepath.IsAbs(dir) {
-		return filepath.Clean(dir)
-	}
-	return filepath.Join(cwd, dir)
 }
 
 // Use one boot epoch for all probes. Recomputing it as Now minus the

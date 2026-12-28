@@ -76,6 +76,14 @@ function Get-FiloSourceOptions { param($Worker,$Sources,$Socket,$SocketSpecified
     Assert (($mixed.Sources -join ',') -eq 'codex-cli,claude-code') 'Explicit edits retain selected offline clients'
     $wildcard=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly -Bind '0.0.0.0'
     Assert ($wildcard.Bind -eq '0.0.0.0') 'Packaged entry forwards an explicit wildcard bind through normal upgrade validation'
+    foreach ($legacy in @('opencode','opencode-admin','opencode,opencode-admin')) {
+        $path=Join-Path $statePath 'config.json'
+        $record=Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+        $record.sources=@($legacy.Split(','))
+        [IO.File]::WriteAllText($path,($record | ConvertTo-Json))
+        $one=& (Join-Path $fixture 'Install-Filo.ps1') -ValidateOnly -ReuseClients
+        Assert (($one.Sources -join ',') -eq 'opencode,opencode-admin') 'One saved OpenCode integration enables both Windows transports'
+    }
     Remove-Item -LiteralPath (Join-Path $statePath 'config.json')
     foreach ($conflict in @(@{KeepSettings=$true},@{ReuseClients=$true;Clients=@('codex')},@{ReuseClients=$true})) {
         $blocked=$false

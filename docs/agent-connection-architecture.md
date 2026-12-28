@@ -14,7 +14,7 @@ clients are outside this Windows integration.
 | `claude-desktop` | Native Mod observation, submitted/observed input, next-request effort, exact-turn Stop, bound native Rename, plus an anchor-backed full session catalog with cross-session stop, rename, archive and unarchive (dormant rows refuse Send: the native wake-up delivers a peer envelope, not a user message); requires at least one live Desktop Code session and is unavailable with all Desktop windows closed; no external model catalog or model switching; no Chat or Cowork support |
 | `agora-desktop` | Selected user's opt-in DesktopRuntime named pipe |
 | `opencode` | Selected live terminal route through the native TUI plugin |
-| `opencode-admin` | Separately selected Windows elevated TUI for the same SID, with a gateway-verified pipe owner and independent scope |
+| `opencode-admin` | Windows elevated TUI under the single OpenCode CLI selection for the same SID, with a gateway-verified pipe owner and independent scope |
 | `opencode-desktop` | Native OpenCode Desktop service and its session catalog |
 | `deepseek-desktop` | DeepSeek Harness app and web sessions through a shared Session Controller plugin |
 | `deepseek-service` | Explicit Windows dsh service integration with its own library, key and LocalSystem owner |

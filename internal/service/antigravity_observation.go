@@ -23,6 +23,14 @@ func (r gravityRow) observationGrant(scope string) *protocol.SessionAccess {
 	return &protocol.SessionAccess{NativeScopeID: scope, CanonicalSessionRef: ref, Binding: ref, Capabilities: snapshotCapabilities()}
 }
 
+func (r gravityRow) sessionGrant(scope, kind string) *protocol.SessionAccess {
+	if r.observer != nil || kind != "cli" {
+		return r.observationGrant(scope)
+	}
+	ref := providerIdentity(scope, r.id)
+	return &protocol.SessionAccess{NativeScopeID: scope, CanonicalSessionRef: ref, Binding: providerIdentity(ref, r.host.identity), Capabilities: gravityCLICapabilities()}
+}
+
 func (p *gravityProvider) ownerGrant(ctx context.Context, id string) (string, *protocol.SessionAccess, error) {
 	d, err := p.directory(ctx)
 	if err != nil {
@@ -32,7 +40,7 @@ func (p *gravityProvider) ownerGrant(ctx context.Context, id string) (string, *p
 	if !ok {
 		return "", nil, protocol.ErrSessionGone
 	}
-	return d.scope, r.observationGrant(d.scope), nil
+	return d.scope, r.sessionGrant(d.scope, p.kind), nil
 }
 
 func (p *gravityProvider) liveCapabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {

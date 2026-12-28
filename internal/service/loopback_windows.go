@@ -14,12 +14,16 @@ import (
 // Verify the connected flow, not just the listening port. A stale service
 // record must never send a local API credential to a replacement listener.
 func nativeTCPPeer(conn net.Conn, pid uint32, executables ...string) bool {
+	return ownedProcess(pid, executables...) && loopbackFlowOwned(conn, pid)
+}
+
+func loopbackFlowOwned(conn net.Conn, pid uint32) bool {
 	local, ok := conn.LocalAddr().(*net.TCPAddr)
 	remote, ok2 := conn.RemoteAddr().(*net.TCPAddr)
 	if !ok || !ok2 || !local.IP.Equal(net.IPv4(127, 0, 0, 1)) || !remote.IP.Equal(local.IP) {
 		return false
 	}
-	return ownedProcess(pid, executables...) && tcpFlowOwned(local.Port, remote.Port, pid)
+	return tcpFlowOwned(local.Port, remote.Port, pid)
 }
 
 func ownedProcess(pid uint32, executables ...string) bool {

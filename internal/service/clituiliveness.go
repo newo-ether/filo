@@ -131,8 +131,8 @@ func BeginCLITUIRecord(childPID int, injected bool, launchArgs ...string) func()
 		return func() {}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	record := cliTUIRecord{Version: 1, ChildPID: childPID, ChildStart: now,
-		Cwd: cwd, Injected: injected, Heartbeat: now, ResumeID: cliResumeID(launchArgs)}
+	record := cliTUIRecord{Version: 1, ChildPID: childPID, ChildStart: cliRecordedStart(childPID, now),
+		Cwd: cliLaunchDirectory(cwd, launchArgs), Injected: injected, Heartbeat: now, ResumeID: cliResumeID(launchArgs)}
 	path, err := WriteCLITUIRecord(record)
 	if err != nil {
 		return func() {}
@@ -242,7 +242,7 @@ func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, 
 				continue
 			}
 			start, err := time.Parse(time.RFC3339Nano, record.ChildStart)
-			if err != nil || start.After(now.Add(time.Minute)) || now.Sub(start) > cliTUIRecordMaxAge {
+			if err != nil || start.IsZero() || start.After(now.Add(time.Minute)) {
 				continue
 			}
 			if alive != nil && !alive(record.ChildPID) {
@@ -262,7 +262,7 @@ func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, 
 // cliTUIProcessSnapshot is the production liveness source: directly
 // observable interactive codex processes plus live wrapper records,
 // deduplicated by pid.
-func cliTUIProcessSnapshot(context.Context) ([]cliTUIProcess, error) {
+func cliTUIProcessSnapshot(ctx context.Context) ([]cliTUIProcess, error) {
 	processes := enumerateCLITUIProcesses()
 	seen := make(map[int]bool, len(processes))
 	for _, process := range processes {
@@ -272,7 +272,7 @@ func cliTUIProcessSnapshot(context.Context) ([]cliTUIProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, record := range records {
+	for _, record := range verifiedTUIRecords(ctx, records) {
 		if !seen[record.PID] {
 			processes = append(processes, record)
 		}
@@ -282,7 +282,7 @@ func cliTUIProcessSnapshot(context.Context) ([]cliTUIProcess, error) {
 
 // cliNonInteractiveSubcommands lists every codex CLI subcommand that never
 // opens an interactive session, including the hidden internal ones. The list
-// matches the CLI of the deployed 0.177.0 release; a future release adding a
+// matches the CLI of the deployed 0.180.0 release; a future release adding a
 // subcommand needs it appended here.
 var cliNonInteractiveSubcommands = map[string]bool{
 	"agents": true, "tcp-tunnel": true, "exec": true, "e": true, "review": true,
@@ -291,7 +291,7 @@ var cliNonInteractiveSubcommands = map[string]bool{
 	"update": true, "doctor": true, "sandbox": true, "debug": true, "execpolicy": true,
 	"queue": true, "archive": true, "delete": true, "migrate-rollouts": true,
 	"migrate-nfs-db": true, "unarchive": true, "responses-api-proxy": true,
-	"exec-server": true, "features": true,
+	"exec-server": true, "help": true, "cloud": true, "generate-ts": true, "features": true,
 }
 
 // cliCommandLineTokens splits a Windows command line into tokens, honoring
@@ -324,16 +324,37 @@ func cliCommandLineTokens(commandLine string) []string {
 }
 
 // cliTUICommandLine reports whether one codex command line opens an
-// interactive session: no subcommand, resume or fork. A known non-interactive
+// interactive session. A known non-interactive
 // subcommand anywhere in the argument list disqualifies the launch.
 func cliTUICommandLine(commandLine string) bool {
 	tokens := cliCommandLineTokens(commandLine)
 	if len(tokens) == 0 || strings.TrimSpace(tokens[0]) == "" {
 		return false
 	}
-	for _, token := range tokens[1:] {
-		if cliNonInteractiveSubcommands[strings.ToLower(token)] {
+	return InteractiveCodexArgs(tokens[1:])
+}
+
+// InteractiveCodexArgs is shared by the optional Windows adapter and
+// native discovery. Non-interactive commands must never acquire a lease.
+func InteractiveCodexArgs(args []string) bool {
+	positional := false
+	for i := 0; i < len(args); i++ {
+		token := args[i]
+		if token == "--" {
+			break
+		}
+		if token == "--cloud" || token == "--no-daemon" || token == "-h" || token == "--help" || token == "-V" || token == "--version" {
 			return false
+		}
+		if cliArgWithValue(token) {
+			i++
+			continue
+		}
+		if !positional && !strings.HasPrefix(token, "-") {
+			if cliNonInteractiveSubcommands[strings.ToLower(token)] {
+				return false
+			}
+			positional = true
 		}
 	}
 	return true

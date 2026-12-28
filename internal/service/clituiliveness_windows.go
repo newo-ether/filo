@@ -3,9 +3,11 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -79,6 +81,16 @@ func enumerateCLITUIProcesses() []cliTUIProcess {
 	return processes
 }
 
+func cliTerminalPath(image string) bool {
+	lowered := strings.ToLower(image)
+	for _, exclusion := range cliTUIPathExclusions {
+		if strings.Contains(lowered, exclusion) {
+			return false
+		}
+	}
+	return true
+}
+
 func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ, false, pid)
 	if err != nil {
@@ -94,11 +106,8 @@ func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
 	if image == "" || !strings.EqualFold(cliBaseName(image), "codex.exe") {
 		return cliTUIProcess{}, false
 	}
-	lowered := strings.ToLower(image)
-	for _, exclusion := range cliTUIPathExclusions {
-		if strings.Contains(lowered, exclusion) {
-			return cliTUIProcess{}, false
-		}
+	if !cliTerminalPath(image) {
+		return cliTUIProcess{}, false
 	}
 	commandLine, err := cliProcessCommandLine(handle)
 	if err != nil || !cliTUICommandLine(commandLine) {
@@ -112,7 +121,8 @@ func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
 	if !ok {
 		return cliTUIProcess{}, false
 	}
-	return cliTUIProcess{PID: int(pid), Created: created, Cwd: cwd, Remote: cliTUIIsRemote(commandLine), ResumeID: cliResumeID(cliCommandLineTokens(commandLine)[1:])}, true
+	args := cliCommandLineTokens(commandLine)[1:]
+	return cliTUIProcess{PID: int(pid), Created: created, Cwd: cliLaunchDirectory(cwd, args), Remote: cliTUIIsRemote(commandLine), ResumeID: cliResumeID(args)}, true
 }
 
 // cliTUIProfileLocalAppData resolves the current token user's LocalAppData
@@ -242,9 +252,44 @@ func cliProcessCreationTime(handle windows.Handle) (time.Time, bool) {
 	return time.Unix(0, (raw-cliFiletimeToUnixOffset)*100).Local(), true
 }
 
-// cliTUIRecordChildAlive probes one recorded child. Access denial still
-// proves the pid exists: an elevated child stays invisible to this process
-// but its wrapper keeps heartbeating until the child exits.
+// The wrapper can read the child's exact kernel time before relinquishing
+// its handle. Keep the old timestamp format for older desktop workers.
+func cliRecordedStart(pid int, fallback string) string {
+	if stamp := processBirth(uint32(pid)); stamp != 0 {
+		return cliKernelBirth(stamp).Format(time.RFC3339Nano)
+	}
+	return fallback
+}
+
+func cliKernelBirth(stamp uint64) time.Time {
+	return time.Unix(0, (int64(stamp)-cliFiletimeToUnixOffset)*100).UTC()
+}
+
+// A heartbeat cannot establish ownership of a process the worker cannot
+// inspect. Use the gateway's proof for any inaccessible login session.
+func verifiedTUIRecords(ctx context.Context, records []cliTUIProcess) []cliTUIProcess {
+	proofs := sync.OnceValue(func() map[uint32]uint64 { return terminalProofs(ctx, codexCLISource) })
+	valid := records[:0]
+	for _, record := range records {
+		if record.PID <= 4 || uint64(record.PID) > 0xffffffff {
+			continue
+		}
+		if !nativeProcessRunning(uint32(record.PID)) {
+			if !terminalRecordMatches(record, proofs()) {
+				continue
+			}
+		}
+		valid = append(valid, record)
+	}
+	return valid
+}
+
+func terminalRecordMatches(record cliTUIProcess, proofs map[uint32]uint64) bool {
+	stamp := proofs[uint32(record.PID)]
+	return record.Remote && stamp > cliFiletimeToUnixOffset && record.Created.Equal(cliKernelBirth(stamp))
+}
+
+// Pre-filter dead children. A denied lookup is deferred to verifiedTUIRecords.
 func cliTUIRecordChildAlive(pid int) bool {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err == nil {

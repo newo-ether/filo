@@ -50,8 +50,8 @@ func TestElevatedTerminalRequiresExplicitDiscoveryAndOffersNoSystemFilesOrCreati
 	id := elevatedTerminalID
 	native, fallback := newAdapterFixture(), newAdapterFixture()
 	a := fixtureAdapter(id, native, nil)
-	a.Capabilities = elevatedTerminalCapabilities()
-	if a.Capabilities.Create || a.Capabilities.Uploads || a.Capabilities.Archive || !a.Capabilities.Controls.Answer || !a.Capabilities.Stop || sourceProfiles[id].artifacts != noArtifacts || usesUploadStore([]string{id}) {
+	a.Capabilities = sourceProfiles[id].ceiling()
+	if a.Capabilities.Create || !a.Capabilities.Uploads || a.Capabilities.Archive || !a.Capabilities.Controls.Answer || !a.Capabilities.Stop || sourceProfiles[id].artifacts != noArtifacts || !usesUploadStore([]string{id}) {
 		t.Fatal("unexpected grants")
 	}
 	if len(gatewaySourceAdapters([]string{id}, nil, nil, Adapter{}, nil)) != 0 {
