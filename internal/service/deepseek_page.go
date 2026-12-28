@@ -71,13 +71,7 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 	}
 	page.ImageRoot = row.Cwd
 	if cursor == "" && p.pool != nil {
-		row.runtime(&page, turn)
-		if q := page.Runtime.Question; q != nil && q.Approval != "" {
-			q.ApprovalTool = raw.approvalPreview(row.Question, turn)
-			if q.ApprovalTool != nil && q.ApprovalTool.Name != "shell_exec" {
-				q.Approval = "fileChange"
-			}
-		}
+		row.runtime(&page, turn, raw)
 		raw.Context.apply(page.Runtime)
 	}
 	return page, nil
@@ -184,7 +178,7 @@ func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, e
 	return turn, nil
 }
 
-func (row harnessSession) runtime(page *protocol.ConversationPage, turn string) {
+func (row harnessSession) runtime(page *protocol.ConversationPage, turn string, raw harnessPage) {
 	title := row.session().Title
 	r := &protocol.Runtime{Title: &title, Status: "idle", Compacting: row.Compacting}
 	page.Runtime = r
@@ -203,7 +197,16 @@ func (row harnessSession) runtime(page *protocol.ConversationPage, turn string) 
 		r.ActiveTurnHasUserMessage = protocol.Known(true)
 		if q := row.Question; q != nil && q.ID != "" {
 			if q.Approval {
-				r.Question = nativeApproval(q.ID, turn, "commandExecution", q.Detail)
+				// NewApproval uses the kind for both the request and its item header.
+				tool := raw.approvalPreview(q, turn)
+				kind := "commandExecution"
+				if tool != nil && (tool.Name == "file_write" || tool.Name == "file_edit") {
+					kind = "fileChange"
+				}
+				r.Question = nativeApproval(q.ID, turn, kind, q.Detail)
+				if r.Question != nil {
+					r.Question.ApprovalTool = tool
+				}
 			} else if len(q.Questions) > 0 {
 				r.Question = &protocol.Question{ID: q.ID, TurnID: turn, Questions: q.Questions}
 			}

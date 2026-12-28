@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 type approvalReader struct {
@@ -84,7 +86,8 @@ func TestOpenCodeEditDeleteAndCommandPreviews(t *testing.T) {
 func TestHarnessPreviewUsesOnlyUnfinishedCallIDInCurrentTurn(t *testing.T) {
 	const call = `{"type":"event","event":{"type":"tool/call","data":{"turn":6,"callId":"one","name":"edit","arguments":"{\"file_path\":\"x\",\"old_string\":\"before\",\"new_string\":\"after\"}"}}}`
 	const result = `{"type":"event","event":{"type":"tool/result","data":{"message":{"toolCallId":"one"}}}}`
-	q := &harnessQuestion{Approval: true, Detail: "edit\nwhy", ToolName: "edit", CallID: "one"}
+	q := &harnessQuestion{ID: "ask", Approval: true, Detail: "edit\nwhy", ToolName: "edit", CallID: "one"}
+	row := harnessSession{Running: true, Question: q}
 	for _, tc := range []struct {
 		events string
 		ok     bool
@@ -93,7 +96,18 @@ func TestHarnessPreviewUsesOnlyUnfinishedCallIDInCurrentTurn(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"records":[`+tc.events+`]}`), &page); err != nil {
 			t.Fatal(err)
 		}
-		got := page.approvalPreview(q, "6")
+		var view protocol.ConversationPage
+		row.runtime(&view, "6", page)
+		request := view.Runtime.Question
+		kind := "commandExecution"
+		if tc.ok {
+			kind = "fileChange"
+		}
+		if request == nil || request.Approval != kind || len(request.Questions) != 1 ||
+			request.Questions[0].Header != kind || request.Questions[0].Question != q.Detail {
+			t.Fatalf("approval and header must agree for %q: %+v", kind, request)
+		}
+		got := request.ApprovalTool
 		if (got != nil) != tc.ok || got != nil && (got.Name != "file_edit" || !strings.Contains(string(got.Arguments), "why")) {
 			t.Errorf("invalid call projection %v", got)
 		}
