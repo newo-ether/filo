@@ -27,6 +27,9 @@ const helperEnv = "FILO_SHIM_TEST_HELPER"
 // helperArgsFileEnv points the helper at the file where it records argv.
 const helperArgsFileEnv = "FILO_SHIM_TEST_HELPER_ARGS_FILE"
 
+// Platform fixtures may attach a test-only descendant to the echo backend.
+var fixtureBackend func()
+
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(helperEnv); mode != "" {
 		os.Exit(runHelper(mode))
@@ -87,6 +90,9 @@ func bridgeFailHelper() int {
 // the initialize handshake with a usable result, consumes the initialized
 // notification and echoes diagnostic messages with an "echo:" prefix.
 func wsEchoHelper() int {
+	if fixtureBackend != nil {
+		fixtureBackend()
+	}
 	recordHelperArgs()
 	listen, tokenPath := "", ""
 	args := os.Args[1:]
@@ -149,6 +155,9 @@ func serveEchoSocket(socket *codex.WebSocket) {
 		message, err := socket.ReadMessage()
 		if err != nil {
 			return
+		}
+		if string(message) == `{"method":"close-test-socket"}` {
+			return // Drop just this client, keeping the server alive.
 		}
 		var request struct {
 			ID     json.RawMessage `json:"id"`

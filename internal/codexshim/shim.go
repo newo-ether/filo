@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/newo-ether/filo/internal/codex"
@@ -50,6 +49,9 @@ type Options struct {
 	RuntimePath string
 	// ReadyTimeout bounds the native readiness wait. Zero selects 30 seconds.
 	ReadyTimeout time.Duration
+
+	// Set only for a verified Desktop owner. A nil channel disables the case.
+	ownerDone <-chan struct{}
 }
 
 // Run executes one shim invocation and returns its exit code. Non-app-server
@@ -57,6 +59,9 @@ type Options struct {
 // Desktop-facing stdio end of the shim bridge.
 func Run(options Options) int {
 	logDiagnostic("run pid=%d argc=%d", os.Getpid(), len(options.Args))
+	done, stop := watchDesktop()
+	defer stop()
+	options.ownerDone = done
 	code := run(options)
 	logDiagnostic("exit pid=%d code=%d", os.Getpid(), code)
 	return code
@@ -157,13 +162,33 @@ func runPassthroughWith(options Options, real string) int {
 	// The same recursion guard applies here: a forwarded subcommand must never
 	// see CODEX_CLI_PATH pointing back at the shim.
 	command.Env = childEnvironment(options.Environ)
-	if err := command.Run(); err != nil {
-		code := exitCodeOf(err)
-		logDiagnostic("passthrough exit code=%d", code)
-		return code
+	if options.ownerDone != nil {
+		select {
+		case <-options.ownerDone:
+			return 0
+		default:
+		}
+		child, err := startOwned(command)
+		if err != nil {
+			// Preserve native stdio if a restrictive outer job forbids nesting.
+			logDiagnostic("passthrough job unavailable: %v", err)
+			child, err = startPlain(command)
+		}
+		if err != nil {
+			return 1
+		}
+		defer child.release()
+		select {
+		case <-options.ownerDone:
+			child.stop()
+			return 0
+		case <-child.done:
+			return child.code
+		}
 	}
-	logDiagnostic("passthrough exit code=0")
-	return 0
+	code := exitCodeOf(command.Run())
+	logDiagnostic("passthrough exit code=%d", code)
+	return code
 }
 
 func resolveReal(options Options) string {
@@ -267,23 +292,15 @@ func bridgeAppServer(options Options, index int, real string) (int, bool) {
 	// contaminate the JSONL stream Desktop reads.
 	command.Stdout = io.Discard
 	command.Stderr = options.Stderr
-	if err := command.Start(); err != nil {
+	child, err := startOwned(command)
+	if err != nil {
 		_ = os.Remove(tokenPath)
 		reportDiag(options.Stderr, "cannot start the native app server: %v", err)
 		return 1, false
 	}
-	logDiagnostic("childPid=%d endpoint=%s", command.Process.Pid, endpoint)
-	var waitMu sync.Mutex
-	var waitErr error
-	exited := make(chan struct{})
-	go func() {
-		err := command.Wait()
-		waitMu.Lock()
-		waitErr = err
-		waitMu.Unlock()
-		close(exited)
-	}()
-	return bridgeStdio(options, command, exited, &waitMu, &waitErr,
+	defer child.release()
+	logDiagnostic("childPid=%d endpoint=%s", child.pid, endpoint)
+	return bridgeStdio(options, child,
 		runtimePath, tokenPath, endpoint, token, real)
 }
 
@@ -291,23 +308,21 @@ func bridgeAppServer(options Options, index int, real string) (int, bool) {
 // WebSocket client, and the native child. It reports the exit code the shim
 // must give Desktop plus whether the bridge took over; once the endpoint is
 // ready the bridge owns the run and never falls back.
-func bridgeStdio(options Options, command *exec.Cmd, exited chan struct{},
-	waitMu *sync.Mutex, waitErr *error,
+func bridgeStdio(options Options, child *nativeChild,
 	runtimePath, tokenPath, endpoint, token, real string) (int, bool) {
-	cleanup := func() {
+	defer func() {
 		_ = RemoveRuntime(runtimePath)
 		_ = os.Remove(tokenPath)
-		if command.ProcessState == nil || !command.ProcessState.Exited() {
-			_ = command.Process.Kill()
-			<-exited
-		}
-	}
-	socket, ready := awaitEndpoint(options, command, exited, waitMu, waitErr, endpoint, token, cleanup)
+	}()
+	socket, ready := awaitEndpoint(options, child.done, endpoint, token)
 	if !ready {
-		// The child exited on its own or never came up listening. Cleanup already
-		// ran inside awaitEndpoint; hand the invocation back for a verbatim
-		// native retry instead of failing Desktop's startup.
-		return nativeExitCode(waitMu, waitErr), false
+		child.stop()
+		select {
+		case <-options.ownerDone:
+			return 0, true // Never respawn into passthrough after Desktop quit.
+		default:
+			return child.code, false
+		}
 	}
 	record := RuntimeRecord{Port: recordPort(endpoint), Token: token, PID: os.Getpid(),
 		CodexPath: real, StartedAt: time.Now().UTC().Format(time.RFC3339)}
@@ -322,44 +337,67 @@ func bridgeStdio(options Options, command *exec.Cmd, exited chan struct{},
 	serverEOF := make(chan struct{})
 	go pumpServer(&tapWriter{inner: options.Stdout}, socket, serverEOF)
 	select {
-	case <-exited:
+	case <-child.done:
 		socket.Terminate()
-		code := nativeExitCode(waitMu, waitErr)
-		logDiagnostic("bridgeEnd=childExited code=%d", code)
-		cleanup()
-		return code, true
+		logDiagnostic("bridgeEnd=childExited code=%d", child.code)
+		return child.code, true
+	case <-options.ownerDone:
+		logDiagnostic("bridgeEnd=desktopExited")
 	case <-stdinEOF:
-		// Desktop closed its stdio end. The direct server would end here too,
-		// so the shim reports a clean exit after releasing the child.
-		_ = command.Process.Kill()
-		<-exited
-		socket.Terminate()
 		logDiagnostic("bridgeEnd=desktopStdioEOF")
-		cleanup()
-		return 0, true
 	case <-serverEOF:
-		// The native stream ended first; mirror the child's own exit code.
-		<-exited
-		socket.Terminate()
-		code := nativeExitCode(waitMu, waitErr)
-		logDiagnostic("bridgeEnd=serverEOF code=%d", code)
-		cleanup()
-		return code, true
+		// A broken Desktop stdout or a disconnected client does not imply
+		// that the multi-client WebSocket server will exit on its own.
+		select {
+		case <-child.done:
+			socket.Terminate()
+			return child.code, true
+		case <-options.ownerDone:
+		case <-stdinEOF:
+		case <-time.After(time.Second):
+		}
+		logDiagnostic("bridgeEnd=transportClosed")
+	}
+	child.stop()
+	socket.Terminate()
+	return 0, true
+}
+
+// Only the launching shim owns these resources. Read code after done closes.
+type nativeChild struct {
+	pid     int
+	done    chan struct{}
+	code    int
+	kill    func()
+	release func()
+}
+
+func (c *nativeChild) stop() {
+	select {
+	case <-c.done:
+	default:
+		c.kill()
+		<-c.done
 	}
 }
 
-// nativeExitCode reports the child's own exit code, or 1 when it was killed.
-func nativeExitCode(waitMu *sync.Mutex, waitErr *error) int {
-	waitMu.Lock()
-	err := *waitErr
-	waitMu.Unlock()
-	if err == nil {
-		return 0
+func startPlain(cmd *exec.Cmd) (*nativeChild, error) {
+	if err := cmd.Start(); err != nil {
+		return nil, err
 	}
-	return exitCodeOf(err)
+	c := &nativeChild{pid: cmd.Process.Pid, done: make(chan struct{}),
+		kill: func() { _ = cmd.Process.Kill() }, release: func() {}}
+	go func() {
+		c.code = exitCodeOf(cmd.Wait())
+		close(c.done)
+	}()
+	return c, nil
 }
 
 func exitCodeOf(err error) int {
+	if err == nil {
+		return 0
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		code := exit.ExitCode()
@@ -372,9 +410,7 @@ func exitCodeOf(err error) int {
 
 // awaitEndpoint dials the native endpoint until it accepts, the child exits,
 // or the readiness budget elapses.
-func awaitEndpoint(options Options, command *exec.Cmd, exited chan struct{},
-	waitMu *sync.Mutex, waitErr *error, endpoint, token string,
-	cleanup func()) (*codex.WebSocket, bool) {
+func awaitEndpoint(options Options, exited <-chan struct{}, endpoint, token string) (*codex.WebSocket, bool) {
 	timeout := options.ReadyTimeout
 	if timeout <= 0 {
 		timeout = defaultReadyTimeout
@@ -395,13 +431,13 @@ func awaitEndpoint(options Options, command *exec.Cmd, exited chan struct{},
 		select {
 		case <-exited:
 			logDiagnostic("endpointWaitFailed=childExited attempts=%d", attempts)
-			cleanup()
+			return nil, false
+		case <-options.ownerDone:
 			return nil, false
 		case <-time.After(readinessPoll):
 		}
 	}
 	logDiagnostic("endpointWaitFailed=timeout attempts=%d", attempts)
-	cleanup()
 	return nil, false
 }
 
