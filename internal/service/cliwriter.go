@@ -74,6 +74,9 @@ func observedLocks(ctx context.Context, home, scope string, owners map[uint32]ui
 	}
 	candidates := map[string]cliWriter{}
 	for _, name := range names {
+		if ctx.Err() != nil {
+			return nil
+		}
 		id, ok := strings.CutSuffix(name, ".lock")
 		if !ok || !uuidPattern.MatchString(id) {
 			continue
@@ -83,11 +86,12 @@ func observedLocks(ctx context.Context, home, scope string, owners map[uint32]ui
 		if err != nil || !file.Mode().IsRegular() {
 			continue
 		}
+		owns := presenceProbe(path)
 		for pid, start := range owners {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if pid <= 4 || start == 0 || !holdsPresence(path, pid) {
+			if pid <= 4 || start == 0 || !owns(pid) {
 				continue
 			}
 			if _, exists := candidates[id]; exists {

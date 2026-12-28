@@ -81,6 +81,20 @@ func TestWriterRequiresLiveOwnerExactScopeAndNativeUserThread(t *testing.T) {
 	s.sharedFactory = &cliSharedFactory{home: func(context.Context) (string, error) { return home, nil }}
 	pid := uint32(child.Process.Pid)
 	stamp := uint64(43)
+	other, err := os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := map[uint32]uint64{pid: stamp, uint32(os.Getpid()): 17}
+	if len(observedLocks(ctx, home, "one", owners)) != 0 {
+		t.Fatal("ambiguous owner of the same open file")
+	}
+	if err = other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if rows := observedLocks(ctx, home, "one", map[uint32]uint64{pid: stamp, 0: 0}); len(rows) != 1 || rows[id].pid != pid {
+		t.Fatal("unique holder missing from new probe")
+	}
 	s.writers.owners = func(context.Context) map[uint32]uint64 { return map[uint32]uint64{pid: stamp} }
 	rows := func() []protocol.Session { return s.writerRows(ctx, nil) }
 	if len(rows()) != 0 {
