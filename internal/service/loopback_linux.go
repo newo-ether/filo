@@ -2,6 +2,7 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"net"
@@ -24,7 +25,30 @@ const (
 	codeDesktopImage     = "opencode"
 )
 
-func codeServiceClient() *http.Client { return localApplicationClient("opencode", "opencode-cli") }
+// The first OpenCode client starts the service shared by the GUI and TUI.
+// The npm package ships a Linux ELF named opencode.exe. Only accept it in
+// its service role. The desktop window and accepted socket are separate checks.
+func codeServiceClient() *http.Client {
+	return pinnedApplicationClient(func(_ context.Context, c net.Conn, pid uint32) (net.Conn, error) {
+		path := localuser.Image(pid)
+		if !codeServiceImage(path, localuser.Args(pid)) {
+			c.Close()
+			return nil, sourceAccessChanged()
+		}
+		return validatedApplicationConnection(c, pid, filepath.Base(path))
+	})
+}
+
+func codeServiceImage(path string, args []string) bool {
+	switch filepath.Base(path) {
+	case "opencode", "opencode-cli":
+		return true
+	case "opencode.exe":
+		return strings.HasSuffix(path, "/@opencode/cli/bin/opencode.exe") &&
+			len(args) >= 3 && args[1] == "serve" && slices.Contains(args[2:], "--service")
+	}
+	return false
+}
 
 var desktopProcessHint atomic.Uint32
 
@@ -39,7 +63,8 @@ func nativeAppRunning(name string) bool {
 		if len(args) == 0 || slices.Contains(args, "--service") {
 			return false
 		}
-		if name == codeDesktopImage && (slices.Contains(args, "serve") || slices.Contains(args, "web") || strings.Contains(path, "/opencode-ai/")) {
+		if name == codeDesktopImage && (slices.Contains(args, "serve") || slices.Contains(args, "web") ||
+			strings.Contains(path, "/opencode-ai/") || strings.Contains(path, "/@opencode/cli/")) {
 			return false
 		}
 		desktopProcessHint.Store(pid)

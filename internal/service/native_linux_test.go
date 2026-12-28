@@ -16,6 +16,29 @@ import (
 	"time"
 )
 
+func TestLinuxOpenCodeSharedService(t *testing.T) {
+	const npm = "/home/demo/.local/lib/node_modules/@opencode/cli/bin/opencode.exe"
+	server := []string{npm, "serve", "--service"}
+	for _, tc := range []struct {
+		path string
+		args []string
+		want bool
+	}{
+		{"/usr/bin/opencode", nil, true},
+		{"/opt/opencode/opencode-cli", nil, true},
+		{npm, server, true},
+		{npm, nil, false},
+		{npm, []string{npm, "serve"}, false},
+		{npm, []string{npm, "--prompt", "serve", "--service"}, false},
+		{"/tmp/opencode.exe", server, false},
+		{"/tmp/other-@opencode/cli/bin/opencode.exe", server, false},
+	} {
+		if codeServiceImage(tc.path, tc.args) != tc.want {
+			t.Errorf("unexpected service identity for %q %q", tc.path, tc.args)
+		}
+	}
+}
+
 func TestLinuxPeerBindsConnectionAndPresence(t *testing.T) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

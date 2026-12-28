@@ -41,6 +41,11 @@ func TestDesktopOverrideLifecycle(t *testing.T) {
 			if err := os.WriteFile(path, []byte(user), 0644); err != nil {
 				t.Fatal(err)
 			}
+			// The fixture must start with the mode asserted after restore,
+			// even in a private user session with umask 077.
+			if err := os.Chmod(path, 0644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		var files map[string]string
 		run := func(on bool) int {
