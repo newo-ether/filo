@@ -23,7 +23,7 @@ func (a *adapterSurface) currentCapabilities(ctx context.Context) (protocol.Adap
 }
 
 func (source *userSource) capabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {
-	descriptor, err := source.descriptor(ctx)
+	descriptor, err := source.descriptor(ctx, sourceView)
 	caps := descriptor.Capabilities
 	if err == nil && source.attachments && (caps.Create || caps.IdleSend) &&
 		(sourceProfiles[source.id].gatewayUploads || caps.Uploads) {

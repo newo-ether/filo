@@ -11,6 +11,17 @@ import (
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
+// Only authenticated worker requests for one source can select a projection.
+// Public discovery always reports the full live status. A scope check does not
+// need to enumerate terminal histories, and it never supplies capabilities.
+type sourceProjection string
+
+const (
+	fullDiscovery sourceProjection = ""
+	sourceView    sourceProjection = "view"
+	scopeFence    sourceProjection = "scope"
+)
+
 type sourceInfoContextKey struct{}
 
 type sourceInfoResult struct {
@@ -37,7 +48,7 @@ func withSourceInfoSnapshot(ctx context.Context, all bool) context.Context {
 	})
 }
 
-func sourceInfoBody(ctx context.Context, worker *UserWorker, id string) (json.RawMessage, error) {
+func sourceInfoBody(ctx context.Context, worker *UserWorker, id string, projection sourceProjection) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -47,6 +58,13 @@ func sourceInfoBody(ctx context.Context, worker *UserWorker, id string) (json.Ra
 	path := "/v1/info"
 	if snapshot == nil || !snapshot.all {
 		path += "?source=" + url.QueryEscape(id)
+		if snapshot != nil && projection == scopeFence {
+			// view() samples identity and capabilities in one round trip.
+			projection = sourceView
+		}
+		if projection != fullDiscovery {
+			path += "&projection=" + string(projection)
+		}
 	}
 	if snapshot == nil {
 		return worker.call(ctx, path, nil)
@@ -62,7 +80,7 @@ func sourceInfoBody(ctx context.Context, worker *UserWorker, id string) (json.Ra
 	return body, err
 }
 
-func (s *Server) info(w *tracking, ctx context.Context, splitClients, serviceInstances, elevatedTerminals bool, only string) error {
+func (s *Server) info(w *tracking, ctx context.Context, splitClients, serviceInstances, elevatedTerminals bool, only string, projection sourceProjection) error {
 	ctx = withSourceInfoSnapshot(ctx, true)
 	info := infoResponse{
 		SupportsRawUploads:   s.uploads != nil,
@@ -94,7 +112,7 @@ func (s *Server) info(w *tracking, ctx context.Context, splitClients, serviceIns
 				(id == elevatedTerminalID && !elevatedTerminals) {
 				continue
 			}
-			descriptors = append(descriptors, s.adapters[id].descriptor(ctx))
+			descriptors = append(descriptors, s.adapters[id].projectDescriptor(ctx, projection))
 		}
 		info.addSources(descriptors)
 		if s.sessions == nil {

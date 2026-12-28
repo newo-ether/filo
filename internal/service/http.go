@@ -384,10 +384,14 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		return s.respond(w, http.StatusOK, value)
 	case request.Method == http.MethodGet && path == "/v1/info":
 		var only string
+		projection := fullDiscovery
 		if s.layer == "worker" {
 			only = query.Get("source")
+			if p := sourceProjection(query.Get("projection")); only != "" && (p == scopeFence || p == sourceView) {
+				projection = p
+			}
 		}
-		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2", query.Get("serviceInstances") == "1", query.Get("elevatedTerminals") == "1", only)
+		return s.info(w, request.Context(), s.layer == "worker" || query.Get("sourceCatalog") == "2", query.Get("serviceInstances") == "1", query.Get("elevatedTerminals") == "1", only, projection)
 	case request.Method == http.MethodPost && path == "/v1/shutdown" && s.onShutdown != nil && s.local(request):
 		return s.shutdownRequest(w, request)
 	case request.Method == http.MethodGet && path == "/v1/sessions/status":

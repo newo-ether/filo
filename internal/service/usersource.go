@@ -34,8 +34,8 @@ func newUserSource(worker *UserWorker, id string, changed func(string)) *userSou
 	return &userSource{worker: worker, id: id, access: make(map[string]protocol.SessionAccess), streaming: make(map[uint64]func()), changed: changed}
 }
 
-func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescriptor, error) {
-	body, err := sourceInfoBody(ctx, source.worker, source.id)
+func (source *userSource) descriptor(ctx context.Context, projection sourceProjection) (protocol.AdapterDescriptor, error) {
+	body, err := sourceInfoBody(ctx, source.worker, source.id, projection)
 	if err != nil {
 		return protocol.AdapterDescriptor{}, err
 	}
@@ -90,7 +90,7 @@ func (source *userSource) descriptor(ctx context.Context) (protocol.AdapterDescr
 }
 
 func (source *userSource) scope(ctx context.Context) (string, error) {
-	descriptor, err := source.descriptor(ctx)
+	descriptor, err := source.descriptor(ctx, scopeFence)
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +106,7 @@ func (source *userSource) scope(ctx context.Context) (string, error) {
 func (source *userSource) status(ctx context.Context) AdapterStatus {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	descriptor, err := source.descriptor(ctx)
+	descriptor, err := source.descriptor(ctx, fullDiscovery)
 	if err != nil {
 		return sourceStatus("unavailable", "private_source_unavailable")
 	}

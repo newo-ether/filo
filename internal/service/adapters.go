@@ -166,11 +166,17 @@ func (a *adapterSurface) currentScope(ctx context.Context) (string, error) {
 const noLiveSessions = "no_live_sessions"
 
 func (a *adapterSurface) descriptor(ctx context.Context) protocol.AdapterDescriptor {
+	return a.projectDescriptor(ctx, fullDiscovery)
+}
+
+func (a *adapterSurface) projectDescriptor(ctx context.Context, projection sourceProjection) protocol.AdapterDescriptor {
 	status := AdapterStatus{State: "unavailable"}
-	if a.StatusSource != nil {
-		status = a.StatusSource(ctx)
-	} else if a.Status != nil {
-		status = a.Status()
+	if projection == fullDiscovery {
+		if a.StatusSource != nil {
+			status = a.StatusSource(ctx)
+		} else if a.Status != nil {
+			status = a.Status()
+		}
 	}
 	switch status.State {
 	case "connected", "connecting", "disconnected", "unavailable":
@@ -193,11 +199,15 @@ func (a *adapterSurface) descriptor(ctx context.Context) protocol.AdapterDescrip
 		digest.Write([]byte("unavailable:" + a.ID))
 		scope = base64.RawURLEncoding.EncodeToString(digest.Sum(nil))
 	}
-	caps, capabilityErr := a.currentCapabilities(ctx)
-	if capabilityErr != nil {
-		status.State = "unavailable"
-		code := "native_capabilities_unavailable"
-		status.Error = &code
+	caps := protocol.AdapterCapabilities{ActiveSend: "unsupported", Settings: []string{}, HistoryMode: "bounded"}
+	if projection != scopeFence {
+		var capabilityErr error
+		caps, capabilityErr = a.currentCapabilities(ctx)
+		if capabilityErr != nil {
+			status.State = "unavailable"
+			code := "native_capabilities_unavailable"
+			status.Error = &code
+		}
 	}
 	if err != nil && sourceProfiles[a.ID].open != nil {
 		// A configured provider with no current identity is only a chip.

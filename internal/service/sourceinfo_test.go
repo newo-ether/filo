@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -92,6 +93,55 @@ func TestGatewayInfoReadsOneFreshWorkerSnapshot(t *testing.T) {
 	}
 }
 
+func TestPrivateScopeChecksDoNotRepeatLiveDiscovery(t *testing.T) {
+	var reads, status, limits atomic.Int32
+	var gone atomic.Bool
+	a := fixtureAdapter(codexCLISource, newAdapterFixture(), nil)
+	a.Scope = func(context.Context) (string, error) {
+		reads.Add(1)
+		if gone.Load() {
+			return "", protocol.ErrSessionGone
+		}
+		return "live_scope", nil
+	}
+	a.Status = func() AdapterStatus {
+		status.Add(1)
+		return AdapterStatus{State: "connected"}
+	}
+	a.CapabilitySource = func(context.Context) (protocol.AdapterCapabilities, error) {
+		limits.Add(1)
+		return fixtureCaps(), nil
+	}
+	private := newTestServer(t, ServerOptions{Identity: &ServiceIdentity{SessionMode: "standalone"}, Adapters: []Adapter{a}})
+	worker, err := NewUserWorker(private.URL, StaticUserWorkerToken(testToken), nil, "", DefaultUserWorkerTimeouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close()
+	s := newUserSource(worker, a.ID, nil)
+	ctx := context.Background()
+	if d, err := s.descriptor(ctx, scopeFence); err != nil || d.NativeScopeID != "live_scope" || d.Capabilities.Live || d.Capabilities.History || d.Capabilities.Stop || d.Capabilities.Create {
+		t.Fatalf("identity-only answer: %+v %v", d, err)
+	}
+	if scope, err := s.scope(ctx); err != nil || scope != "live_scope" || reads.Load() != 2 || limits.Load() != 0 || status.Load() != 0 {
+		t.Fatalf("fresh identity check ran discovery: %q %v, probes=%d/%d/%d", scope, err, reads.Load(), limits.Load(), status.Load())
+	}
+	view := withSourceInfoSnapshot(ctx, false)
+	if _, err = s.scope(view); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := s.capabilities(view); err != nil || !c.History || reads.Load() != 3 || limits.Load() != 1 || status.Load() != 0 {
+		t.Fatalf("one private view: %+v %v, probes=%d/%d/%d", c, err, reads.Load(), limits.Load(), status.Load())
+	}
+	if st := s.status(ctx); st.State != "connected" || status.Load() != 1 {
+		t.Fatalf("full discovery omitted live status: %+v", st)
+	}
+	gone.Store(true)
+	if _, err = s.scope(ctx); !errors.Is(err, protocol.ErrSessionGone) || reads.Load() != 5 || limits.Load() != 2 || status.Load() != 1 {
+		t.Fatalf("closed terminal reused discovery: %v, probes=%d/%d/%d", err, reads.Load(), limits.Load(), status.Load())
+	}
+}
+
 func TestIndividualSourceReadIsolatesOwnerChecks(t *testing.T) {
 	f := &actionFixture{}
 	a := providerAdapterFor("agora-desktop", f, nil)
@@ -108,7 +158,7 @@ func TestIndividualSourceReadIsolatesOwnerChecks(t *testing.T) {
 	// Private filters cannot change public discovery. Both gateway adapters
 	// should share one worker call per discovery, never across calls.
 	for i := int32(1); i <= 2; i++ {
-		code, body := adapterRequest(t, c, "GET", base+"/v1/info?source=agora-desktop&sourceCatalog=2", nil, nil)
+		code, body := adapterRequest(t, c, "GET", base+"/v1/info?source=agora-desktop&sourceCatalog=2&projection=scope", nil, nil)
 		var info infoResponse
 		if code != 200 || json.Unmarshal(body, &info) != nil || len(info.Sources) != 2 || reads.Load() != i {
 			t.Fatalf("discovery %d read %d times: %s", code, reads.Load(), body)
