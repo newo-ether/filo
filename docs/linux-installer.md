@@ -6,7 +6,7 @@ Filo runs as two systemd **user** services. Use the same account and profile tha
 
 If your Agora Desktop build includes Filo, open **Settings → Remote**, select clients and install there. For a standalone installation, use the complete Linux bundle from the same revision. Version 0.5.2 contains only Windows assets.
 
-To build from source, install Git and the Go toolchain specified in [go.mod](../go.mod), then run the following from a clean checkout. Use a new output directory for each build.
+To build from source, install Git and the Go toolchain specified in [go.mod](https://github.com/newo-ether/filo/blob/main/go.mod), then run the following from a clean checkout. Use a new output directory for each build.
 
 ```sh
 out="$(mktemp -d)/filo-linux"

@@ -57,6 +57,23 @@ try {
     [IO.Directory]::CreateDirectory((Join-Path $fixture 'ignored')) | Out-Null
     [IO.File]::WriteAllText((Join-Path $fixture 'ignored\output.bin'),'generated output')
     Assert ((Get-FiloSourceIdentity $fixture).Sha256 -ceq $first.Sha256) 'Ignored generated output does not pollute source identity'
+    # Resolve paths against the shipped files, not other files in the working tree.
+    $payload = $ast.Find({param($node)
+        $node -is [Management.Automation.Language.ForEachStatementAst] -and
+        $node.Body.Extent.Text -match '\bCopy-Payload\b'
+    },$true)
+    Assert ($null -ne $payload) 'Missing Windows bundle file list'
+    $files = $payload.Condition.SafeGetValue() | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $repo $_)) }
+    Assert ($files -contains (Join-Path $repo 'README.md')) 'Missing offline README'
+    foreach ($guide in $files | Where-Object { $_ -like '*.md' }) {
+        $markdown = [IO.File]::ReadAllText($guide)
+        foreach ($link in [regex]::Matches($markdown,'\]\(([^)\s#]+)(?:#[^)]*)?\)')) {
+            $href = $link.Groups[1].Value
+            if ($href -match '^[a-z][a-z0-9+.-]*:') { continue }
+            $destination = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $guide) $href))
+            Assert ($files -ccontains $destination) "Missing offline link target in $guide -> $href"
+        }
+    }
     $archiveCall = $ast.Find({param($node)
         $node -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
         $node.Extent.Text -like '[[]IO.Compression.ZipFile]::CreateFromDirectory*'

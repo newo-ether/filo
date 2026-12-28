@@ -4,13 +4,15 @@ Use [Agora](https://github.com/newo-ether/Agora) on your phone to follow a codin
 
 ## Install on Windows
 
-Open **PowerShell as administrator** and run this command to install or upgrade.
+Open **PowerShell as administrator**. To install or upgrade to the [latest published release](https://github.com/newo-ether/filo/releases/latest), run the following command.
 
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force; irm https://raw.githubusercontent.com/newo-ether/filo/main/install.ps1 | iex
 ```
 
-Choose the clients you use under one Windows account and confirm. Setup verifies the [latest release](https://github.com/newo-ether/filo/releases/latest) and installs the selected integrations. A Desktop client can run without a separate CLI.
+**Already have the offline ZIP?** Extract the entire archive. In the extracted Filo directory, run `.\Install-Filo.ps1` to install that exact build.
+
+Choose the clients you use under one Windows account and confirm. Setup verifies the bundle and installs the selected integrations. A Desktop client can run without a separate CLI.
 
 ## Install on Linux
 
@@ -76,9 +78,9 @@ On Windows the gateway runs as a service and connects to an account-specific ada
 
 ## Development
 
-Start with the [architecture](docs/agent-connection-architecture.md), [Codex connection contract](docs/codex-connection-contract.md) and [error handling](docs/errors.md). The [CI workflow](.github/workflows/ci.yml) checks pushes to `main`, pull requests into `main` and version tags on Windows and Linux.
+Start with the [architecture](docs/agent-connection-architecture.md), [Codex connection contract](docs/codex-connection-contract.md) and [error handling](docs/errors.md). The [CI workflow](https://github.com/newo-ether/filo/blob/main/.github/workflows/ci.yml) checks pushes to `main`, pull requests into `main` and version tags on Windows and Linux.
 
-- Use the Go version in [go.mod](go.mod). Run `go mod verify`, `go vet ./...` and `go test -count=1 -timeout=180s ./...`. Each maintained source file must stay below the 800-line gate.
+- Use the Go version in [go.mod](https://github.com/newo-ether/filo/blob/main/go.mod). Run `go mod verify`, `go vet ./...` and `go test -count=1 -timeout=180s ./...`. Each maintained source file must stay below the 800-line gate.
 - On Windows run `.\scripts\run-windows-tests.ps1`. On Linux run [the bootstrap checks](docs/linux-installer.md#verification).
 - Check real installation, rollback, native session survival and mobile behavior separately. Keep credentials, raw transcripts, logs and machine-specific data out of commits.
 
