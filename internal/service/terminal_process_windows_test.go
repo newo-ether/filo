@@ -44,6 +44,53 @@ func TestTerminalProofsCheckOwnerAndProcessStart(t *testing.T) {
 		t.Fatal("unmanaged record got control")
 	}
 }
+func TestTerminalRosterRechecksLiveIdentityBetweenScans(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := user.User.Sid.String()
+	image := strings.ToLower(filepath.Base(path))
+	selected := map[string]string{image: codexCLISource}
+	pid := uint32(os.Getpid())
+	birth := processBirth(pid)
+	now := time.Now()
+	makeRoster := func() terminalRoster {
+		return terminalRoster{[]terminalProof{{pid, birth, codexCLISource}}, now.Add(time.Second)}
+	}
+	r := makeRoster()
+	if got := r.current(now, sid, selected); len(got) != 1 || got[0].Started != birth {
+		t.Fatal("live terminal not verified")
+	}
+	r = makeRoster()
+	r.candidates[0].Started++
+	if len(r.current(now, sid, selected)) != 0 {
+		t.Fatal("reused PID inherited old proof")
+	}
+	r = makeRoster()
+	if len(r.current(now, "S-1-0-0", selected)) != 0 {
+		t.Fatal("unrelated account")
+	}
+	r = makeRoster()
+	if len(r.current(now, sid, map[string]string{"other.exe": codexCLISource})) != 0 {
+		t.Fatal("different executable")
+	}
+	r = makeRoster()
+	if len(r.current(now, sid, map[string]string{image: "antigravity-cli"})) != 0 {
+		t.Fatal("unselected terminal")
+	}
+	for _, p := range r.current(now.Add(time.Second), sid, selected) {
+		if p.PID == pid && p.Started == birth {
+			return
+		}
+	}
+	t.Fatal("newly opened terminal not discovered on rescan")
+}
+
 func TestTerminalProofDecoderRejectsMixedOrAmbiguousOwners(t *testing.T) {
 	selected := selectedTerminalImages([]string{"opencode", "antigravity-cli", "codex"})
 	if len(selected) != 1 || selected[gravityTerminalImage] != "antigravity-cli" {

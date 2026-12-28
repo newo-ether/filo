@@ -310,7 +310,13 @@ Normally launched terminals use the selected account's already-running official
 shared daemon. The default socket is `app-server-control/app-server-control.sock`
 under the verified native home; `codexDaemonSocket` may select another existing
 endpoint. Filo never initializes, installs, starts or replaces that daemon.
-Embedded/no-daemon terminals stay unavailable for same-owner remote control.
+An embedded terminal with no control endpoint can appear read-only while it
+holds the unique native writer lock on its own nonempty root thread. Opening a
+thread in a different terminal never transfers an old control grant. On Windows
+the service can supply process identity for the selected account across login
+sessions. Only discovery candidates are reused for up to 750 ms. Before a
+candidate can be reported again, the service rechecks account, image, birth
+time and liveness. The worker still checks the native endpoint for each call.
 Codex 0.164.0 on an isolated ordinary Windows TUI qualified production Send,
 running steering, exact Stop/idle, model/effort applied readback and encrypted
 public HTTP. The TUI subscriber displayed the remote response. This qualification

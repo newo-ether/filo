@@ -33,6 +33,35 @@ func terminalProofPipe(sid string) string {
 	return `\\.\pipe\filo-terminal-presence-v1-` + sid
 }
 
+// Keep discovery hints local to one listener and one selected account. A
+// catalog or control may open several authenticated connections in a row.
+// Re-enumerating the entire process table on each dial can outlast a short
+// turn. Every hint still needs fresh kernel evidence before it is published.
+type terminalRoster struct {
+	candidates []terminalProof
+	nextScan   time.Time
+}
+
+// The pipe accept loop is the sole caller.
+func (r *terminalRoster) current(now time.Time, sid string, selected map[string]string) []terminalProof {
+	if !now.Before(r.nextScan) {
+		r.candidates = terminalSnapshot(sid, selected)
+		r.nextScan = now.Add(750 * time.Millisecond)
+		return r.candidates
+	}
+	live := r.candidates[:0]
+	for _, p := range r.candidates {
+		for image, source := range selected {
+			if source == p.Source && p.Started != 0 && ownedTerminalBirth(p.PID, sid, image) == p.Started {
+				live = append(live, p)
+				break
+			}
+		}
+	}
+	r.candidates = live
+	return live
+}
+
 // The OS rejects remote pipe clients. A read-only connection receives
 // one bounded snapshot. There is no command, request payload or file input.
 func startTerminalProofs(ids []string, sid string) (func(), error) {
@@ -53,13 +82,14 @@ func startTerminalProofs(ids []string, sid string) (func(), error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var roster terminalRoster
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
 			conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-			_ = json.NewEncoder(conn).Encode(terminalSnapshot(sid, selected))
+			_ = json.NewEncoder(conn).Encode(roster.current(time.Now(), sid, selected))
 			conn.Close()
 		}
 	}()
