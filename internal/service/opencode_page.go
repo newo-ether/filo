@@ -121,7 +121,7 @@ func projectOpenCode(page *protocol.ConversationPage, rows []openCodeMessage) er
 	}
 	return nil
 }
-func (p *openCodeProvider) live(ctx context.Context, page *protocol.ConversationPage, row openCodeSession) error {
+func (p *openCodeProvider) live(ctx context.Context, page *protocol.ConversationPage, row openCodeSession, messages []openCodeMessage) error {
 	title := row.session().Title
 	r := &protocol.Runtime{Status: "idle", Title: &title}
 	page.Runtime = r
@@ -164,7 +164,7 @@ func (p *openCodeProvider) live(ctx context.Context, page *protocol.Conversation
 			page.Queued = append(page.Queued, entry)
 		}
 	}
-	pending, err := p.pending(ctx, row.ID, turn)
+	pending, err := p.pending(ctx, row, turn, messages)
 	if err != nil {
 		return err
 	}

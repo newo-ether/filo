@@ -58,7 +58,9 @@ function approvalDetails(e) {
     summary = tool + '\n' + JSON.stringify(args, null, 2)
   } else return
   if (new TextEncoder().encode(summary).length > 24000) return
-  return { kind, summary }
+  return kind === 'commandExecution'
+    ? { kind, summary, commandBytes: new TextEncoder().encode(args.command).length }
+    : { kind, summary }
 }
 
 export function registerApprovals(on, state) {

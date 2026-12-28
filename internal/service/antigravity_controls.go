@@ -163,7 +163,11 @@ func (r gravityRow) pending(steps []gravityStep) (*protocol.Question, gravitySte
 			continue
 		}
 		key := providerIdentity(r.key(), s.Metadata.ExecutionID, s.Metadata.ToolCall.ID, strconv.Itoa(ref.StepIndex), permission.ShellName, res.Action, res.Target, s.Metadata.ToolCall.ArgumentsJSON)
-		return nativeApproval(key, s.turn(r), kind, summary), s
+		q := nativeApproval(key, s.turn(r), kind, summary)
+		if q != nil {
+			q.ApprovalTool = s.approvalPreview(res.Action, res.Target)
+		}
+		return q, s
 	}
 	return nil, gravityStep{}
 }
@@ -230,6 +234,9 @@ func (p *gravityProvider) Answer(ctx context.Context, id string, input map[strin
 	ref := s.Metadata.SourceTrajectoryStepInfo
 	response := map[string]any{"trajectoryId": ref.TrajectoryID, "stepIndex": ref.StepIndex,
 		"permission": map[string]any{"allow": choice[0] == "allow-once", "persistGrants": struct{}{}}}
+	if !p.owns(r.host, r.id) {
+		return sourceAccessChanged()
+	}
 	return r.host.call(ctx, "HandleCascadeUserInteraction", map[string]any{"cascadeId": r.id, "interaction": response}, &struct{}{})
 }
 func (p *gravityProvider) Stop(ctx context.Context, id, turn string) error {
@@ -239,6 +246,9 @@ func (p *gravityProvider) Stop(ctx context.Context, id, turn string) error {
 	}
 	if steps[len(steps)-1].turn(r) != turn {
 		return activeTurnChanged()
+	}
+	if !p.owns(r.host, r.id) {
+		return sourceAccessChanged()
 	}
 	return r.host.call(ctx, "CancelCascadeInvocation", map[string]string{"cascadeId": id}, &struct{}{})
 }
@@ -307,6 +317,9 @@ func (p *gravityProvider) prompt(ctx context.Context, r gravityRow, text, client
 		return receipt, err
 	}
 	msg := map[string]any{"cascadeId": r.id, "items": []map[string]string{{"text": text}}, "clientMessageId": client, "cascadeConfig": cfg}
+	if !p.owns(r.host, r.id) {
+		return receipt, sourceAccessChanged()
+	}
 	if err = r.host.call(ctx, "SendUserCascadeMessage", msg, &struct{}{}); err != nil {
 		return receipt, err
 	}

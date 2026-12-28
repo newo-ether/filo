@@ -12,6 +12,7 @@ import (
 type codePermission struct {
 	ID, SessionID, Action, Message string
 	Resources                      []string
+	Source                         struct{ Type, ID, MessageID string }
 }
 type codeForm struct {
 	ID, SessionID, Title string
@@ -28,7 +29,8 @@ type codePending struct {
 	form     *codeForm
 }
 
-func (p *openCodeProvider) pending(ctx context.Context, id, turn string) (*codePending, error) {
+func (p *openCodeProvider) pending(ctx context.Context, row openCodeSession, turn string, messages []openCodeMessage) (*codePending, error) {
+	id := row.ID
 	prefix := "session/" + url.PathEscape(id)
 	var perms struct{ Data []codePermission }
 	if err := p.request(ctx, prefix+"/permission", nil, &perms); err != nil {
@@ -39,13 +41,25 @@ func (p *openCodeProvider) pending(ctx context.Context, id, turn string) (*codeP
 			continue
 		}
 		detail := strings.TrimSpace(perm.Action + "\n" + strings.Join(perm.Resources, "\n") + "\n" + perm.Message)
-		key := "permission-" + providerIdentity(id, turn, perm.ID, detail)
+		// Read and answer bind the same operation. On reply, fetch the current
+		// tool again, never a similarly named call from an earlier message.
+		if messages == nil && perm.Source.Type == "tool" {
+			var current openCodePage[openCodeMessage]
+			if err := p.request(ctx, prefix+"/message"+openCodeQuery(""), nil, &current); err != nil {
+				return nil, err
+			}
+			messages = current.Data
+		}
+		tool := perm.preview(row.directory(), messages)
+		preview, _ := json.Marshal(tool)
+		key := "permission-" + providerIdentity(id, turn, perm.ID, detail, perm.Source.ID, perm.Source.MessageID, string(preview))
 		kind := "commandExecution"
 		if perm.Action == "edit" || perm.Action == "write" {
 			kind = "fileChange"
 		}
 		q := nativeApproval(key, turn, kind, detail)
 		if q != nil {
+			q.ApprovalTool = tool
 			return &codePending{question: q, reply: prefix + "/permission/" + url.PathEscape(perm.ID) + "/reply"}, nil
 		}
 	}
@@ -103,7 +117,7 @@ func (p *openCodeProvider) Answer(ctx context.Context, id string, input map[stri
 	if turn == "" || input["turnId"] != turn {
 		return activeTurnChanged()
 	}
-	current, err := p.pending(ctx, id, turn)
+	current, err := p.pending(ctx, row, turn, nil)
 	if err != nil {
 		return err
 	}

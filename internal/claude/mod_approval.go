@@ -2,8 +2,11 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -11,10 +14,11 @@ import (
 // This is the current native permission dialog, never a rule, a queued grant,
 // or authority to open a new tool call. The Mod owns the callback and UUID.
 type modApproval struct {
-	ID      string `json:"id"`
-	TurnID  string `json:"turnId"`
-	Kind    string `json:"kind"`
-	Summary string `json:"summary"`
+	ID           string `json:"id"`
+	TurnID       string `json:"turnId"`
+	Kind         string `json:"kind"`
+	Summary      string `json:"summary"`
+	CommandBytes int    `json:"commandBytes,omitempty"`
 }
 
 var errApprovalChanged = errors.New("Claude permission request expired or changed")
@@ -29,7 +33,32 @@ func (p *modApproval) question(r *registration) *protocol.Question {
 	if p == nil || r.headless || r.status != "active" || r.activeTurn != p.TurnID {
 		return nil
 	}
-	return protocol.NewApproval(p.ID, p.TurnID, p.Kind, p.Summary)
+	q := protocol.NewApproval(p.ID, p.TurnID, p.Kind, p.Summary)
+	attachCommandPreview(q, p.CommandBytes)
+	return q
+}
+
+// The native command can contain newlines and JSON. The hook identifies the
+// exact byte boundary so flags are never parsed out of executable text.
+func attachCommandPreview(q *protocol.Question, size int) {
+	if q == nil || q.Approval != "commandExecution" || size <= 0 || len(q.Questions) != 1 {
+		return
+	}
+	name, body, ok := strings.Cut(q.Questions[0].Question, "\n")
+	if !ok || (name != "Bash" && name != "PowerShell") || size > len(body) || !utf8.ValidString(body[:size]) {
+		return
+	}
+	args := map[string]json.RawMessage{}
+	if flags := body[size:]; flags != "" {
+		if !strings.HasPrefix(flags, "\n") || json.Unmarshal([]byte(flags), &args) != nil || args == nil || args["command"] != nil || args["shell"] != nil {
+			return
+		}
+	}
+	args["command"], _ = json.Marshal(body[:size])
+	args["shell"], _ = json.Marshal(name)
+	if raw, err := json.Marshal(args); err == nil && len(raw) <= 24000 {
+		q.ApprovalTool = &protocol.ApprovalTool{Name: "shell_exec", Arguments: raw}
+	}
 }
 
 func (r *registration) matchesApproval(c modCommand) bool {

@@ -62,7 +62,7 @@ func (p *openCodeProvider) Statuses(ctx context.Context, ids []string) ([]protoc
 		v := nativeStatus(id, turn != "")
 		if turn != "" {
 			v.ActiveTurnID = &turn
-			if request, err := p.pending(ctx, id, turn); err == nil && request != nil {
+			if request, err := p.pending(ctx, r, turn, []openCodeMessage{}); err == nil && request != nil {
 				v.RequestID, v.Approval = request.question.ID, request.question.Approval != ""
 			}
 		} else if r.Time.Busy > 0 {

@@ -2,17 +2,26 @@ package protocol
 
 import "encoding/json"
 
+// ApprovalTool is an optional, display-only projection of the exact native
+// action. The opaque pending request remains the only authority to reply.
+// Never carry the raw permission envelope or unrelated message metadata.
+type ApprovalTool struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
 // Question is an outstanding native request. Its opaque ID is meaningful only
 // to the task executor that still holds the original JSON-RPC request.
 type Question struct {
 	// NoticeRef is a deduplication hint only. It can never identify a reply capability.
-	NoticeRef  string         `json:"-"`
-	Approval   string         `json:"approval,omitempty"`
-	Async      bool           `json:"async,omitempty"`
-	CancelTurn bool           `json:"cancelTurn,omitempty"`
-	ID         string         `json:"id"`
-	TurnID     string         `json:"turnId"`
-	Questions  []QuestionItem `json:"questions"`
+	NoticeRef    string         `json:"-"`
+	ApprovalTool *ApprovalTool  `json:"approvalTool,omitempty"`
+	Approval     string         `json:"approval,omitempty"`
+	Async        bool           `json:"async,omitempty"`
+	CancelTurn   bool           `json:"cancelTurn,omitempty"`
+	ID           string         `json:"id"`
+	TurnID       string         `json:"turnId"`
+	Questions    []QuestionItem `json:"questions"`
 }
 
 type QuestionItem struct {

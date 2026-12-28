@@ -44,6 +44,8 @@ function bindQuestions(ctx, pending, viewers, live) {
     let accept
     const result = new Promise(resolve => { accept = resolve })
     const view = { id, session, approval, detail,
+      ...(approval && typeof request.callId === 'string' && typeof request.toolName === 'string'
+        ? { callId: request.callId, toolName: request.toolName } : {}),
       questions: questions.map(({ id, header, question, detail, options }) =>
         ({ id, header, question: [question, detail].filter(Boolean).join('\n'), options })) }
     const released = Promise.withResolvers()

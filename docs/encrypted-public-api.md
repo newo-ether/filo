@@ -72,7 +72,9 @@ and `antigravity-desktop`. All levels keep the same public protocol version 2.
 Request `GET /v1/info?sourceCatalog=2&serviceInstances=1` to include the optional
 `deepseek-service` descriptor (family `deepseek`, origin `service`). Both
 parameters are required for that descriptor. Add `&elevatedTerminals=1` to
-recognize `opencode-admin` (family `opencode`, origin `cli`). Without all three
+recognize `opencode-admin` (family `opencode`, origin `cli`). The same CLI selection
+covers both routes. Present one OpenCode CLI list and preserve each row's
+original adapter, scope, binding and notification identity. Without all three
 parameters, the existing projections omit the administrator source. Discovery
 flags only select a compatible response. The installed account and service
 configuration determine access. Full catalogs have at most twelve entries. Service
@@ -469,6 +471,15 @@ can create a pending approval. A new turn, lost connection or native
 resolution invalidates it. Full-session grants, including `grantRoot`,
 remain on Desktop. Status queries expose only the opaque request ID and a
 boolean indicating approval.
+
+An approval may include a display-only `approvalTool` object with `name` and
+`arguments` for the exact pending operation. Common projections are `shell_exec`
+(command and options), `file_write` (path and content), `file_edit` (path,
+old_string, new_string and optional replace_all) and `file_multi_edit` (path
+and ordered edits). Keep additional permission details visible. If unavailable
+or unknown, show the original question. Only the owning session, turn, request
+and decision are submitted. Never echo a preview as tool input or approval
+authority. Notification feeds exclude tool arguments and content.
 
 Bound sessions accept POST actions `compact` (idle only) and `permission`
 (with `mode` set to `ask`, `guardian` or `full`). The same presets are

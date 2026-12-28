@@ -249,6 +249,12 @@ func (a *Adapter) beginDesktopHook(ctx context.Context, in desktopHookInput, ide
 	if h.question == nil || ctx.Err() != nil {
 		return nil
 	}
+	if kind == "commandExecution" {
+		var args struct{ Command string }
+		if json.Unmarshal(in.Input, &args) == nil {
+			attachCommandPreview(h.question, len(args.Command))
+		}
+	}
 	r.hooks = append(r.hooks, h)
 	return h
 }

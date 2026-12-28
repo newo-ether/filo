@@ -126,7 +126,7 @@ func (p *openCodeProvider) Page(ctx context.Context, id, cursor string) (protoco
 		if cursor != "" {
 			return page, nil
 		}
-		if err := p.live(ctx, &page, s); err != nil {
+		if err := p.live(ctx, &page, s, raw.Data); err != nil {
 			return protocol.ConversationPage{}, err
 		}
 		p.contextMeter(ctx, s, raw.Data).apply(page.Runtime)

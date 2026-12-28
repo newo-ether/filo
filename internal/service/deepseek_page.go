@@ -72,6 +72,12 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 	page.ImageRoot = row.Cwd
 	if cursor == "" && p.pool != nil {
 		row.runtime(&page, turn)
+		if q := page.Runtime.Question; q != nil && q.Approval != "" {
+			q.ApprovalTool = raw.approvalPreview(row.Question, turn)
+			if q.ApprovalTool != nil && q.ApprovalTool.Name != "shell_exec" {
+				q.Approval = "fileChange"
+			}
+		}
 		raw.Context.apply(page.Runtime)
 	}
 	return page, nil

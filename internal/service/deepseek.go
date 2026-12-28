@@ -173,9 +173,9 @@ type harnessMessage struct {
 	Source               struct{ Kind, RPCID string }
 }
 type harnessQuestion struct {
-	ID, Detail string
-	Approval   bool
-	Questions  []protocol.QuestionItem
+	ID, Detail, CallID, ToolName string
+	Approval                     bool
+	Questions                    []protocol.QuestionItem
 }
 
 func (row harnessSession) session() protocol.Session {
