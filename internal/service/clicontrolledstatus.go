@@ -38,6 +38,9 @@ func (s *CLIControlledSessions) nativeStatus(ctx context.Context, runtime func()
 			// nothing because they outlive their terminals.
 			processes, err := s.sharedFactory.tui(ctx)
 			probe = err == nil && len(processes) > 0
+			if !probe && s.writers.owners != nil {
+				probe = len(s.writers.owners(ctx)) > 0
+			}
 		}
 		if probe {
 			page, err := s.liveCatalog(ctx, "")

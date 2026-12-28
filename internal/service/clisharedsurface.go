@@ -20,6 +20,13 @@ func (s *CLIControlledSessions) Statuses(ctx context.Context, ids []string) ([]p
 			if snapshot, err := entry.sessions.Snapshot(id); err == nil && target.sameEntry(id, entry) {
 				status = statusFromRuntime(status, snapshot.Page.Runtime)
 			}
+		} else if s.writers.admitted(id) {
+			if current, err := s.Access(ctx, id); err == nil {
+				if v, err := s.reader.Statuses(ctx, []string{id}); err == nil && len(v) == 1 && v[0].ID == id && s.ValidateAccess(ctx, id, current.Binding) == nil {
+					status = v[0]
+					status.RequestID, status.Approval = "", false
+				}
+			}
 		}
 		result = append(result, status)
 	}
@@ -159,6 +166,9 @@ func (s *CLIControlledSessions) liveCatalog(ctx context.Context, cursor string) 
 		}
 		row.Access = &access
 		rows = append(rows, row)
+	}
+	if s.writers.owners != nil && s.sharedFactory != nil {
+		rows = append(rows, s.writerRows(ctx, seen)...)
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].UpdatedAt == rows[j].UpdatedAt {

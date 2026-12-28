@@ -33,6 +33,8 @@ type CLIControlledOptions struct {
 	// TUILiveness lists the live interactive codex terminals backing daemon
 	// threads. nil keeps the legacy catalog behaviour.
 	TUILiveness func(context.Context) ([]cliTUIProcess, error)
+	// WriterOwners is the platform's kernel-verified, live-only observation source.
+	WriterOwners func(context.Context) map[uint32]uint64
 }
 
 // CLIControlledSessions controls admitted executors and explicitly shared native
@@ -46,6 +48,7 @@ type CLIControlledSessions struct {
 	shared        *TaskSessions
 	sharedFactory *cliSharedFactory
 	catalogMu     sync.Mutex
+	writers       cliWriterCatalog
 }
 
 func NewCLIControlledSessions(options CLIControlledOptions) (*CLIControlledSessions, error) {
@@ -64,6 +67,7 @@ func NewCLIControlledSessions(options CLIControlledOptions) (*CLIControlledSessi
 	tasks.SetChangedHandler(options.OnChange)
 	surface := &CLIControlledSessions{TaskSessions: tasks, reader: options.Reader, metadata: options.Metadata,
 		factory: factory, scope: options.Scope}
+	surface.writers.owners = options.WriterOwners
 	if options.NativeHome != nil && options.Daemon != nil {
 		surface.sharedFactory = &cliSharedFactory{home: options.NativeHome, daemon: options.Daemon,
 			tui: options.TUILiveness, tasks: map[string]cliSharedRecord{}}
@@ -118,7 +122,7 @@ func (s *CLIControlledSessions) Access(ctx context.Context, id string) (protocol
 		return protocol.SessionAccess{}, err
 	}
 	if !owned {
-		return protocol.SessionAccess{}, protocol.ErrSessionGone
+		return s.writerAccess(ctx, id, scope)
 	}
 	access, err := s.TaskSessions.Access(ctx, id)
 	if err != nil {
@@ -265,6 +269,7 @@ func (s *CLIControlledSessions) Archive(ctx context.Context, id string) (string,
 }
 
 func (s *CLIControlledSessions) Close() {
+	s.writers.clear()
 	if s.metadata != nil {
 		s.metadata.Close()
 	}

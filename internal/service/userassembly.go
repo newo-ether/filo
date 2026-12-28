@@ -114,7 +114,7 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 				Directory: directory, Workspace: processWorkingDirectory(), Reader: cli, Metadata: metadata,
 				History: history.NewNativeHistory(home), Scope: scope, NativeHome: home,
 				Daemon:      existingCLIDaemon(socket, sid, home, verifyMetadata),
-				TUILiveness: cliTUIProcessSnapshot,
+				TUILiveness: cliTUIProcessSnapshot, WriterOwners: cliWriterOwners,
 				OnChange: func(session string) {
 					if changed != nil {
 						changed(id, session)

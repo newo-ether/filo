@@ -49,6 +49,11 @@ func (s *CLIControlledSessions) Read(ctx context.Context, id, cursor string, act
 	if err != nil {
 		return protocol.ConversationPage{}, err
 	}
+	// Observation is admitted only by a catalog scan. Never substitute a
+	// writer for a failed daemon call or resume the native thread.
+	if s.writers.admitted(id) && !s.isShared(id) {
+		return s.readWriter(ctx, id, cursor, activity, excluded)
+	}
 	// A known ID is not an admission. Only an existing live connection may
 	// supply the current page and the historical turns behind it.
 	target, entry, err := s.liveEntry(ctx, id)
