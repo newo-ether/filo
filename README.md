@@ -16,21 +16,21 @@ Choose the clients you use under one Windows account and confirm. Setup verifies
 
 ## Install on Linux
 
-From an [extracted Linux bundle](docs/linux-installer.md#obtain-a-bundle), run the following as your **regular user** in a systemd session.
+On x86-64 or ARM64, run this as your **regular user** in a systemd session. No sudo is needed.
 
 ```sh
-sh ./install.sh --offline .
+curl -fsSL https://raw.githubusercontent.com/newo-ether/filo/main/install.sh | sh
 ```
 
 Select clients with **Space** and confirm with **Enter**. You can also use **Settings → Remote** in a Linux build of Agora Desktop that bundles Filo.
 
-> **Release availability** · Version 0.5.2 ships Windows assets only. To try the newest integrations on `main`, [build the Linux bundle](docs/linux-installer.md#obtain-a-bundle) or [build the Windows bundle](#build-an-offline-windows-bundle).
+**Already have the offline bundle?** Extract [filo-linux.tar.gz](https://github.com/newo-ether/filo/releases/latest/download/filo-linux.tar.gz), open the extracted directory and run `sh ./install.sh --offline .`. See [Linux setup](docs/linux-installer.md) for prerequisites and service controls.
 
 ## Connect your phone
 
 1. Open **Remote** in Agora, add a device and give it a name.
 2. Enter the computer's reachable address, for example `http://100.64.0.12:7435`. Replace the example IP with your own. Use the port shown by setup.
-3. Paste the private access token. Windows prints it after setup. On Linux, run the `pair` command shown by the installer.
+3. Paste the private access token. Windows prints it after setup. On Linux, run the `pair` command shown by the installer. If you use Agora Desktop, you can instead scan its pairing code in **Settings → Remote** and review the address before saving. Keep the code private.
 4. Start your coding client as usual. Select the device and client in Agora, then open a session.
 
 Keep the token and installer output private. New installations listen on all IPv4 interfaces by default. Restrict access to trusted peers. The Windows installer manages a tailnet-only firewall rule. Linux keeps your existing firewall rules.
