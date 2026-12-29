@@ -48,6 +48,15 @@ func nativeStatus(id string, active bool) protocol.SessionStatus {
 	return protocol.SessionStatus{ID: id, Status: &status}
 }
 
+func (r openCodeSession) status() protocol.SessionStatus {
+	turn := r.activeTurn()
+	v := nativeStatus(r.ID, turn != "")
+	if turn != "" {
+		v.ActiveTurnID = &turn
+	}
+	return v
+}
+
 func (p *openCodeProvider) Statuses(ctx context.Context, ids []string) ([]protocol.SessionStatus, error) {
 	var rows []protocol.SessionStatus
 	for _, id := range ids {
@@ -58,11 +67,9 @@ func (p *openCodeProvider) Statuses(ctx context.Context, ids []string) ([]protoc
 			}
 			continue
 		}
-		turn := r.activeTurn()
-		v := nativeStatus(id, turn != "")
-		if turn != "" {
-			v.ActiveTurnID = &turn
-			if request, err := p.pending(ctx, r, turn, []openCodeMessage{}); err == nil && request != nil {
+		v := r.status()
+		if v.ActiveTurnID != nil {
+			if request, err := p.pending(ctx, r, *v.ActiveTurnID, []openCodeMessage{}); err == nil && request != nil {
 				v.RequestID, v.Approval = request.question.ID, request.question.Approval != ""
 			}
 		} else if r.Time.Busy > 0 {
@@ -72,6 +79,14 @@ func (p *openCodeProvider) Statuses(ctx context.Context, ids []string) ([]protoc
 		rows = append(rows, v)
 	}
 	return rows, nil
+}
+
+func (r harnessSession) status() protocol.SessionStatus {
+	v := nativeStatus(r.SessionID, r.Running)
+	if r.Running && r.Question != nil {
+		v.RequestID, v.Approval = r.Question.ID, r.Question.Approval
+	}
+	return v
 }
 
 func (p *harnessProvider) Statuses(ctx context.Context, ids []string) ([]protocol.SessionStatus, error) {
@@ -88,11 +103,7 @@ func (p *harnessProvider) Statuses(ctx context.Context, ids []string) ([]protoco
 		if !wanted[r.SessionID] {
 			continue
 		}
-		v := nativeStatus(r.SessionID, r.Running)
-		if r.Running && r.Question != nil {
-			v.RequestID, v.Approval = r.Question.ID, r.Question.Approval
-		}
-		rows = append(rows, v)
+		rows = append(rows, r.status())
 	}
 	return rows, nil
 }

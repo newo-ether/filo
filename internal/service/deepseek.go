@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"sort"
+	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -100,44 +100,23 @@ func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.
 }
 
 func harnessCatalog(items []harnessSession, cursor string) (protocol.SessionPage, error) {
-	var page protocol.SessionPage
-	from := 0
-	if cursor != "" {
-		for from < len(items) && items[from].SessionID != cursor {
-			from++
-		}
-		if from == len(items) {
-			return page, sourceAccessChanged()
-		}
+	rows, err := catalogFrom(items, cursor, func(r *harnessSession) string { return r.SessionID })
+	if err != nil {
+		return protocol.SessionPage{}, err
 	}
-	page.Sessions = []protocol.Session{}
-	parents := make(map[string]bool)
-	for _, item := range items {
-		if item.ParentSessionID != "" {
-			parents[item.ParentSessionID] = true
-		}
-	}
-	for _, item := range items[from:] {
+	parents := catalogParents(items, func(r *harnessSession) string { return r.ParentSessionID })
+	page := protocol.SessionPage{Sessions: []protocol.Session{}}
+	for _, item := range rows {
 		if item.Blank && !item.Running && !item.Compacting && len(item.Queue) == 0 && item.Question == nil && !parents[item.SessionID] {
 			continue
 		}
 		if !validSessionRef(item.SessionID) {
 			return protocol.SessionPage{}, sourceUnsupported()
 		}
-		if len(page.Sessions) == 50 {
-			page.NextCursor = &item.SessionID
+		if catalogFull(&page, item.SessionID) {
 			break
 		}
-		page.Sessions = append(page.Sessions, item.session())
-		if item.Running {
-			status := "active"
-			v := protocol.SessionStatus{ID: item.SessionID, Status: &status}
-			if item.Question != nil {
-				v.RequestID = item.Question.ID
-				v.Approval = item.Question.Approval
-			}
-			page.Statuses = append(page.Statuses, v)
-		}
+		appendCatalogSession(&page, item.session(), item.status())
 	}
 	return page, nil
 }
@@ -239,12 +218,8 @@ func (p *harnessProvider) rows(ctx context.Context) ([]harnessSession, error) {
 			result = append(result, row)
 		}
 	}
-	sort.Slice(result, func(i, j int) bool {
-		a, b := result[i], result[j]
-		if a.UpdatedAt == b.UpdatedAt {
-			return a.SessionID < b.SessionID
-		}
-		return a.UpdatedAt > b.UpdatedAt
+	sortNativeCatalog(result, func(r *harnessSession) (time.Time, string) {
+		return time.UnixMilli(r.UpdatedAt), r.SessionID
 	})
 	return result, nil
 }

@@ -66,17 +66,12 @@ func (p *openCodeProvider) Catalog(ctx context.Context, cursor string) (protocol
 	if err := p.request(ctx, "session"+openCodeQuery(cursor), nil, &raw); err != nil {
 		return page, err
 	}
-	if raw.Data == nil || raw.Cursor == nil || len(raw.Data) > 50 {
+	if raw.Data == nil || raw.Cursor == nil || len(raw.Data) > providerCatalogLimit {
 		return page, sourceUnsupported()
 	}
 	page.NextCursor = raw.Cursor.Next
 	page.Sessions = make([]protocol.Session, 0, len(raw.Data))
-	parents := make(map[string]bool)
-	for _, row := range raw.Data {
-		if row.ParentID != "" {
-			parents[row.ParentID] = true
-		}
-	}
+	parents := catalogParents(raw.Data, func(r *openCodeSession) string { return r.ParentID })
 	for _, row := range raw.Data {
 		if !validSessionRef(row.ID) {
 			return protocol.SessionPage{}, errors.New("Invalid OpenCode session")
@@ -84,15 +79,7 @@ func (p *openCodeProvider) Catalog(ctx context.Context, cursor string) (protocol
 		if !parents[row.ID] && p.blankSession(ctx, row) {
 			continue
 		}
-		if row.Title == "" {
-			row.Title = row.ID
-		}
-		page.Sessions = append(page.Sessions, row.session())
-		if row.Time.Busy > row.Time.Idle {
-			status := "active"
-			turn := row.activeTurn()
-			page.Statuses = append(page.Statuses, protocol.SessionStatus{ID: row.ID, Status: &status, ActiveTurnID: &turn})
-		}
+		appendCatalogSession(&page, row.session(), row.status())
 	}
 	return page, nil
 }

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -273,6 +272,10 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 	if err != nil {
 		return page, err
 	}
+	return d.catalog(p.kind, cursor)
+}
+
+func (d gravityDirectory) catalog(kind, cursor string) (protocol.SessionPage, error) {
 	rows := make([]gravityRow, 0, len(d.rows))
 	for _, r := range d.rows {
 		if r.emptyDraft() {
@@ -280,33 +283,19 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 		}
 		rows = append(rows, r)
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.updated().Equal(b.updated()) {
-			return a.id < b.id
-		}
-		return a.updated().After(b.updated())
-	})
-	page.Sessions = []protocol.Session{}
+	sortNativeCatalog(rows, func(r *gravityRow) (time.Time, string) { return r.updated(), r.id })
+	rows, err := catalogFrom(rows, cursor, func(r *gravityRow) string { return r.id })
+	if err != nil {
+		return protocol.SessionPage{}, err
+	}
+	page := protocol.SessionPage{Sessions: []protocol.Session{}}
 	for _, r := range rows {
-		if cursor != "" && r.id != cursor {
-			continue
-		}
-		cursor = ""
-		if len(page.Sessions) == 50 {
-			page.NextCursor = &r.id
+		if catalogFull(&page, r.id) {
 			break
 		}
 		s := r.session()
-		s.Access = r.sessionGrant(d.scope, p.kind)
-		page.Sessions = append(page.Sessions, s)
-		if r.active() {
-			status := "active"
-			page.Statuses = append(page.Statuses, protocol.SessionStatus{ID: r.id, Status: &status})
-		}
-	}
-	if cursor != "" {
-		return protocol.SessionPage{}, sourceAccessChanged()
+		s.Access = r.sessionGrant(d.scope, kind)
+		appendCatalogSession(&page, s, nativeStatus(r.id, r.active()))
 	}
 	return page, nil
 }

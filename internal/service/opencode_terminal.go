@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -97,12 +97,8 @@ func (p *terminalService) do(ctx context.Context, method, path string, input, ou
 			}
 			data.Data = append(data.Data, item.Data)
 		}
-		sort.Slice(data.Data, func(i, j int) bool {
-			a, b := data.Data[i], data.Data[j]
-			if a.Time.Updated == b.Time.Updated {
-				return a.ID < b.ID
-			}
-			return a.Time.Updated > b.Time.Updated
+		sortNativeCatalog(data.Data, func(r *openCodeSession) (time.Time, string) {
+			return time.UnixMilli(r.Time.Updated), r.ID
 		})
 		return nil
 	}
