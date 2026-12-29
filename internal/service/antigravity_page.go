@@ -273,6 +273,7 @@ func (p *gravityProvider) Page(ctx context.Context, id, cursor string) (protocol
 	}
 	if cursor == "" {
 		page.Runtime = p.runtime(ctx, row, steps, models)
+		projectActiveInput(page.Runtime, page.Messages)
 	}
 	return page, nil
 }
@@ -333,7 +334,6 @@ func (p *gravityProvider) runtime(ctx context.Context, r gravityRow, steps []gra
 	if r.active() {
 		rt.Status = "active"
 		rt.ActiveTurnID, rt.Question = r.activeRequest(steps)
-		rt.ActiveTurnHasUserMessage = protocol.Known(len(steps) > 0)
 	}
 	return rt
 }

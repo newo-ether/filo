@@ -121,6 +121,25 @@ func projectOpenCode(page *protocol.ConversationPage, rows []openCodeMessage) er
 	}
 	return nil
 }
+
+// The newest-first native page can end with an idle event that has no
+// display row. Never relabel the previous prompt across that edge when the
+// session's busy time advances before the next message arrives.
+func (row openCodeSession) activeInput(messages []openCodeMessage) string {
+	for _, m := range messages {
+		switch m.Type {
+		case "idle":
+			return ""
+		case "user":
+			if row.Time.Idle > 0 && (m.Time.Created == nil || *m.Time.Created <= row.Time.Idle) {
+				return ""
+			}
+			return m.ID
+		}
+	}
+	return ""
+}
+
 func (p *openCodeProvider) live(ctx context.Context, page *protocol.ConversationPage, row openCodeSession, messages []openCodeMessage) error {
 	title := row.session().Title
 	r := &protocol.Runtime{Status: "idle", Title: &title}
@@ -136,10 +155,12 @@ func (p *openCodeProvider) live(ctx context.Context, page *protocol.Conversation
 		return nil
 	}
 	r.Status, r.ActiveTurnID = "active", &turn
-	r.ActiveTurnHasUserMessage = protocol.Known(true)
 	for i := len(page.Messages) - 1; i >= 0; i-- {
 		m := &page.Messages[i]
 		if m.Timestamp < protocol.Number(row.Time.Busy) && m.Role == "assistant" {
+			break
+		}
+		if m.Role == "user" && m.ID != row.activeInput(messages) {
 			break
 		}
 		if m.Compaction == "running" {
@@ -150,6 +171,7 @@ func (p *openCodeProvider) live(ctx context.Context, page *protocol.Conversation
 			break
 		}
 	}
+	projectActiveInput(r, page.Messages)
 	path := "session/" + url.PathEscape(row.ID)
 	var inbox struct{ Data []codeInbox }
 	if err := p.request(ctx, path+"/inbox", nil, &inbox); err != nil {

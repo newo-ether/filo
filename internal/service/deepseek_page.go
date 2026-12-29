@@ -81,6 +81,7 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 // later. Update the original timeline item without duplicating its message.
 func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, error) {
 	turn := ""
+	pendingUser := -1
 	tools := make(map[string]int)
 	compact := -1
 	for _, record := range raw.Records {
@@ -104,7 +105,13 @@ func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, e
 		}
 		if data.Turn > 0 {
 			turn = strconv.Itoa(data.Turn)
+			// Some owners append user/message immediately before turn/start.
+			// Replace only that provisional ID, never a previous turn's input.
+			if e.Type == "turn/start" && pendingUser >= 0 {
+				page.Messages[pendingUser].TurnID = turn
+			}
 		}
+		pendingUser = -1
 		seq := "event-" + strconv.FormatInt(e.Seq, 10)
 		switch e.Type {
 		case "turn/end":
@@ -118,6 +125,7 @@ func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, e
 			}
 			if turn == "" {
 				turn = data.ID
+				pendingUser = len(page.Messages)
 			}
 			appendNativeText(page, data.ID, "user", textContent(data.Content), e.Time)
 			m := &page.Messages[len(page.Messages)-1]
@@ -194,7 +202,7 @@ func (row harnessSession) runtime(page *protocol.ConversationPage, turn string, 
 	if row.Running && turn != "" {
 		r.ActiveTurnID = &turn
 		r.Status = "active"
-		r.ActiveTurnHasUserMessage = protocol.Known(true)
+		projectActiveInput(r, page.Messages)
 		if q := row.Question; q != nil && q.ID != "" {
 			if q.Approval {
 				// NewApproval uses the kind for both the request and its item header.

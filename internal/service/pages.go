@@ -66,6 +66,19 @@ func cursorPrefix(layer string) string {
 	return "filo.page." + layer + "."
 }
 
+// A running owner, a queued prompt or a tool step alone cannot establish
+// that the user row exists. Preserve positive same-owner evidence when the
+// next transport layer splits the original page before that row.
+func projectActiveInput(runtime *protocol.Runtime, messages []protocol.Message) {
+	hasUser := runtime.ActiveTurnHasUserMessage.Known && runtime.ActiveTurnHasUserMessage.Value
+	if !hasUser && runtime.ActiveTurnID != nil && *runtime.ActiveTurnID != "" {
+		hasUser = slices.ContainsFunc(messages, func(m protocol.Message) bool {
+			return m.Role == "user" && m.TurnID == *runtime.ActiveTurnID
+		})
+	}
+	runtime.ActiveTurnHasUserMessage = protocol.Known(hasUser)
+}
+
 // ReadConversationPage pages by native message identity inside large native
 // turns without changing stored history.
 func ReadConversationPage(ctx context.Context, source ConversationReader, id, cursor string,
@@ -112,16 +125,7 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 		runtime := *page.Runtime
 		settleInterruptedCompactions(page.Messages, runtime)
 		runtime.ServiceTierKnown = protocol.Known(runtime.ServiceTier.Known)
-		hasUserMessage := runtime.ActiveTurnHasUserMessage.Known && runtime.ActiveTurnHasUserMessage.Value
-		if !hasUserMessage && runtime.ActiveTurnID != nil {
-			for _, message := range page.Messages {
-				if message.Role == "user" && message.TurnID == *runtime.ActiveTurnID {
-					hasUserMessage = true
-					break
-				}
-			}
-		}
-		runtime.ActiveTurnHasUserMessage = protocol.Known(hasUserMessage)
+		projectActiveInput(&runtime, page.Messages)
 		page.Runtime = &runtime
 	}
 	// Long native text remains fully readable; only its transport is segmented.

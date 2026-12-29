@@ -68,6 +68,11 @@ Never fill a missing number from the model name, cumulative billing, an older
 page, another profile or another session. Keep message-specific usage separate.
 A failed optional measurement must leave the conversation readable.
 
+For active turns, preserve the owner's actual run status independently of
+the input indicator. DeepSeek, OpenCode and Antigravity require a projected
+user message on the active turn before reporting `activeTurnHasUserMessage`.
+Filo retains that evidence when splitting a large response across pages.
+
 ## Adding a provider
 
 1. Register a family, origin, capability ceiling and factory in `sourceProfiles`.
