@@ -190,8 +190,7 @@ func projectGravity(page *protocol.ConversationPage, r gravityRow, start int, st
 			if text == "" {
 				continue
 			}
-			m := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: id, NativeID: id, TurnID: turn, Timestamp: at, Role: "user", ClientID: nativeClientID(u.ClientMessageID)}, Text: protocol.Text(text)}
-			page.Messages = append(page.Messages, m)
+			sourceInput{ID: id, ClientID: u.ClientMessageID, Text: text}.appendMessage(page, turn, at)
 			continue
 		case s.PlannerResponse != nil:
 			text := s.PlannerResponse.ModifiedResponse

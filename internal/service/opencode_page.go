@@ -69,8 +69,7 @@ func projectOpenCode(page *protocol.ConversationPage, rows []openCodeMessage) er
 		switch row.Type {
 		case "user":
 			turn = row.ID
-			appendNativeText(page, row.ID, row.Type, row.Text, at)
-			page.Messages[len(page.Messages)-1].ClientID = nativeClientID(row.Metadata.FiloClientID)
+			sourceInput{ID: row.ID, ClientID: row.Metadata.FiloClientID, Text: row.Text}.appendMessage(page, turn, at)
 		case "assistant":
 			if turn == "" {
 				turn = row.ID
@@ -179,11 +178,7 @@ func (p *openCodeProvider) live(ctx context.Context, page *protocol.Conversation
 	}
 	for _, v := range inbox.Data {
 		if v.Type == "user" && v.SessionID == row.ID {
-			entry := protocol.QueuedInput{ID: v.ID, Text: protocol.Text(v.Payload.Text)}
-			if c := nativeClientID(v.Payload.Metadata.FiloClientID); c != nil {
-				entry.ClientID = *c
-			}
-			page.Queued = append(page.Queued, entry)
+			sourceInput{ID: v.ID, ClientID: v.Payload.Metadata.FiloClientID, Text: v.Payload.Text}.appendQueued(page)
 		}
 	}
 	pending, err := p.pending(ctx, row, turn, messages)

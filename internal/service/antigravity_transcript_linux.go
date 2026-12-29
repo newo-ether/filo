@@ -144,8 +144,7 @@ func projectTerminal(page *protocol.ConversationPage, session string, records []
 		at := protocol.Number(r.Created.UnixMilli())
 		if input := r.prompt(); input != "" {
 			turn = id
-			page.Messages = append(page.Messages, protocol.Message{MessageIdentity: protocol.MessageIdentity{
-				ID: id, NativeID: id, TurnID: turn, Timestamp: at, Role: "user"}, Text: protocol.Text(input)})
+			sourceInput{ID: id, Text: input}.appendMessage(page, turn, at)
 			continue
 		}
 		if r.Source != "MODEL" || r.Type != "PLANNER_RESPONSE" || r.Status != "DONE" {

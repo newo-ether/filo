@@ -77,6 +77,10 @@ func (p *harnessProvider) Page(ctx context.Context, id, cursor string) (protocol
 	return page, nil
 }
 
+func (m harnessMessage) input(id string) sourceInput {
+	return sourceInput{ID: id, ClientID: m.Source.RPCID, Text: textContent(m.Content)}
+}
+
 // Native tool calls have separate completion records, sometimes many records
 // later. Update the original timeline item without duplicating its message.
 func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, error) {
@@ -127,10 +131,7 @@ func projectHarness(page *protocol.ConversationPage, raw harnessPage) (string, e
 				turn = data.ID
 				pendingUser = len(page.Messages)
 			}
-			appendNativeText(page, data.ID, "user", textContent(data.Content), e.Time)
-			m := &page.Messages[len(page.Messages)-1]
-			m.TurnID = turn
-			m.ClientID = nativeClientID(data.Source.RPCID)
+			data.input(data.ID).appendMessage(page, turn, e.Time)
 		case "assistant/message":
 			msg := data.Message
 			if msg.Role != "assistant" || msg.ID == "" {
@@ -231,10 +232,6 @@ func (row harnessSession) runtime(page *protocol.ConversationPage, turn string, 
 		if id == "" {
 			continue
 		}
-		q := protocol.QueuedInput{ID: id, Text: protocol.Text(textContent(item.Content))}
-		if client := nativeClientID(item.Source.RPCID); client != nil {
-			q.ClientID = *client
-		}
-		page.Queued = append(page.Queued, q)
+		item.input(id).appendQueued(page)
 	}
 }

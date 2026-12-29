@@ -2,10 +2,12 @@ package service
 
 import (
 	"encoding/json"
-	"github.com/newo-ether/filo/internal/protocol"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 // Project a native assistant's ordered content into stable timeline items.
@@ -33,12 +35,53 @@ func nativeTimestamp(v *int64) protocol.Number {
 	}
 	return protocol.Number(*v)
 }
+
+type textPart struct {
+	Type string
+	Text string
+}
+
+func textContent(parts []textPart) string {
+	var text strings.Builder
+	for _, part := range parts {
+		if part.Type == "text" {
+			text.WriteString(part.Text)
+		}
+	}
+	return text.String()
+}
+
+// A queued item has its own ID. Only the provider can assign a message
+// to a native turn, and only an echoed client UUID can reconcile the two.
+type sourceInput struct {
+	ID, ClientID, Text string
+}
+
+func (input sourceInput) appendMessage(page *protocol.ConversationPage, turn string, at protocol.Number) {
+	page.Messages = append(page.Messages, protocol.Message{
+		MessageIdentity: protocol.MessageIdentity{
+			ID: input.ID, NativeID: input.ID, Role: "user", TurnID: turn,
+			ClientID: nativeClientID(input.ClientID), Timestamp: at,
+		},
+		Text: protocol.Text(input.Text),
+	})
+}
+
+func (input sourceInput) appendQueued(page *protocol.ConversationPage) {
+	q := protocol.QueuedInput{ID: input.ID, Text: protocol.Text(input.Text)}
+	if client := nativeClientID(input.ClientID); client != nil {
+		q.ClientID = *client
+	}
+	page.Queued = append(page.Queued, q)
+}
+
 func nativeClientID(id string) *string {
 	if !uuidPattern.MatchString(id) {
 		return nil
 	}
 	return &id
 }
+
 func appendSourceParts(page *protocol.ConversationPage, nativeID, turn string, at protocol.Number, parts []sourcePart) {
 	if turn == "" {
 		turn = nativeID

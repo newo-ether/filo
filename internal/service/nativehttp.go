@@ -154,26 +154,3 @@ func snapshotCapabilities() protocol.AdapterCapabilities {
 	return protocol.AdapterCapabilities{History: true, HistoryMode: "bounded", Live: true, LazyMessages: true,
 		ActiveSend: "unsupported", Settings: []string{}, Controls: &protocol.SessionControls{}}
 }
-
-type textPart struct {
-	Type string
-	Text string
-}
-
-func textContent(parts []textPart) string {
-	var text bytes.Buffer
-	for _, part := range parts {
-		if part.Type == "text" {
-			text.WriteString(part.Text)
-		}
-	}
-	return text.String()
-}
-func appendNativeText(page *protocol.ConversationPage, id, role, text string, at protocol.Number) {
-	turn := id
-	if role == "assistant" && len(page.Messages) > 0 {
-		turn = page.Messages[len(page.Messages)-1].TurnID
-	}
-	page.Messages = append(page.Messages, protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: id, NativeID: id,
-		TurnID: turn, Role: role, Timestamp: at}, Text: protocol.Text(text)})
-}
