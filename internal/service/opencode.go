@@ -71,11 +71,17 @@ func (p *openCodeProvider) Catalog(ctx context.Context, cursor string) (protocol
 	}
 	page.NextCursor = raw.Cursor.Next
 	page.Sessions = make([]protocol.Session, 0, len(raw.Data))
+	parents := make(map[string]bool)
+	for _, row := range raw.Data {
+		if row.ParentID != "" {
+			parents[row.ParentID] = true
+		}
+	}
 	for _, row := range raw.Data {
 		if !validSessionRef(row.ID) {
 			return protocol.SessionPage{}, errors.New("Invalid OpenCode session")
 		}
-		if p.blankSession(ctx, row) {
+		if !parents[row.ID] && p.blankSession(ctx, row) {
 			continue
 		}
 		if row.Title == "" {

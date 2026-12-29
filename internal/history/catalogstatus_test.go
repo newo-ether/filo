@@ -70,6 +70,12 @@ func TestCatalogDraftCanBeRenamedAndNeverMasksNativeItems(t *testing.T) {
 		}
 	})
 	check(0)
+	f.write(t, Catalog, func(db *sql.DB) {
+		if _, err := db.Exec("UPDATE threads SET first_user_message=NULL, preview=char(9,10,13,32)"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	check(0)
 	f.write(t, History, func(db *sql.DB) {
 		if _, err := db.Exec("ALTER TABLE thread_items RENAME TO hidden_items"); err != nil {
 			t.Fatal(err)

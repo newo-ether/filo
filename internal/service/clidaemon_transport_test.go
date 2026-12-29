@@ -166,7 +166,10 @@ func TestCLIDaemonFollowRejectsUnloadedThreadWithoutResume(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	want := []string{"initialize", "initialized", "thread/loaded/list", "thread/read", "initialize", "initialized", "thread/loaded/list"}
+	// No preview on the first read requires one turn summary. Once unloaded,
+	// the follow path must still stop at the catalog without any thread RPC.
+	want := []string{"initialize", "initialized", "thread/loaded/list", "thread/read", "thread/turns/list",
+		"initialize", "initialized", "thread/loaded/list"}
 	if !reflect.DeepEqual(f.methods, want) {
 		t.Fatalf("native operations=%v", f.methods)
 	}

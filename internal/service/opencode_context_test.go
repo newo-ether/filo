@@ -22,7 +22,7 @@ func (c *codeContextReader) request(_ context.Context, path string, _ any, out a
 	case "model":
 		raw = `{"data":[{"id":"m","providerID":"other","limit":{"context":4}},{"id":"m","providerID":"lab","limit":{"context":1048576}}]}`
 	case "session?limit=50&order=desc":
-		raw = `{"data":[{"id":"blank","title":"custom"},{"id":"new","title":"New Chat"},{"id":"active","time":{"busy":1}},{"id":"history","tokens":{"input":3}},{"id":"unknown"}],"cursor":{"next":"next"}}`
+		raw = `{"data":[{"id":"blank","title":"custom"},{"id":"new","title":"New Chat","parentId":"parent"},{"id":"active","time":{"busy":1}},{"id":"history","tokens":{"input":3}},{"id":"unknown"},{"id":"parent"}],"cursor":{"next":"next"}}`
 	case "session/blank/message?limit=1&order=desc":
 		raw = `{"data":[],"cursor":{}}`
 	case "session/new/message?limit=1&order=desc":
@@ -65,7 +65,8 @@ func TestOpenCodeCatalogChecksOnlyUnprovenSessions(t *testing.T) {
 	c := &codeContextReader{}
 	p := openCodeProvider{c}
 	page, err := p.Catalog(context.Background(), "")
-	if err != nil || len(page.Sessions) != 4 || page.Sessions[0].ID != "new" || page.Sessions[3].ID != "unknown" || len(page.Statuses) != 1 || page.NextCursor == nil || *page.NextCursor != "next" || c.calls != 4 {
+	if err != nil || len(page.Sessions) != 5 || page.Sessions[0].ID != "new" || page.Sessions[3].ID != "unknown" || page.Sessions[4].ID != "parent" ||
+		len(page.Statuses) != 1 || page.NextCursor == nil || *page.NextCursor != "next" || c.calls != 4 {
 		t.Fatal(page, err, c.calls)
 	}
 }

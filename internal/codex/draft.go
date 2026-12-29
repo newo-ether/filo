@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"strings"
 	"time"
 
 	"github.com/newo-ether/filo/internal/nativejson"
@@ -10,7 +11,7 @@ import (
 // itself would also match image-only input, workers, and some older owners.
 // This probe never resumes a thread or reads the actual items.
 func EmptyThread(host hostReader, id string, preview *string, status *string) bool {
-	if preview == nil || *preview != "" || status == nil || *status != "idle" || id == "" {
+	if (preview != nil && strings.TrimSpace(*preview) != "") || status == nil || *status != "idle" || id == "" {
 		return false
 	}
 	request := map[string]any{"threadId": id, "limit": 1, "sortDirection": "desc", "itemsView": "summary"}

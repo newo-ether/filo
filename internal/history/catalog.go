@@ -67,7 +67,9 @@ func (history *NativeHistory) List(ctx context.Context, cursor string) (protocol
 	// rollout for each row. has_user_event alone is also zero on real chats.
 	draft := "0"
 	if columns["first_user_message"] && columns["tokens_used"] && columns["preview"] {
-		draft = "CASE WHEN tokens_used=0 AND first_user_message='' AND preview=''"
+		// Null previews and whitespace-only text can precede the first prompt.
+		// Never suppress a candidate without checking both native indexes.
+		draft = "CASE WHEN tokens_used=0 AND trim(coalesce(first_user_message,''),char(9,10,13,32))='' AND trim(coalesce(preview,''),char(9,10,13,32))=''"
 		if columns["has_user_event"] {
 			draft += " AND has_user_event=0"
 		}

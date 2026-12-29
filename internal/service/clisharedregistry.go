@@ -314,7 +314,7 @@ func cliLiveSession(value any, host interface {
 	updated, _ := thread["updatedAt"].(float64)
 	preview, known := nativejson.AsText(thread["preview"])
 	return protocol.Session{
-		Draft: known && codex.EmptyThread(host, id, &preview, &state),
+		Draft: (known || thread["preview"] == nil) && codex.EmptyThread(host, id, &preview, &state),
 		ID:    id, Title: protocol.Text(title), Cwd: nativejson.Text(thread["cwd"]),
 		UpdatedAt: updated, Status: protocol.Known(&state),
 	}, nil
