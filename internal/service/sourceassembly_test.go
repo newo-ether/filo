@@ -25,9 +25,10 @@ import (
 func TestAssemblyCodexIdentityMatchesDesktopCanonicalRule(t *testing.T) {
 	data, _ := json.Marshal([3]string{"codex", "scope-a", payloadSession})
 	digest := sha256.Sum256(data)
+	binding := sha256.Sum256(append([]byte("codex-cli-read-only:"), data...))
 	access := codexReadIdentity("scope-a", payloadSession)
 	if access.CanonicalSessionRef != base64.RawURLEncoding.EncodeToString(digest[:]) ||
-		access.NativeScopeID != "scope-a" || access.Binding == "" || access.Capabilities.IdleSend {
+		access.NativeScopeID != "scope-a" || access.Binding != base64.RawURLEncoding.EncodeToString(binding[:]) || access.Capabilities.IdleSend {
 		t.Fatalf("unexpected canonical access: %+v", access)
 	}
 	if access.CanonicalSessionRef == codexReadIdentity("scope-b", payloadSession).CanonicalSessionRef {

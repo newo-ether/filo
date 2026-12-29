@@ -71,10 +71,8 @@ func (sessions *DesktopSessions) CatalogAccess(ctx context.Context, id string) (
 }
 
 func publicAccess(id string, access desktopAccess) protocol.SessionAccess {
-	encoded, _ := json.Marshal([3]string{"codex", access.scope, id})
-	canonical := sha256.Sum256(encoded)
 	return protocol.SessionAccess{NativeScopeID: access.scope,
-		CanonicalSessionRef: base64.RawURLEncoding.EncodeToString(canonical[:]),
+		CanonicalSessionRef: codex.CanonicalSessionRef(access.scope, id),
 		Binding:             access.binding, Capabilities: access.capabilities}
 }
 

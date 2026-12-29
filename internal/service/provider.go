@@ -79,8 +79,8 @@ func providerAdapterFor(id string, p snapshotProvider, changed func(string, stri
 			changed(id, session)
 		}
 	}, caps}
-	a := Adapter{ID: id, Family: profile.family, Origin: profile.origin, Scope: p.Scope, Sessions: s, Capabilities: caps,
-		Status: func() AdapterStatus { return AdapterStatus{State: "connected"} }}
+	a := sourceAdapter(id, Adapter{Scope: p.Scope, Sessions: s, Capabilities: caps,
+		Status: func() AdapterStatus { return AdapterStatus{State: "connected"} }})
 	if limited, ok := p.(providerLiveLimits); ok {
 		a.CapabilitySource = limited.liveCapabilities
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/newo-ether/filo/internal/sessions"
 	"github.com/newo-ether/filo/internal/uploads"
@@ -41,9 +42,8 @@ func (s *privateTaskSource) Access(ctx context.Context, id string) (protocol.Ses
 	if !access.Capabilities.Live {
 		s.admitIdle(ctx, id, &access)
 	}
-	identity := codexReadIdentity(before, id)
 	access.NativeScopeID = before
-	access.CanonicalSessionRef = identity.CanonicalSessionRef
+	access.CanonicalSessionRef = codex.CanonicalSessionRef(before, id)
 	return access, nil
 }
 
@@ -310,12 +310,12 @@ var _ AttachmentSource = (*privateTaskSource)(nil)
 func privateDesktopAdapter(surface *TaskSessions, scope func(context.Context) (string, error),
 	usage func(context.Context) (protocol.AccountUsage, error), status func() AdapterStatus,
 	shim func() bool, uploads *uploads.Store) Adapter {
-	return Adapter{
-		ID: codexDesktopSource, Family: "codex", Origin: "desktop", Scope: scope,
+	return sourceAdapter(codexDesktopSource, Adapter{
+		Scope:    scope,
 		Sessions: &privateTaskSource{TaskSessions: surface, scope: scope, shim: shim, uploads: uploads}, Usage: usage,
 		Capabilities:     desktopSourceCapabilities(true),
 		Uploads:          uploads,
 		CapabilitySource: desktopCapabilitySource(shim),
 		Status:           status,
-	}
+	})
 }

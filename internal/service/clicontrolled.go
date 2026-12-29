@@ -138,8 +138,7 @@ func (s *CLIControlledSessions) Access(ctx context.Context, id string) (protocol
 	if err != nil || after != scope {
 		return protocol.SessionAccess{}, codexcli.ErrUnavailable
 	}
-	identity := codexReadIdentity(scope, id)
-	access.NativeScopeID, access.CanonicalSessionRef = scope, identity.CanonicalSessionRef
+	access.NativeScopeID, access.CanonicalSessionRef = scope, codex.CanonicalSessionRef(scope, id)
 	access.Binding = s.TaskSessions.taskBinding(id, "cli-scope", scope, access.Binding)
 	return access, protocol.ValidateScope(ctx)
 }

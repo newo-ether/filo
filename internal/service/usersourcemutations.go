@@ -44,7 +44,7 @@ func (source *userSource) create(ctx context.Context, text string, ids []string,
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return protocol.Session{}, protocol.SendReceipt{}, err
 	}
-	if !validSessionRef(value.ID) || !validInputReceipt(value.SendReceipt, clientID, sourceProfiles[source.id].open != nil) {
+	if !validSessionRef(value.ID) || !validInputReceipt(value.SendReceipt, clientID, sourceProfiles[source.id].receipts == observedSendAndCreate) {
 		return protocol.Session{}, protocol.SendReceipt{}, errors.New("Unconfirmed private source creation")
 	}
 	if err := source.checkScope(ctx, scope); err != nil {
@@ -94,8 +94,8 @@ func (source *userSource) send(ctx context.Context, id, text string, ids []strin
 	if err := json.Unmarshal(raw, &receipt); err != nil {
 		return protocol.SendReceipt{}, err
 	}
-	profile := sourceProfiles[source.id]
-	if !validInputReceipt(receipt, clientID, profile.open != nil || profile.family == "claude") {
+	policy := sourceProfiles[source.id].receipts
+	if !validInputReceipt(receipt, clientID, policy == observedSend || policy == observedSendAndCreate) {
 		return protocol.SendReceipt{}, errors.New("Unconfirmed private source input")
 	}
 	return receipt, nil

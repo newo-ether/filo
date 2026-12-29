@@ -3,10 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -126,7 +123,7 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 				return nil, err
 			}
 			assembly.cliControl = control
-			assembly.adapters = append(assembly.adapters, Adapter{ID: id, Family: "codex", Origin: "cli",
+			assembly.adapters = append(assembly.adapters, sourceAdapter(id, Adapter{
 				Scope: scope, Sessions: &sourceReader{SessionAPI: control, scope: scope}, Capabilities: control.Capabilities(),
 				Usage: control.Usage,
 				Status: func() AdapterStatus {
@@ -134,7 +131,7 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 					defer cancel()
 					return control.Status(ctx)
 				},
-			})
+			}))
 		case claudeCodeSource, claudeDesktopSource:
 			address, err := configuredClaudeBridge(config)
 			if err != nil {
@@ -151,9 +148,9 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 				assembly.close()
 				return nil, err
 			}
-			origin, publicOrigin := "terminal", "cli"
+			origin := "terminal"
 			if id == claudeDesktopSource {
-				origin, publicOrigin = "desktop", "desktop"
+				origin = "desktop"
 			}
 			bridge, err := claude.New(claude.Config{Token: secret, NativeScopeID: scope, Origin: origin,
 				OnChange: func(session string) {
@@ -202,20 +199,15 @@ func assembleUserSources(config map[string]any, directory, token string, changed
 					return control.Status()
 				}
 			}
-			assembly.adapters = append(assembly.adapters, Adapter{ID: id, Family: "claude", Origin: publicOrigin,
+			assembly.adapters = append(assembly.adapters, sourceAdapter(id, Adapter{
 				NativeScopeID: scope, Sessions: surface, Capabilities: caps, Status: status,
-			})
+			}))
 		}
 	}
 	if len(claudeSurfaces) > 0 {
 		assembly.bridge = claude.SharedBridge(claudeSurfaces...)
 	}
 	return assembly, nil
-}
-
-func sourceHistoryCaps(live bool) protocol.AdapterCapabilities {
-	return protocol.AdapterCapabilities{History: true, Live: live, LazyMessages: true,
-		HistoryMode: "bounded", ActiveSend: "unsupported", Settings: []string{}}
 }
 
 func sourceStatus(state, reason string) AdapterStatus {
@@ -227,12 +219,9 @@ func sourceStatus(state, reason string) AdapterStatus {
 }
 
 func codexReadIdentity(scope, id string) protocol.SessionAccess {
-	data, _ := json.Marshal([3]string{"codex", scope, id})
-	canonical := sha256.Sum256(data)
-	binding := sha256.Sum256(append([]byte("codex-cli-read-only:"), data...))
-	return protocol.SessionAccess{NativeScopeID: scope,
-		CanonicalSessionRef: base64.RawURLEncoding.EncodeToString(canonical[:]),
-		Binding:             base64.RawURLEncoding.EncodeToString(binding[:]), Capabilities: sourceHistoryCaps(false)}
+	access := codex.ReadIdentity(scope, id)
+	access.Capabilities = codexcli.MetadataCapabilities(false)
+	return access
 }
 
 // A peer's matching home string is insufficient. Derive both identities from

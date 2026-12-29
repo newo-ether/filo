@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/codexcli"
 	"github.com/newo-ether/filo/internal/protocol"
 )
@@ -53,11 +54,10 @@ func (s *CLIControlledSessions) sharedCatalogAccess(ctx context.Context, id stri
 	if !access.Capabilities.Live || !s.sameTerminal(id) {
 		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
-	identity := codexReadIdentity(scope, id)
 	caps := s.Capabilities()
 	access.Capabilities.Models, access.Capabilities.Usage = caps.Models, caps.Usage
 	access.Capabilities.CodexControls = caps.CodexControls && access.Capabilities.Live
-	access.NativeScopeID, access.CanonicalSessionRef = scope, identity.CanonicalSessionRef
+	access.NativeScopeID, access.CanonicalSessionRef = scope, codex.CanonicalSessionRef(scope, id)
 	access.Binding = s.shared.taskBinding(id, "cli-shared-scope", scope, access.Binding)
 	after, err := s.scope(ctx)
 	if err != nil || after != scope {

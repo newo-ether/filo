@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/nativejson"
 	"github.com/newo-ether/filo/internal/protocol"
 	"net/http"
@@ -21,14 +20,8 @@ func (v *adapterView) permitsMode(mode string) bool {
 	if catalog != nil && !slices.Contains(catalog.Modes, mode) {
 		return false
 	}
-	switch v.Family {
-	case "deepseek":
-		// Preserve only the two modes understood by earlier DSH owners.
-		return harnessPreset(mode) != "" && (catalog != nil || mode == "ask" || mode == "full")
-	case "codex":
-		return codex.PermissionPreset(mode) != nil
-	}
-	return false
+	accepts := sourceProfiles[v.ID].permissionMode
+	return accepts != nil && accepts(mode, catalog != nil)
 }
 
 func (v *adapterView) desktopControl(w *tracking, ctx context.Context, id, action string, input map[string]any) error {

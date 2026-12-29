@@ -2,9 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -98,10 +95,8 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 			if err != nil {
 				return protocol.SessionPage{}, err
 			}
-		} else if v.Family == "codex" {
-			data, _ := json.Marshal([3]string{"codex", v.scope, row.ID})
-			canonical := sha256.Sum256(data)
-			row.Access = &protocol.SessionAccess{NativeScopeID: v.scope, CanonicalSessionRef: base64.RawURLEncoding.EncodeToString(canonical[:]),
+		} else if ref := sourceProfiles[v.ID].catalogRef; ref != nil {
+			row.Access = &protocol.SessionAccess{NativeScopeID: v.scope, CanonicalSessionRef: ref(v.scope, row.ID),
 				Binding: v.seal("catalog-binding", row.ID, "read-only"), Capabilities: readOnlyCaps(v.Capabilities)}
 		}
 	}
@@ -117,7 +112,7 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 
 func (v *adapterView) projectPage(id string, page protocol.ConversationPage) protocol.ConversationPage {
 	if v.previewTools {
-		previewToolBodies(&page, v.Family == "agora")
+		previewToolBodies(&page, sourceProfiles[v.ID].summarizeResults)
 	}
 	if page.NextCursor != nil && *page.NextCursor != "" {
 		token := v.seal("history", id, *page.NextCursor)

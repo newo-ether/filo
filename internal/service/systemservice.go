@@ -175,10 +175,10 @@ func serveSystemService(options systemServiceOptions) error {
 			value := proxy.status(context.Background())
 			return DesktopStatus{State: value.State, Error: value.Error}
 		}
-		desktopAdapter = Adapter{ID: codexDesktopSource, Family: "codex", Origin: "desktop",
+		desktopAdapter = sourceAdapter(codexDesktopSource, Adapter{
 			Scope: proxy.scope, Sessions: &desktopUserSource{proxy}, StatusSource: proxy.status,
 			CapabilitySource: proxy.capabilities, Usage: usage, Uploads: attachments,
-			Capabilities: desktopSourceCapabilities(true)}
+			Capabilities: desktopSourceCapabilities(true)})
 	}
 	adapters := gatewaySourceAdapters(ids, worker, changes.changed, desktopAdapter, attachments)
 	for _, id := range ids {

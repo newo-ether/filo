@@ -7,20 +7,21 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/newo-ether/filo/internal/codexcli"
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
 func TestAdapterCapabilitiesTrackFreshEvidenceAndNeverExceedCeiling(t *testing.T) {
 	native := newAdapterFixture()
 	adapter := fixtureAdapter(codexCLISource, native, nil)
-	adapter.Capabilities = sourceHistoryCaps(false)
+	adapter.Capabilities = codexcli.MetadataCapabilities(false)
 	adapter.Capabilities.Models, adapter.Capabilities.Usage = true, true
 	usageCalls := 0
 	adapter.Usage = func(context.Context) (protocol.AccountUsage, error) {
 		usageCalls++
 		return protocol.AccountUsage{}, nil
 	}
-	current := sourceHistoryCaps(false)
+	current := codexcli.MetadataCapabilities(false)
 	var cause error
 	adapter.CapabilitySource = func(context.Context) (protocol.AdapterCapabilities, error) {
 		return current, cause

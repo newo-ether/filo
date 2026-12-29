@@ -4,9 +4,6 @@ package codexcli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"sync"
@@ -180,11 +177,7 @@ func (a *Adapter) identity(ctx context.Context, scope, id string) (protocol.Sess
 			return protocol.SessionAccess{}, scopeFailure(ctx, err)
 		}
 	} else {
-		encoded, _ := json.Marshal([3]string{"codex", scope, id})
-		canonical := sha256.Sum256(encoded)
-		binding := sha256.Sum256(append([]byte("codex-cli-read-only:"), encoded...))
-		access = protocol.SessionAccess{NativeScopeID: scope, CanonicalSessionRef: base64.RawURLEncoding.EncodeToString(canonical[:]),
-			Binding: base64.RawURLEncoding.EncodeToString(binding[:])}
+		access = codex.ReadIdentity(scope, id)
 	}
 	access.Capabilities = a.Capabilities()
 	return access, ctx.Err()

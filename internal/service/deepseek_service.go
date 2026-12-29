@@ -18,10 +18,9 @@ func serviceHarnessCapabilities() protocol.AdapterCapabilities {
 }
 
 func servicePlaceholder(id string) Adapter {
-	profile := sourceProfiles[id]
-	return Adapter{ID: id, Family: profile.family, Origin: profile.origin,
+	return sourceAdapter(id, Adapter{
 		NativeScopeID: providerIdentity(id, "no-worker"),
-		Status:        func() AdapterStatus { return sourceStatus("unavailable", "system_only") }}
+		Status:        func() AdapterStatus { return sourceStatus("unavailable", "system_only") }})
 }
 func openServiceHarness(directory string) snapshotProvider {
 	return &harnessProvider{pool: &bridgePool{dir: filepath.Join(directory, "dsh"), source: serviceHarnessID}}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"github.com/newo-ether/filo/internal/claude"
+	"github.com/newo-ether/filo/internal/codex"
 	"github.com/newo-ether/filo/internal/protocol"
 )
 
@@ -14,11 +15,45 @@ const (
 	nativeAttachments
 )
 
+// Family conventions affect wire projection and compatibility only. No
+// convention can raise the configured, live or per-session capability ceiling.
+type sourceFamily struct {
+	family           string
+	catalogRef       func(scope, id string) string
+	permissionMode   func(mode string, hasCatalog bool) bool
+	summarizeResults bool
+}
+
+var (
+	codexFamily = sourceFamily{
+		family:         "codex",
+		catalogRef:     codex.CanonicalSessionRef,
+		permissionMode: func(mode string, _ bool) bool { return codex.PermissionPreset(mode) != nil },
+	}
+	deepseekFamily    = sourceFamily{family: "deepseek", permissionMode: harnessPermissionMode}
+	claudeFamily      = sourceFamily{family: "claude"}
+	agoraFamily       = sourceFamily{family: "agora", summarizeResults: true}
+	opencodeFamily    = sourceFamily{family: "opencode"}
+	antigravityFamily = sourceFamily{family: "antigravity"}
+)
+
+// Only explicit worker routes accept non-exact submission receipts. A
+// provider factory or catalog entry alone does not establish that contract.
+type workerReceipts byte
+
+const (
+	exactReceipts workerReceipts = iota
+	observedSend
+	observedSendAndCreate
+)
+
 // A profile is a static ceiling, never evidence that a specific owner is live.
 // A new provider supplies its own ceiling and a private session implementation.
 type sourceProfile struct {
-	artifacts         artifactAccess
-	family, origin    string
+	artifacts artifactAccess
+	sourceFamily
+	origin            string
+	receipts          workerReceipts
 	legacy            bool
 	splitClient       bool
 	systemOnly        bool
@@ -29,30 +64,75 @@ type sourceProfile struct {
 }
 
 var sourceProfiles = map[string]sourceProfile{
-	"antigravity-cli":     {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "cli", ceiling: gravityCLICapabilities, open: openGravityCLI},
-	"antigravity-desktop": {splitClient: true, artifacts: workspaceOnly, family: "antigravity", origin: "desktop", ceiling: gravityDesktopCapabilities, open: openGravityDesktop},
-	serviceHarnessID:      {systemOnly: true, splitClient: true, artifacts: noArtifacts, family: "deepseek", origin: "service", ceiling: serviceHarnessCapabilities, open: openServiceHarness},
-	"deepseek-harness":    {artifacts: workspaceOnly, family: "deepseek", origin: "cli", ceiling: liveHarnessCapabilities, open: openHarness},
-	"deepseek-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "deepseek", origin: "desktop", ceiling: harnessCapabilities, open: openHarnessDesktop},
-	"opencode":            {artifacts: workspaceOnly, family: "opencode", origin: "cli", ceiling: terminalCapabilities, open: openCode},
-	elevatedTerminalID:    {artifacts: noArtifacts, systemOnly: true, splitClient: true, family: "opencode", origin: "cli", ceiling: terminalCapabilities},
-	"opencode-desktop":    {splitClient: true, artifacts: workspaceOnly, family: "opencode", origin: "desktop", ceiling: openCodeCapabilities, open: openCodeDesktop},
-	"agora-desktop":       {family: "agora", origin: "desktop", ceiling: agoraCapabilities, open: openAgora, structuredUploads: true, artifacts: nativeAttachments},
-	codexDesktopSource:    {family: "codex", artifacts: workspaceAndVideoCache, origin: "desktop", legacy: true, ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true},
-	codexCLISource: {family: "codex", artifacts: workspaceOnly, origin: "cli", legacy: true, gatewayUploads: true, ceiling: func() protocol.AdapterCapabilities {
-		c := desktopSourceCapabilities(true)
-		c.Create = false
-		c.CodexControls = true
-		return c
-	}},
-	claudeCodeSource: {family: "claude", origin: "cli", legacy: true, ceiling: func() protocol.AdapterCapabilities {
-		c := claude.ExecutionCapabilities()
-		c.ActiveSend = claude.Capabilities().ActiveSend
-		c.Controls = claude.Capabilities().Controls
-		c.Uploads = true
-		return c
-	}},
-	claudeDesktopSource: {family: "claude", origin: "desktop", legacy: true, ceiling: claude.DesktopCapabilities},
+	"antigravity-cli": {
+		splitClient: true, artifacts: workspaceOnly, sourceFamily: antigravityFamily, origin: "cli",
+		ceiling: gravityCLICapabilities, receipts: observedSendAndCreate, open: openGravityCLI,
+	},
+	"antigravity-desktop": {
+		splitClient: true, artifacts: workspaceOnly, sourceFamily: antigravityFamily, origin: "desktop",
+		ceiling: gravityDesktopCapabilities, receipts: observedSendAndCreate, open: openGravityDesktop,
+	},
+	serviceHarnessID: {
+		systemOnly: true, splitClient: true, artifacts: noArtifacts, sourceFamily: deepseekFamily, origin: "service",
+		ceiling: serviceHarnessCapabilities, receipts: observedSendAndCreate, open: openServiceHarness,
+	},
+	"deepseek-harness": {
+		artifacts: workspaceOnly, sourceFamily: deepseekFamily, origin: "cli",
+		ceiling: liveHarnessCapabilities, receipts: observedSendAndCreate, open: openHarness,
+	},
+	"deepseek-desktop": {
+		splitClient: true, artifacts: workspaceOnly, sourceFamily: deepseekFamily, origin: "desktop",
+		ceiling: harnessCapabilities, receipts: observedSendAndCreate, open: openHarnessDesktop,
+	},
+	"opencode": {
+		artifacts: workspaceOnly, sourceFamily: opencodeFamily, origin: "cli",
+		ceiling: terminalCapabilities, receipts: observedSendAndCreate, open: openCode,
+	},
+	elevatedTerminalID: {
+		artifacts: noArtifacts, systemOnly: true, splitClient: true, sourceFamily: opencodeFamily, origin: "cli",
+		ceiling: terminalCapabilities,
+	},
+	"opencode-desktop": {
+		splitClient: true, artifacts: workspaceOnly, sourceFamily: opencodeFamily, origin: "desktop",
+		ceiling: openCodeCapabilities, receipts: observedSendAndCreate, open: openCodeDesktop,
+	},
+	"agora-desktop": {
+		sourceFamily: agoraFamily, origin: "desktop",
+		ceiling: agoraCapabilities, receipts: observedSendAndCreate, open: openAgora, structuredUploads: true, artifacts: nativeAttachments,
+	},
+	codexDesktopSource: {
+		sourceFamily: codexFamily, artifacts: workspaceAndVideoCache, origin: "desktop", legacy: true,
+		ceiling: func() protocol.AdapterCapabilities { return desktopSourceCapabilities(true) }, gatewayUploads: true,
+	},
+	codexCLISource: {
+		sourceFamily: codexFamily, artifacts: workspaceOnly, origin: "cli", legacy: true, gatewayUploads: true,
+		ceiling: func() protocol.AdapterCapabilities {
+			c := desktopSourceCapabilities(true)
+			c.Create = false
+			c.CodexControls = true
+			return c
+		}},
+	claudeCodeSource: {
+		sourceFamily: claudeFamily, receipts: observedSend, origin: "cli", legacy: true,
+		ceiling: func() protocol.AdapterCapabilities {
+			c := claude.ExecutionCapabilities()
+			c.ActiveSend = claude.Capabilities().ActiveSend
+			c.Controls = claude.Capabilities().Controls
+			c.Uploads = true
+			return c
+		}},
+	claudeDesktopSource: {
+		sourceFamily: claudeFamily, receipts: observedSend, origin: "desktop", legacy: true,
+		ceiling: claude.DesktopCapabilities,
+	},
+}
+
+// Build both sides of the private worker boundary from the same registered
+// identity. configureAdapters and worker discovery still validate their inputs.
+func sourceAdapter(id string, a Adapter) Adapter {
+	profile := sourceProfiles[id]
+	a.ID, a.Family, a.Origin = id, profile.family, profile.origin
+	return a
 }
 
 func usesUploadStore(ids []string) bool {

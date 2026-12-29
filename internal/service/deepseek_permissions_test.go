@@ -13,7 +13,7 @@ func TestHarnessMenuFollowsHostAndHonorsCapabilities(t *testing.T) {
 	if !slices.Equal(c.PermissionCatalog.Modes, []string{"read-only", "ask", "full"}) || c.PermissionCatalog.Default != "ask" || !c.Create {
 		t.Fatalf("options %+v", c)
 	}
-	view := adapterView{adapterSurface: &adapterSurface{Adapter: Adapter{Family: "deepseek"}}, Capabilities: c}
+	view := adapterView{adapterSurface: &adapterSurface{Adapter: sourceAdapter("deepseek-desktop", Adapter{})}, Capabilities: c}
 	for _, mode := range c.PermissionCatalog.Modes {
 		if !view.permitsMode(mode) || !h.supportsPermission(mode) || harnessMode(harnessPreset(mode)) != mode {
 			t.Fatal(mode)
@@ -68,11 +68,11 @@ func TestPermissionIntersectionCannotAddOrMoveNativeModes(t *testing.T) {
 	if intersectCaps(a, b).Controls.Permission || !a.Controls.Permission || !b.Controls.Permission {
 		t.Fatal("disjoint catalogs or shared controls")
 	}
-	view := adapterView{adapterSurface: &adapterSurface{Adapter: Adapter{Family: "deepseek"}}, Capabilities: b}
+	view := adapterView{adapterSurface: &adapterSurface{Adapter: sourceAdapter("deepseek-desktop", Adapter{})}, Capabilities: b}
 	if view.permitsMode("guardian") {
 		t.Fatal("DSH cannot adopt the Codex reviewer")
 	}
-	view.Family, view.Capabilities = "codex", a
+	view.Adapter, view.Capabilities = sourceAdapter(codexDesktopSource, Adapter{}), a
 	if view.permitsMode("auto") || !view.permitsMode("ask") || view.permitsMode("full") {
 		t.Fatal("Codex preset validation ignored family or capability")
 	}

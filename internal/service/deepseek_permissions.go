@@ -35,12 +35,15 @@ func harnessPreset(mode string) string {
 	return ""
 }
 
+// Older owners without a catalog only recognize ask and full.
+func harnessPermissionMode(mode string, hasCatalog bool) bool {
+	return harnessPreset(mode) != "" && (hasCatalog || mode == "ask" || mode == "full")
+}
+
 func (h nativeHost) supportsPermission(mode string) bool {
-	if h.permissionCatalog == nil {
-		return mode == "ask" || mode == "full"
-	}
-	preset := harnessPreset(mode)
-	return preset != "" && slices.Contains(h.permissionCatalog.Modes, preset)
+	catalog := h.permissionCatalog
+	return harnessPermissionMode(mode, catalog != nil) &&
+		(catalog == nil || slices.Contains(catalog.Modes, harnessPreset(mode)))
 }
 
 func (p *harnessProvider) liveCapabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {

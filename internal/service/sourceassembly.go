@@ -42,14 +42,14 @@ func desktopSourceCapabilities(attachments bool) protocol.AdapterCapabilities {
 
 func desktopSourceAdapter(surface *sessions.DesktopSessions, scope func(context.Context) (string, error),
 	status func() DesktopStatus, usage func(context.Context) (protocol.AccountUsage, error), attachments *uploads.Store) Adapter {
-	return Adapter{ID: codexDesktopSource, Family: "codex", Origin: "desktop", Scope: scope,
+	return sourceAdapter(codexDesktopSource, Adapter{Scope: scope,
 		Sessions: surface, Usage: usage, Uploads: attachments,
 		Capabilities: desktopSourceCapabilities(attachments != nil),
 		Status: func() AdapterStatus {
 			value := status()
 			return AdapterStatus{State: value.State, Error: value.Error}
 		},
-	}
+	})
 }
 
 // orderedPrivateAdapters preserves the installation's source order when the
@@ -87,7 +87,7 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		sourceID := id
 		proxy := newUserSource(worker, id, func(session string) { changed(sourceID, session) })
 		profile := sourceProfiles[id]
-		family, origin, caps := profile.family, profile.origin, profile.ceiling()
+		caps := profile.ceiling()
 		var store *uploads.Store
 		if caps.Uploads {
 			store = attachments
@@ -102,8 +102,8 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		if caps.Usage {
 			usage = proxy.Usage
 		}
-		result = append(result, Adapter{ID: id, Family: family, Origin: origin, Scope: proxy.scope,
-			Sessions: surface, StatusSource: proxy.status, Capabilities: caps, CapabilitySource: proxy.capabilities, Usage: usage, Uploads: store})
+		result = append(result, sourceAdapter(id, Adapter{Scope: proxy.scope,
+			Sessions: surface, StatusSource: proxy.status, Capabilities: caps, CapabilitySource: proxy.capabilities, Usage: usage, Uploads: store}))
 	}
 	return result
 }
