@@ -71,6 +71,7 @@ type RetryProgress struct {
 }
 
 type MessageIdentity struct {
+	AskUserReply     bool               `json:"askUserReply,omitempty"`
 	GenerationStatus string             `json:"generationStatus,omitempty"`
 	ErrorCode        string             `json:"errorCode,omitempty"`
 	Retry            *RetryProgress     `json:"retry,omitempty"`
