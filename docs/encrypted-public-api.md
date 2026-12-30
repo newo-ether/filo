@@ -381,6 +381,25 @@ existing alert. The same rule applies to a failed request, a repeated cursor or 
 catalog that exceeds 32 pages or 256 alerts per source. Older gateways can be read through
 their scoped catalog and status API in batches of at most 12 session IDs.
 
+## Agora Desktop queue and compact details
+
+On the `agora-desktop` adapter a queued row may include `removable: true`.
+Absence means the row cannot be withdrawn. For that row only, send
+`POST /v1/adapters/agora-desktop/sessions/{id}/queue-remove` with a JSON
+object containing exactly `accessBinding` and `queueId`. Use the current
+session binding and the opaque row ID. Require live access and the native
+steering capability. The active turn ID and the client's submission ID
+do not identify the queue row. The owner checks visibility, origin and
+claim state atomically. A successful reply contains `accepted: true`.
+On a lost reply reread the queue. Never repeat a mutation by text or index.
+
+An assistant compaction marker may include a `compactDetail` string. The
+corresponding lazy node sets `hasCompactDetail` and changes revision when
+the summary changes. Ordinary `text` remains empty and `textLength` stays
+zero. Fetch the detail with the existing session-bound payload path.
+Other adapters retain their existing compact markers. These extensions
+are optional for both old clients and old owners.
+
 ## Session composer
 
 The optional `controls.composer` grant on a source and a conversation allows

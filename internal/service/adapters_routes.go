@@ -95,7 +95,7 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 		return v.upload(w, r, path)
 	}
 	id, action, ok := sessionRoute(path)
-	if !ok || !validSessionRef(id) {
+	if !ok || !validSessionRef(id) || action == "queue-remove" && v.ID != "agora-desktop" {
 		return v.server.respond(w, http.StatusNotFound, errorResponse{Error: "Not found"})
 	}
 	if action == "access" {
@@ -317,7 +317,11 @@ func (v *adapterView) create(w *tracking, r *http.Request) error {
 }
 
 func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) error {
-	input, err := readBody(r)
+	read := readBody
+	if action == "queue-remove" {
+		read = readQueueRemoval
+	}
+	input, err := read(r)
 	if err != nil {
 		return v.server.respond(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
 	}
@@ -382,6 +386,8 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 		allowed = controls.Answer && caps.Live
 	case "message-action":
 		allowed = controls.MessageActions && caps.Live
+	case "queue-remove":
+		allowed = queueRemovalAllowed(v.ID, caps)
 	case "stop":
 		allowed = caps.Stop
 	case "rename":
@@ -428,6 +434,16 @@ func (v *adapterView) mutate(w *tracking, r *http.Request, id, action string) er
 	}
 	if action == "message-action" {
 		return v.messageAction(w, ctx, id, input)
+	}
+	if action == "queue-remove" {
+		remover, ok := v.Sessions.(queueRemover)
+		if !ok {
+			return v.unsupported(w)
+		}
+		if err := remover.RemoveQueued(ctx, id, input["queueId"].(string)); err != nil {
+			return err
+		}
+		return v.server.respond(w, http.StatusOK, actionReceipt{Accepted: true})
 	}
 	// mutateInput uses the original native surface. No source is selected again.
 	native := &Server{sessions: v.Sessions, uploads: v.Uploads, expected: v.root.expected}

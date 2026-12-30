@@ -121,6 +121,12 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 		page.Messages = kept
 	}
 	page.Messages = assignGroupIDs(page.Messages)
+	scoped, isScoped := source.(*scopedSessions)
+	var sourceID string
+	if isScoped {
+		sourceID = scoped.view.ID
+	}
+	page.Queued = projectQueuePermissions(sourceID, page.Access, page.Queued)
 	if page.Runtime != nil {
 		runtime := *page.Runtime
 		settleInterruptedCompactions(page.Messages, runtime)
@@ -174,8 +180,12 @@ func ReadConversationPage(ctx context.Context, source ConversationReader, id, cu
 			sourceMessage.ImageRoot = workspaceRoot(page.ImageRoot)
 		}
 		message := presentationMessage(sourceMessage)
+		if detail := message.CompactDetail; detail != nil && (sourceID != "agora-desktop" || *detail == "" ||
+			message.Role != "assistant" || message.Compaction == "" || message.Activity != nil || message.Text != "") {
+			message.CompactDetail = nil
+		}
 		// Only the original Desktop owner can prove the extra cache link.
-		if scoped, ok := source.(*scopedSessions); ok && sourceProfiles[scoped.view.ID].artifacts != workspaceAndVideoCache && len(message.Artifacts) > 0 && sourceMessage.ImageRoot != "" {
+		if isScoped && sourceProfiles[sourceID].artifacts != workspaceAndVideoCache && len(message.Artifacts) > 0 && sourceMessage.ImageRoot != "" {
 			message.Artifacts = slices.DeleteFunc(message.Artifacts, func(a protocol.Artifact) bool { return a.CacheVideo })
 		}
 		messageBytes := Size(message) + 1

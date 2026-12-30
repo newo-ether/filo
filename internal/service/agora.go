@@ -77,6 +77,10 @@ func (p *agoraProvider) confirm(ctx context.Context, command map[string]any) err
 	}
 	return nil
 }
+func (p *agoraProvider) RemoveQueued(ctx context.Context, id, queueID string) error {
+	return p.confirm(ctx, map[string]any{"op": "queue-remove", "id": id, "queueId": queueID})
+}
+
 func (p *agoraProvider) Stop(ctx context.Context, id, turn string) error {
 	return p.confirm(ctx, map[string]any{"op": "stop", "id": id, "turnId": turn})
 }

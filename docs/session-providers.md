@@ -10,7 +10,7 @@ provider login or API-key copy.
 
 | Client | Source | Native owner | Actions in addition to live history |
 | --- | --- | --- | --- |
-| Agora Desktop | `agora-desktop` | DesktopRuntime in the user's open app | Send or queue, create, stop, rename, model, effort and tier where supported, compact, questions, approvals, file transfer and branch actions |
+| Agora Desktop | `agora-desktop` | DesktopRuntime in the user's open app | Send or queue, withdraw a waiting manual message, create, stop, rename, model, effort and tier where supported, compact, questions, approvals, file transfer and branch actions |
 | OpenCode CLI | `opencode` | Active TUI route | Send, steer, stop, model and variant, rename, compact, questions, approvals and files |
 | OpenCode CLI on Windows | `opencode-admin` | Same CLI selection and account, verified elevated live terminal | Same native terminal operations and scoped uploads with an independent binding. No creation or gateway file browsing. |
 | OpenCode Desktop | `opencode-desktop` | Running app and matching local service | CLI controls plus stored history, create, archive and restore |
@@ -117,12 +117,23 @@ the native queue and supported settings. Input uses the desktop mailbox and
 composer media processing without consuming an open draft. Retries cannot
 create a second chat for a previously admitted creation ID. Message actions
 recheck the visible branch, graph revision, current run and target. Fork, edit,
-regenerate, switch sibling and delete are offered only with a current grant.
+regenerate, switch sibling and delete require a current grant. A client can
+keep ordinary toolbar positions visible but disabled during a run.
 Each idle agent chat uses its own grants and mailbox. An accepted sibling switch
 may return the selected native anchor as `targetMessageId`, so a client can wait
 for the exact branch and settle its layout before revealing it. Earlier owners may
 omit the anchor. Queued inputs preserve their order, stable ID and optional
-`attachmentCount` through page and topology reads.
+`attachmentCount` through page and topology reads. Only the selected owner
+can mark a waiting manual row `removable`. The mailbox rechecks eligibility
+at execution. A claimed row can remain visible without a remove button
+until its user message is durable. Never retract a run by matching text.
+
+Compact markers retain empty ordinary text. A versioned detail carries
+only the summary visible in the desktop sheet and any display failure.
+Sample usage from the selected desktop path, including the live checkpoint.
+A compact boundary invalidates the previous sample even when the same turn
+immediately resumes. A count-only change must reach existing subscribers.
+
 The selected tail can also grant `forkConversation` for the top menu. That
 operation clones the entire selected path, including any final protocol rows.
 The per-message `fork` still stops at its chosen answer. Both return a new

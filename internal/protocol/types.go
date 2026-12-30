@@ -123,6 +123,8 @@ type Message struct {
 	ImageRoot string     `json:"-"`
 	MessageIdentity
 	Text Text `json:"text"`
+	// Agora Desktop carries visible compaction details outside ordinary text.
+	CompactDetail *Text `json:"compactDetail,omitempty"`
 	// Native paths remain in the ordinary-user process. The gateway receives
 	// opaque image slots and reuses the worker's authenticated image route.
 	UserImagePaths  []string  `json:"-"`
@@ -140,11 +142,12 @@ type ActivityNode struct {
 
 type MessageNode struct {
 	MessageIdentity
-	ImageCount Optional[int] `json:"imageCount,omitzero"`
-	Revision   string        `json:"revision"`
-	TextLength int           `json:"textLength"`
-	HasContent bool          `json:"hasContent"`
-	Activity   *ActivityNode `json:"activity,omitempty"`
+	HasCompactDetail bool          `json:"hasCompactDetail,omitempty"`
+	ImageCount       Optional[int] `json:"imageCount,omitzero"`
+	Revision         string        `json:"revision"`
+	TextLength       int           `json:"textLength"`
+	HasContent       bool          `json:"hasContent"`
+	Activity         *ActivityNode `json:"activity,omitempty"`
 }
 
 type SessionStatus struct {
@@ -165,6 +168,7 @@ type SessionPage struct {
 }
 
 type QueuedInput struct {
+	Removable       bool   `json:"removable,omitempty"`
 	AttachmentCount int    `json:"attachmentCount,omitempty"`
 	ID              string `json:"id"`
 	ClientID        string `json:"clientId"`

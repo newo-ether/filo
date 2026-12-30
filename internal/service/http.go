@@ -439,7 +439,7 @@ func (s *Server) route(w *tracking, request *http.Request) error {
 		return s.respond(w, http.StatusOK, modelsResponse{Models: models})
 	}
 	id, action, ok := sessionRoute(path)
-	if !ok || !uuidPattern.MatchString(id) {
+	if !ok || action == "queue-remove" || !uuidPattern.MatchString(id) {
 		return s.respond(w, http.StatusNotFound, errorResponse{Error: "Not found"})
 	}
 	return s.session(w, request, id, action, cursor, excludedTurns)
@@ -697,7 +697,7 @@ func sessionRoute(path string) (id, action string, ok bool) {
 		return "", "", false
 	}
 	switch action {
-	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "message-action", "compact", "permission", "topology", "payloads", "image", "rename", "archive", "unarchive":
+	case "", "access", "messages", "events", "model", "settings", "stop", "answer", "message-action", "queue-remove", "compact", "permission", "topology", "payloads", "image", "rename", "archive", "unarchive":
 		return id, action, true
 	}
 	return "", "", false
@@ -739,13 +739,21 @@ func payloadRequests(value any) ([]PayloadRequest, bool) {
 	return requests, true
 }
 
-func readBody(request *http.Request) (map[string]any, error) {
+func readBodyBytes(request *http.Request) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(request.Body, maxBodyBytes+1))
 	if err != nil {
 		return nil, errors.New("Invalid JSON object")
 	}
 	if len(data) > maxBodyBytes {
 		return nil, errors.New("Message exceeds 64 KiB")
+	}
+	return data, nil
+}
+
+func readBody(request *http.Request) (map[string]any, error) {
+	data, err := readBodyBytes(request)
+	if err != nil {
+		return nil, err
 	}
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {

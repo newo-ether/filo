@@ -17,10 +17,11 @@ func MessageNode(message protocol.Message, serialized []byte) protocol.MessageNo
 	}
 	digest := sha256.Sum256(serialized)
 	node := protocol.MessageNode{
-		MessageIdentity: message.MessageIdentity,
-		Revision:        hex.EncodeToString(digest[:]),
-		TextLength:      toolpreview.UTF16Len(string(message.Text)),
-		HasContent:      hasContent(message),
+		MessageIdentity:  message.MessageIdentity,
+		Revision:         hex.EncodeToString(digest[:]),
+		TextLength:       toolpreview.UTF16Len(string(message.Text)),
+		HasContent:       hasContent(message),
+		HasCompactDetail: message.CompactDetail != nil,
 	}
 	// An absent image list stays absent; an empty list reports zero.
 	if message.ImageLinks != nil {
