@@ -8,13 +8,13 @@ import (
 	"testing"
 )
 
-func TestTranscriptBlankUsesCompleteFileAndActivity(t *testing.T) {
+func TestLiveTerminalVisibleRegardlessOfTranscriptOrActivity(t *testing.T) {
 	a, _, path := transcriptFixture(t, "terminal", 0)
-	check := func(want int) {
+	check := func() {
 		t.Helper()
 		raw, err := a.List(context.Background(), "")
-		if err != nil || len(raw.Sessions) != 1 || len(raw.VisibleCatalog().Sessions) != want {
-			t.Fatalf("visible=%d want=%d err=%v", len(raw.VisibleCatalog().Sessions), want, err)
+		if err != nil || len(raw.Sessions) != 1 || len(raw.VisibleCatalog().Sessions) != 1 || raw.Sessions[0].Draft {
+			t.Fatalf("live terminal missing or marked draft: visible=%d err=%v", len(raw.VisibleCatalog().Sessions), err)
 		}
 	}
 	write := func(s string) {
@@ -22,18 +22,18 @@ func TestTranscriptBlankUsesCompleteFileAndActivity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(0)
+	check()
 	write(`{"type":"custom-title","customTitle":"Project"}` + "\n")
-	check(0)
+	check()
 	a.registrations[fixtureSession].activeTurn = "pending"
-	check(1)
+	check()
 	a.registrations[fixtureSession].activeTurn = ""
 	write("incomplete")
-	check(1)
+	check()
 	write(`{"type":"custom-title","customTitle":"New Chat"}` + "\n" + transcriptFixtureRow(1, "terminal"))
-	check(1)
+	check()
 	write(strings.Repeat(" ", 65537))
-	check(1)
+	check()
 }
 
 func TestDesktopDraftRequiresIdleRecord(t *testing.T) {

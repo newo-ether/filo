@@ -79,6 +79,12 @@ func (s *CLIControlledSessions) sharedContext(ctx context.Context, id string) (c
 	if !access.Capabilities.Live || (binding != "" && binding != access.Binding) {
 		return nil, taskAccessChanged()
 	}
+	s.shared.mu.Lock()
+	admitted := s.shared.entries[id]
+	s.shared.mu.Unlock()
+	if admitted == nil {
+		return nil, taskAccessChanged()
+	}
 	inner, err := s.shared.Access(ctx, id)
 	if err != nil || s.shared.taskBinding(id, "cli-shared-scope", access.NativeScopeID, inner.Binding) != access.Binding {
 		return nil, taskAccessChanged()
@@ -90,7 +96,7 @@ func (s *CLIControlledSessions) sharedContext(ctx context.Context, id string) (c
 		if err := protocol.ValidateScope(parent); err != nil {
 			return err
 		}
-		if !s.sameTerminal(id) || !s.sharedFactory.live(call, id) {
+		if !s.stillSelected(call, id, admitted) {
 			return taskAccessChanged()
 		}
 		return nil
@@ -160,7 +166,7 @@ func (s *CLIControlledSessions) liveCatalog(ctx context.Context, cursor string) 
 		if err != nil {
 			continue
 		}
-		row, err := cliLiveSession(value, entry.native)
+		row, err := cliLiveSession(value)
 		if err != nil {
 			continue
 		}

@@ -144,3 +144,28 @@ func TestGravityTranscriptCursorSurvivesAnAppend(t *testing.T) {
 		t.Fatal("earlier", err)
 	}
 }
+
+func TestGravityMissingTranscriptStillRequiresTheLiveLockAndRejectsUnsafePaths(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	terminal := gravityTerminal{root: root, id: "12000000-0000-4000-8000-000000000001", key: "expired"}
+	if f, err := terminal.open(); err != nil || f != nil {
+		t.Fatal("missing transcript treated as an invalid path", err)
+	}
+	if _, ok := terminal.row("orphan"); ok {
+		t.Fatal("absent transcript admitted an unlocked session")
+	}
+	for _, cursor := range []string{"", "expired/1"} {
+		if _, err := terminal.page(context.Background(), gravityRow{id: terminal.id}, cursor); err == nil {
+			t.Fatal("unverified owner received an empty page or history")
+		}
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "brain")); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := terminal.open(); err == nil || f != nil {
+		t.Fatal("unsafe transcript path treated as a missing log")
+	}
+}

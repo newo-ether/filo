@@ -38,6 +38,10 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		// No daemon observation is different from an empty loaded list.
+		f.mu.Lock()
+		f.tasks, f.loaded, f.observed = map[string]cliSharedRecord{}, nil, nil
+		f.mu.Unlock()
 		return []protocol.Session{}, nil
 	}
 	defer host.Close()
@@ -64,11 +68,12 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 			thread["ephemeral"] == true || (thread["threadSource"] != nil && thread["threadSource"] != "user") {
 			continue
 		}
-		row, err := cliLiveSession(value, host.Rpc)
+		row, err := cliLiveSession(value)
 		if err != nil {
 			continue
 		}
 		candidate := cliDaemonThread{ID: id, Cwd: nativejson.Text(thread["cwd"]),
+			nativeCLI: nativejson.Text(thread["source"]) == "cli" || nativejson.Text(thread["originator"]) == "codex-tui",
 			CreatedAt: cliThreadUnixTime(thread["createdAt"]), UpdatedAt: cliThreadUnixTime(thread["updatedAt"])}
 		if nativejson.Text(thread["preview"]) == "" {
 			candidate.stabilizeEmptyTimes()
@@ -77,6 +82,7 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		rows = append(rows, row)
 	}
 	var owners map[string]cliTUIProcess
+	var observed *cliObservation
 	if f.tui != nil {
 		// A loaded thread outlives its terminal, so the catalog only keeps the
 		// threads one live interactive process can own. A failed probe keeps
@@ -85,13 +91,18 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 		if probeErr != nil || ctx.Err() != nil {
 			processes = nil
 		}
-		daemonWorkdir := ""
+		home := ""
 		if f.home != nil {
-			if home, homeErr := f.home(ctx); homeErr == nil {
-				daemonWorkdir = filepath.Join(home, "app-server-daemon", "workdir")
+			home, err = f.home(ctx)
+			if err != nil {
+				return nil, err
 			}
 		}
-		owners = cliTUIOwners(threads, processes, daemonWorkdir)
+		f.mu.Lock()
+		previous := f.observed
+		f.mu.Unlock()
+		observed = observeCLITerminals(previous, home, ids, threads, processes)
+		owners = observed.owners
 		keptThreads := threads[:0]
 		keptRows := rows[:0]
 		for index, thread := range threads {
@@ -112,6 +123,7 @@ func (f *cliSharedFactory) daemonCatalog(ctx context.Context) ([]protocol.Sessio
 	f.mu.Lock()
 	f.tasks = tasks
 	f.loaded = ids
+	f.observed = observed
 	f.mu.Unlock()
 	return rows, nil
 }
@@ -136,6 +148,14 @@ func (f *cliSharedFactory) followDaemon(ctx context.Context, id string) (TaskSes
 	if err != nil || !containsTurn(ids, id) {
 		host.Close()
 		return nil, errors.New("Native CLI thread is no longer loaded; it was not resumed")
+	}
+	if !f.live(ctx, id) {
+		host.Close()
+		return nil, protocol.ErrSessionGone
+	}
+	if latest, ok := f.record(id); !ok || latest != record {
+		host.Close()
+		return nil, protocol.ErrSessionGone
 	}
 	return &daemonConnection{host: host, record: record, state: &codex.NativeLiveState{Rpc: host.Rpc, ID: id}}, nil
 }

@@ -27,8 +27,8 @@ func TestLocalCatalogWindowAndNativeCursorDomains(t *testing.T) {
 	}
 	h[51].Question = &harnessQuestion{ID: "pending", Approval: true}
 	for name, read := range map[string]func(string) (protocol.SessionPage, error){
-		"harness": func(cursor string) (protocol.SessionPage, error) { return harnessCatalog(h, cursor) },
-		"gravity": func(cursor string) (protocol.SessionPage, error) { return g.catalog("cli", cursor) },
+		"harness": func(cursor string) (protocol.SessionPage, error) { return harnessCatalog(h, cursor, false) },
+		"gravity": func(cursor string) (protocol.SessionPage, error) { return g.catalog("hub", cursor) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			first, err := read("")
@@ -46,8 +46,8 @@ func TestLocalCatalogWindowAndNativeCursorDomains(t *testing.T) {
 			}
 			filtered, err := read("s50")
 			if name == "gravity" {
-				if err == nil || tail.Sessions[0].Access == nil || tail.Sessions[0].Access.NativeScopeID != "store" {
-					t.Fatal("accepted hidden cascade or lost live grant")
+				if err == nil || tail.Sessions[0].Access != nil {
+					t.Fatal("accepted hidden desktop cascade or issued a terminal grant")
 				}
 			} else if err != nil || len(filtered.Sessions) != 1 || filtered.Sessions[0].ID != "s51" ||
 				!tail.Statuses[0].Approval || tail.Statuses[0].RequestID != "pending" {
@@ -68,7 +68,7 @@ func TestLocalCatalogPreservesNativePrecisionAndParentAcrossCursor(t *testing.T)
 		t.Fatal("sorted on rounded timestamp", page, err)
 	}
 	rows := []harnessSession{{SessionID: "child", ParentSessionID: "parent"}, {SessionID: "parent", Blank: true}}
-	page, err = harnessCatalog(rows, "parent")
+	page, err = harnessCatalog(rows, "parent", false)
 	if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "parent" {
 		t.Fatal("lost parent referenced before cursor", page, err)
 	}

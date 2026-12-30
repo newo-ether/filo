@@ -217,10 +217,16 @@ func (t gravityTerminal) page(ctx context.Context, row gravityRow, cursor string
 	if err != nil {
 		return page, err
 	}
-	defer f.Close()
-	start, records, err := transcriptWindow(f, t.key, cursor)
-	if err != nil {
-		return page, err
+	var start int64
+	var records []gravityLogRecord
+	if f != nil {
+		defer f.Close()
+		start, records, err = transcriptWindow(f, t.key, cursor)
+		if err != nil {
+			return page, err
+		}
+	} else if cursor != "" {
+		return page, sourceAccessChanged()
 	}
 	if t.key == "" || t.verify(terminalBirth(t.pid)) != t.key {
 		return page, sourceAccessChanged()

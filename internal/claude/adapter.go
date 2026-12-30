@@ -50,14 +50,15 @@ type BridgeStatus struct {
 // history reads native records through a source-qualified transcript path.
 // Native transcripts are never written. Separate registrations cannot assert account continuity.
 type Adapter struct {
-	mu            sync.Mutex
-	token         string
-	scope         string
-	origin        string
-	ttl           time.Duration
-	onChange      func(string)
-	now           func() time.Time
-	registrations map[string]*registration
+	mu                sync.Mutex
+	token             string
+	scope             string
+	origin            string
+	ttl               time.Duration
+	onChange          func(string)
+	now               func() time.Time
+	registrations     map[string]*registration
+	terminalObservers map[string]terminalObserver
 	// catalog caches the native Desktop listing behind the newest desktop
 	// registration. It is observation data, never an execution grant.
 	catalog       []catalogEntry
@@ -94,7 +95,6 @@ type registration struct {
 	title             *protocol.Text
 	renameReadback    *protocol.Text
 	transcript        string
-	transcriptBlank   bool
 	transcriptProbed  bool
 	metadata          string
 	completedTurn     string
@@ -190,11 +190,37 @@ func (a *Adapter) Status() BridgeStatus {
 	return BridgeStatus{State: "unavailable", Error: &reason}
 }
 
+// Each native terminal Mod instance has a single mounted session. Keep its
+// generation for one lease after detach so a late register cannot reclaim it.
+const maxTerminalObservers = 8 * maxSessions
+
+type terminalObserver struct {
+	session     string
+	generation  uint64
+	retainUntil time.Time
+}
+
+func (a *Adapter) removeRegistrationLocked(id string) {
+	r := a.registrations[id]
+	notifyModCommand(r)
+	delete(a.registrations, id)
+	if owner, ok := a.terminalObservers[r.instance]; ok && owner.session == id {
+		owner.session = ""
+		owner.retainUntil = a.now().Add(a.ttl)
+		a.terminalObservers[r.instance] = owner
+	}
+}
+
 func (a *Adapter) pruneLocked() {
+	now := a.now()
 	for id, r := range a.registrations {
-		if !a.now().Before(r.expires) {
-			notifyModCommand(r)
-			delete(a.registrations, id)
+		if !now.Before(r.expires) {
+			a.removeRegistrationLocked(id)
+		}
+	}
+	for instance, owner := range a.terminalObservers {
+		if owner.session == "" && !now.Before(owner.retainUntil) {
+			delete(a.terminalObservers, instance)
 		}
 	}
 }

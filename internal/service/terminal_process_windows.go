@@ -90,7 +90,8 @@ func interactiveTerminalImage(h windows.Handle) bool {
 	if line.Length == 0 || line.Length%2 != 0 || line.Length > line.MaximumLength || offset < unsafe.Sizeof(*line) || offset > uintptr(size) || offset+uintptr(line.MaximumLength) > uintptr(size) {
 		return false
 	}
-	return cliTUICommandLine(line.String())
+	tokens := cliCommandLineTokens(line.String())
+	return len(tokens) > 0 && tokens[0] != "" && interactiveTerminalArgs(tokens[1:], true)
 }
 
 // A desktop, Windows Terminal, RDP and SSH can all run the same user's

@@ -56,8 +56,10 @@ func (a *Adapter) List(ctx context.Context, cursor string) (protocol.SessionPage
 		if r.frontHook() != nil {
 			status = "active"
 		}
-		draft := r.transcriptBlank
-		if entry, ok := a.catalogLocked(displayID); ok && entry.EngineID == id {
+		// A live terminal registration is authoritative even before the first
+		// message. Only the Desktop catalog classifies stored empty drafts.
+		draft := false
+		if entry, ok := a.catalogLocked(displayID); r.origin == "desktop" && ok && entry.EngineID == id {
 			draft = entry.Draft && catalogStatus(entry) == "idle"
 		}
 		draft = draft && !r.dropped && len(r.rows) == 0 && len(r.inputs) == 0 && r.currentApproval() == nil && r.activeTurn == "" &&

@@ -278,7 +278,9 @@ func (p *gravityProvider) Catalog(ctx context.Context, cursor string) (protocol.
 func (d gravityDirectory) catalog(kind, cursor string) (protocol.SessionPage, error) {
 	rows := make([]gravityRow, 0, len(d.rows))
 	for _, r := range d.rows {
-		if r.emptyDraft() {
+		// CLI rows already passed the per-session presence lock check. A live
+		// terminal can be idle before a trajectory has recorded its first step.
+		if kind != "cli" && r.emptyDraft() {
 			continue
 		}
 		rows = append(rows, r)

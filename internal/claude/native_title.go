@@ -26,14 +26,13 @@ func (a *Adapter) refreshTitle(ctx context.Context, id string) {
 	nonce, origin, transcript, metadata := r.nonce, r.origin, r.transcript, r.metadata
 	a.mu.Unlock()
 	var title *protocol.Text
-	var blank bool
 	if origin == "desktop" {
 		if metadata == "" {
 			metadata = desktopMetadataPath(ctx, id)
 		}
 		title = desktopMetadataTitle(metadata, id)
 	} else if transcript != "" {
-		title, blank = terminalSummary(transcript, id)
+		title = transcriptTitle(transcript, id)
 	}
 	if ctx.Err() != nil {
 		return
@@ -51,9 +50,6 @@ func (a *Adapter) refreshTitle(ctx context.Context, id string) {
 		if r.renameReadback == nil || *r.renameReadback == *title {
 			r.title, r.renameReadback = title, nil
 		}
-	}
-	if r.transcript == transcript {
-		r.transcriptBlank = blank
 	}
 	if metadata != "" {
 		r.metadata = metadata
@@ -160,49 +156,44 @@ func walkDesktopMetadata(ctx context.Context, visit func(string) bool) bool {
 }
 
 func transcriptTitle(path, id string) *protocol.Text {
-	title, _ := terminalSummary(path, id)
-	return title
-}
-
-func terminalSummary(path, id string) (*protocol.Text, bool) {
 	if !filepath.IsAbs(path) || filepath.Base(path) != id+".jsonl" {
-		return nil, false
+		return nil
 	}
 	home := os.Getenv("CLAUDE_CONFIG_DIR")
 	if home == "" {
 		user, err := os.UserHomeDir()
 		if err != nil {
-			return nil, false
+			return nil
 		}
 		home = filepath.Join(user, ".claude")
 	}
 	relative, err := filepath.Rel(filepath.Join(home, "projects"), path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return nil, false
+		return nil
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, false
+		return nil
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, false
+		return nil
 	}
 	// Read both the initial generated-title records and the latest rename.
 	// Each window is bounded, including when attaching to a large transcript.
 	data, err := io.ReadAll(io.LimitReader(file, 64<<10))
 	if err != nil {
-		return nil, false
+		return nil
 	}
 	offset := max(int64(0), info.Size()-(64<<10))
 	if offset > 0 {
 		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return nil, false
+			return nil
 		}
 		tail, err := io.ReadAll(io.LimitReader(file, 64<<10))
 		if err != nil {
-			return nil, false
+			return nil
 		}
 		if end := strings.LastIndexByte(string(data), '\n'); end >= 0 {
 			data = data[:end+1]
@@ -213,7 +204,6 @@ func terminalSummary(path, id string) (*protocol.Text, bool) {
 			data = append(data, tail[start+1:]...)
 		}
 	}
-	blank := offset == 0 && int64(len(data)) == info.Size()
 	lines := strings.Split(string(data), "\n")
 	var title, custom *protocol.Text
 	for _, line := range lines {
@@ -228,7 +218,6 @@ func terminalSummary(path, id string) (*protocol.Text, bool) {
 			Summary *protocol.Text `json:"summary"`
 		}
 		if json.Unmarshal([]byte(line), &row) != nil || row.Session != "" && row.Session != id {
-			blank = false
 			continue
 		}
 		var value *protocol.Text
@@ -240,14 +229,7 @@ func terminalSummary(path, id string) (*protocol.Text, bool) {
 		case "ai-title":
 			value = row.AI
 		case "summary":
-			blank = false
 			value = row.Summary
-		case "last-prompt", "user", "assistant", "attachment":
-			blank = false
-		case "file-history-snapshot", "permission-mode", "agent-name":
-			// Native metadata can be written before the first prompt.
-		default:
-			blank = false
 		}
 		if value != nil && len(*value) <= 4096 {
 			title = value
@@ -255,7 +237,7 @@ func terminalSummary(path, id string) (*protocol.Text, bool) {
 	}
 	// A generated title must not override the person's explicit rename.
 	if custom != nil {
-		return custom, blank
+		return custom
 	}
-	return title, blank
+	return title
 }

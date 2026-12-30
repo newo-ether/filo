@@ -44,12 +44,16 @@ func TestHarnessBlankIsCatalogOnly(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[{"sessionId":"a","blank":true,"cwd":"work"},{"sessionId":"b","blank":false,"projections":{"values":{"title":"New Chat"}}},{"sessionId":"c","blank":true,"running":true},{"sessionId":"d","blank":true,"compacting":true},{"sessionId":"e","blank":true,"queue":[{}]},{"sessionId":"f","blank":true,"question":{"id":"q"}},{"sessionId":"g","blank":true},{"sessionId":"h","parentSessionId":"g"},{"sessionId":"i"}]`), &items); err != nil {
 		t.Fatal(err)
 	}
-	page, err := harnessCatalog(items, "")
+	page, err := harnessCatalog(items, "", false)
 	if err != nil || len(page.Sessions) != 8 || page.Sessions[0].ID != "b" || page.Sessions[0].Title != "New Chat" || len(page.Statuses) != 1 || items[0].session().ID != "a" {
 		t.Fatal("blank filtering changed owner or content", err)
 	}
+	live, err := harnessCatalog([]harnessSession{{SessionID: "tui", Blank: true, AgentAvailable: true}}, "", true)
+	if err != nil || len(live.Sessions) != 1 || live.Sessions[0].ID != "tui" {
+		t.Fatal("live prompt was dropped", err)
+	}
 	items[0].Blank = false
-	page, err = harnessCatalog(items, "")
+	page, err = harnessCatalog(items, "", false)
 	if err != nil || len(page.Sessions) != 9 || page.Sessions[0].ID != "a" {
 		t.Fatal("first message did not restore row")
 	}

@@ -9,22 +9,31 @@ import (
 // Keep only the explicit UUID of a native 'codex resume <id>'. Do not
 // record prompts, titles, remote credentials, option values or --last.
 func cliResumeID(args []string) string {
-	for len(args) > 0 {
-		arg := args[0]
-		args = args[1:]
+	resume := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if cliArgWithValue(arg) {
+			i++
+			continue
+		}
+		if name, _, ok := strings.Cut(arg, "="); ok && cliArgWithValue(name) {
+			continue
+		}
 		switch arg {
-		case "--remote", "--remote-auth-token-env", "--cd", "-C", "--profile", "-p", "--model", "-m":
-			if len(args) == 0 {
+		case "--no-alt-screen", "--no-daemon", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--search":
+		case "--all":
+			if !resume {
 				return ""
 			}
-			args = args[1:]
-		case "--no-alt-screen":
 		case "resume":
-			if len(args) > 0 && uuidPattern.MatchString(args[0]) {
-				return strings.ToLower(args[0])
+			if resume {
+				return ""
 			}
-			return ""
+			resume = true
 		default:
+			if resume && uuidPattern.MatchString(arg) {
+				return strings.ToLower(arg)
+			}
 			return ""
 		}
 	}

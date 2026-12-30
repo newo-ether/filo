@@ -102,7 +102,7 @@ func gatewaySourceAdapters(ids []string, worker *UserWorker, changed func(string
 		if caps.Usage {
 			usage = proxy.Usage
 		}
-		result = append(result, sourceAdapter(id, Adapter{Scope: proxy.scope,
+		result = append(result, sourceAdapter(id, Adapter{forwarded: true, Scope: proxy.scope,
 			Sessions: surface, StatusSource: proxy.status, Capabilities: caps, CapabilitySource: proxy.capabilities, Usage: usage, Uploads: store}))
 	}
 	return result

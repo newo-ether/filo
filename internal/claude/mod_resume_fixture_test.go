@@ -36,8 +36,31 @@ for (const surface of ['terminal','desktop']) {
     assert.equal(changed.find(r=>r.action==='register').body.sessionId,sessionA)
     assert.notEqual(changed.find(r=>r.action==='push').body.nonce,oldNonce,'resumed ID reused revoked authority')
     assert(changed.filter(r=>r.action==='push').flatMap(r=>r.body.events).some(e=>e.kind==='title'&&e.title==='Returned title'))
+    const registrations=resumed.requests.filter(r=>r.action==='register')
+    assert.equal(new Set(registrations.map(r=>r.body.instance)).size,1,'resume changed native observer')
+    for(const r of registrations)
+      assert.deepEqual(Object.keys(r.body).sort(),['cwd','headless','instance','origin','sessionId','version'],'old worker rejects unknown JSON fields')
+    assert(resumed.requests.every(r=>r.action==='register' || r.generation===undefined))
+    if(surface==='terminal'){
+      assert.equal(registrations.length,3)
+      const generations=registrations.map(r=>Number(r.generation))
+      assert(generations.every((n,i)=>Number.isSafeInteger(n)&&n>(generations[i-1]??0)))
+    }else assert(registrations.every(r=>r.generation===undefined))
     assertEnvelopes(resumed)
   }
+}
+for(const status of [400,409]){
+  const rejected=fixture()
+  const stamps=[]
+  rejected.$.http.fetch=async (url,req)=>{
+    stamps.push(req.headers['X-Filo-Terminal-Generation'])
+    return {ok:false,status,text:'{}'}
+  }
+  await rejected.call('session.start');await settle()
+  assert.equal(stamps.length,1,'registration rejection retried without waiting')
+  await rejected.timers.at(-1).fn();await settle()
+  assert.equal(stamps.length,2)
+  assert(Number(stamps[0])>0 && Number(stamps[1])>Number(stamps[0]),'registration rejection downgraded to legacy')
 }
 console.log('native clear/resume/branch observer bindings passed')
 `

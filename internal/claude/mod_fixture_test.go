@@ -69,7 +69,8 @@ function fixture(options = {}) {
     http: {fetch:async (url, request)=>{
       assert.equal(request.headers.Authorization, 'Bearer '+'b'.repeat(64))
       const action = url.split('/').at(-1), body=JSON.parse(request.body)
-      requests.push({action,body})
+      const generation=request.headers['X-Filo-Terminal-Generation']
+      requests.push({action,body,generation})
       onRequest?.(action,body)
       let response = {readOnly:true,ttlMillis:15000,historyBoundary:'observed-since-registration'}
       if(action==='register') {seq=0;nonce=String(++registrations).padStart(43,'a');response.nonce=nonce}

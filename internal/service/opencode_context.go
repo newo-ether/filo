@@ -29,6 +29,11 @@ func (u *codeUsage) total() float64 {
 // tokens prove activity. For ambiguous rows read one message, never hide a
 // failed lookup or an incomplete page. A draft can already have a custom name.
 func (p *openCodeProvider) blankSession(ctx context.Context, row openCodeSession) bool {
+	// OpenCode CLI (including elevated Windows terminals) only receives
+	// rows from the current TUI route. A message probe cannot prove ownership.
+	if p.terminal() {
+		return false
+	}
 	if row.Time.Busy != 0 || row.Time.Idle != 0 || row.Tokens.total() > 0 {
 		return false
 	}
@@ -67,7 +72,7 @@ func (p *openCodeProvider) contextMeter(ctx context.Context, row openCodeSession
 		return meter
 	}
 	path := "model"
-	if _, terminal := p.sessionAPI.(*terminalService); terminal {
+	if p.terminal() {
 		// Each attached TUI may have its own workspace model registry.
 		path = "session/" + url.PathEscape(row.ID) + "/model"
 	}

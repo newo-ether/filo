@@ -81,7 +81,12 @@ func (t gravityTerminal) verify(birth string) string {
 }
 
 func (t gravityTerminal) open() (*os.File, error) {
+	// A live terminal can acquire its presence lock before creating a log.
+	// Keep permission, link and ownership failures distinct from absence.
 	f, err := localuser.OpenPrivateIn(t.root, filepath.Join("brain", t.id, ".system_generated", "logs", "transcript.jsonl"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, protocol.ErrSessionGone
 	}
@@ -97,18 +102,20 @@ func (t gravityTerminal) row(birth string) (gravityRow, bool) {
 	if err != nil {
 		return gravityRow{}, false
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
+	summary := gravitySummary{TrajectoryID: t.key}
+	if f != nil {
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return gravityRow{}, false
+		}
+		summary.LastModifiedTime = info.ModTime()
+		summary.Summary = gravityTranscriptTitle(f)
+	}
+	if t.verify(terminalBirth(t.pid)) != t.key {
 		return gravityRow{}, false
 	}
-	title := gravityTranscriptTitle(f)
-	if title == "" || t.verify(terminalBirth(t.pid)) != t.key {
-		return gravityRow{}, false
-	}
-	return gravityRow{id: t.id, observer: t, gravitySummary: gravitySummary{
-		Summary: title, LastModifiedTime: info.ModTime(), TrajectoryID: t.key,
-	}}, true
+	return gravityRow{id: t.id, observer: t, gravitySummary: summary}, true
 }
 
 func (p *gravityProvider) terminalDirectory() bool {

@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -52,10 +55,15 @@ const (
 	// cliTUIRemoteWindowTail bounds how long after one launch a thread may
 	// appear; an observed TUI registers its thread within about a minute.
 	cliTUIRemoteWindowTail = 5 * time.Minute
-	// cliTUIDirectTolerance bounds a process that started after the thread's
-	// last touch; it can never own that thread.
-	cliTUIDirectTolerance = 30 * time.Second
+	// Native timestamps can be truncated to whole seconds. A wider grace
+	// period would let a quick exit and relaunch inherit the closed task.
+	cliTUIDirectTolerance = time.Second
 )
+
+type cliSelection struct {
+	id    string
+	epoch uint64
+}
 
 // cliTUIProcess is one live interactive codex terminal observed from the
 // helper side. A recorded process cannot be inspected directly; its directory
@@ -63,17 +71,19 @@ const (
 // the wrapper's --remote bridge launch, whose daemon thread lives in the
 // daemon workdir instead of the terminal directory.
 type cliTUIProcess struct {
-	PID      int
-	Created  time.Time
-	Cwd      string
-	Recorded bool
-	Remote   bool
-	ResumeID string
+	selection cliSelection
+	PID       int
+	Created   time.Time
+	Cwd       string
+	Recorded  bool
+	Remote    bool
+	ResumeID  string
 }
 
 // cliTUIRecord is the wrapper's per-launch rendezvous, written atomically
 // under the user data directory and refreshed until the child exits.
 type cliTUIRecord struct {
+	launchID   string // File suffix only. A reused PID has a different writer and cleanup path.
 	Version    int    `json:"version"`
 	ChildPID   int    `json:"childPid"`
 	ChildStart string `json:"childStart"`
@@ -85,6 +95,8 @@ type cliTUIRecord struct {
 
 // cliDaemonThread is one loaded daemon thread reduced to its liveness inputs.
 type cliDaemonThread struct {
+	opened    time.Time
+	nativeCLI bool
 	ID        string
 	Cwd       string
 	CreatedAt time.Time
@@ -131,14 +143,20 @@ func BeginCLITUIRecord(childPID int, injected bool, launchArgs ...string) func()
 		return func() {}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	record := cliTUIRecord{Version: 1, ChildPID: childPID, ChildStart: cliRecordedStart(childPID, now),
+	record := cliTUIRecord{launchID: "-" + rand.Text(), Version: 1, ChildPID: childPID, ChildStart: cliRecordedStart(childPID, now),
 		Cwd: cliLaunchDirectory(cwd, launchArgs), Injected: injected, Heartbeat: now, ResumeID: cliResumeID(launchArgs)}
-	path, err := WriteCLITUIRecord(record)
+	return startTUIHeartbeat(record, WriteCLITUIRecord)
+}
+
+func startTUIHeartbeat(record cliTUIRecord, write func(cliTUIRecord) (string, error)) func() {
+	path, err := write(record)
 	if err != nil {
 		return func() {}
 	}
 	done := make(chan struct{})
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		ticker := time.NewTicker(cliTUIHeartbeatInterval)
 		defer ticker.Stop()
 		for {
@@ -147,16 +165,17 @@ func BeginCLITUIRecord(childPID int, injected bool, launchArgs ...string) func()
 				return
 			case <-ticker.C:
 				record.Heartbeat = time.Now().UTC().Format(time.RFC3339Nano)
-				if _, err := WriteCLITUIRecord(record); err != nil {
+				if _, err := write(record); err != nil {
 					return
 				}
 			}
 		}
 	}()
-	return func() {
+	return sync.OnceFunc(func() {
 		close(done)
+		<-stopped // A refresh already in progress must finish before the final unlink.
 		RemoveCLITUIRecord(path)
-	}
+	})
 }
 
 // WriteCLITUIRecord atomically publishes or refreshes one record.
@@ -175,7 +194,7 @@ func WriteCLITUIRecord(record cliTUIRecord) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(directory, "tui-"+strconv.Itoa(record.ChildPID)+".json")
+	path := filepath.Join(directory, "tui-"+strconv.Itoa(record.ChildPID)+record.launchID+".json")
 	temporary := path + ".tmp"
 	if err := os.WriteFile(temporary, body, 0o600); err != nil {
 		return "", err
@@ -201,7 +220,6 @@ func RemoveCLITUIRecord(path string) {
 // removed.
 func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, error) {
 	processes := []cliTUIProcess{}
-	seen := map[int]bool{}
 	scanned := 0
 	for _, directory := range cliTUIRecordDirectories() {
 		entries, err := os.ReadDir(directory)
@@ -248,10 +266,7 @@ func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, 
 			if alive != nil && !alive(record.ChildPID) {
 				continue
 			}
-			if seen[record.ChildPID] {
-				continue
-			}
-			seen[record.ChildPID] = true
+			// A stale launch may precede its replacement. Verify births before deduplication.
 			processes = append(processes, cliTUIProcess{PID: record.ChildPID, Created: start,
 				Cwd: record.Cwd, Recorded: true, Remote: record.Injected, ResumeID: record.ResumeID})
 		}
@@ -264,16 +279,23 @@ func ReadCLITUIProcesses(now time.Time, alive func(int) bool) ([]cliTUIProcess, 
 // deduplicated by pid.
 func cliTUIProcessSnapshot(ctx context.Context) ([]cliTUIProcess, error) {
 	processes := enumerateCLITUIProcesses()
+	if runtime.GOOS == "linux" {
+		// A Windows wrapper record cannot add a Linux TUI or veto native discovery.
+		return processes, nil
+	}
 	seen := make(map[int]bool, len(processes))
 	for _, process := range processes {
 		seen[process.PID] = true
 	}
-	records, err := ReadCLITUIProcesses(time.Now(), cliTUIRecordChildAlive)
+	records, err := ReadCLITUIProcesses(time.Now(), func(pid int) bool {
+		return !seen[pid] && cliTUIRecordChildAlive(pid)
+	})
 	if err != nil {
 		return nil, err
 	}
 	for _, record := range verifiedTUIRecords(ctx, records) {
 		if !seen[record.PID] {
+			seen[record.PID] = true
 			processes = append(processes, record)
 		}
 	}
@@ -337,13 +359,19 @@ func cliTUICommandLine(commandLine string) bool {
 // InteractiveCodexArgs is shared by the optional Windows adapter and
 // native discovery. Non-interactive commands must never acquire a lease.
 func InteractiveCodexArgs(args []string) bool {
+	return interactiveTerminalArgs(args, false)
+}
+
+// Embedded TUIs can prove a read-only session with a writer lock. They
+// cannot claim a shared daemon task, even when the working directory matches.
+func interactiveTerminalArgs(args []string, allowEmbedded bool) bool {
 	positional := false
 	for i := 0; i < len(args); i++ {
 		token := args[i]
 		if token == "--" {
 			break
 		}
-		if token == "--cloud" || token == "--no-daemon" || token == "-h" || token == "--help" || token == "-V" || token == "--version" {
+		if token == "--cloud" || !allowEmbedded && token == "--no-daemon" || token == "-h" || token == "--help" || token == "-V" || token == "--version" {
 			return false
 		}
 		if cliArgWithValue(token) {
@@ -365,7 +393,7 @@ func InteractiveCodexArgs(args []string) bool {
 // daemon directly, and its daemon thread lands in the daemon workdir.
 func cliTUIIsRemote(commandLine string) bool {
 	for _, token := range cliCommandLineTokens(commandLine)[1:] {
-		if strings.EqualFold(token, "--remote") {
+		if strings.EqualFold(token, "--remote") || strings.HasPrefix(token, "--remote=") {
 			return true
 		}
 	}

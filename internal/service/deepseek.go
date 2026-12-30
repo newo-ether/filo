@@ -96,10 +96,10 @@ func (p *harnessProvider) Catalog(ctx context.Context, cursor string) (protocol.
 	if err != nil {
 		return page, err
 	}
-	return harnessCatalog(items, cursor)
+	return harnessCatalog(items, cursor, p.liveOnly())
 }
 
-func harnessCatalog(items []harnessSession, cursor string) (protocol.SessionPage, error) {
+func harnessCatalog(items []harnessSession, cursor string, liveOnly bool) (protocol.SessionPage, error) {
 	rows, err := catalogFrom(items, cursor, func(r *harnessSession) string { return r.SessionID })
 	if err != nil {
 		return protocol.SessionPage{}, err
@@ -107,7 +107,7 @@ func harnessCatalog(items []harnessSession, cursor string) (protocol.SessionPage
 	parents := catalogParents(items, func(r *harnessSession) string { return r.ParentSessionID })
 	page := protocol.SessionPage{Sessions: []protocol.Session{}}
 	for _, item := range rows {
-		if item.Blank && !item.Running && !item.Compacting && len(item.Queue) == 0 && item.Question == nil && !parents[item.SessionID] {
+		if !liveOnly && item.Blank && !item.Running && !item.Compacting && len(item.Queue) == 0 && item.Question == nil && !parents[item.SessionID] {
 			continue
 		}
 		if !validSessionRef(item.SessionID) {

@@ -42,3 +42,35 @@ func TestGravityContextMatchesNativeCheckpointJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestGravityTerminalPresenceKeepsZeroStepSessionOnlyForItsCurrentHost(t *testing.T) {
+	const id = "12000000-0000-4000-8000-000000000001"
+	r := gravityRow{id: id, host: gravityHost{identity: "first"}}
+	r.Status = "CASCADE_RUN_STATUS_IDLE"
+	d := gravityDirectory{scope: "scope", rows: map[string]gravityRow{id: r}}
+	desktop, err := d.catalog("hub", "")
+	if err != nil || len(desktop.Sessions) != 0 {
+		t.Fatal("desktop draft", err)
+	}
+	read := func() string {
+		t.Helper()
+		page, err := d.catalog("cli", "")
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != id ||
+			page.Sessions[0].Access == nil || page.Sessions[0].Access.NativeScopeID != d.scope ||
+			page.Sessions[0].Access.Capabilities.Create {
+			t.Fatal("missing idle terminal or invalid grant", page, err)
+		}
+		return page.Sessions[0].Access.Binding
+	}
+	first := read()
+	delete(d.rows, id)
+	page, err := d.catalog("cli", "")
+	if err != nil || len(page.Sessions) != 0 {
+		t.Fatal("retained exited terminal", err)
+	}
+	r.host.identity = "second"
+	d.rows[id] = r
+	if first == read() {
+		t.Fatal("replacement inherited the old grant")
+	}
+}

@@ -93,10 +93,11 @@ func codexWSPumpTokenPattern(token string) bool {
 // codexWSPump is one running loopback relay. Every field is fixed before the
 // listener accepts, and Close withdraws the published endpoint record.
 type codexWSPump struct {
-	listener net.Listener
-	server   *http.Server
-	token    string
-	path     string
+	selections cliRelaySelections
+	listener   net.Listener
+	server     *http.Server
+	token      string
+	path       string
 	// dial opens the daemon leg; tests replace it with a scripted endpoint.
 	dial func(context.Context, string) (net.Conn, error)
 }
@@ -207,7 +208,12 @@ func (pump *codexWSPump) handler() http.Handler {
 			daemon.Terminate()
 			return
 		}
-		pump.relay(client, daemon)
+		var relay *cliRelay
+		if pid := cliPumpPeer(request); pid > 4 {
+			relay = &cliRelay{book: &pump.selections, pid: pid, connected: time.Now()}
+			defer relay.close()
+		}
+		pump.relay(client, daemon, relay)
 	})
 }
 
@@ -229,14 +235,14 @@ func (pump *codexWSPump) authorized(request *http.Request) bool {
 // terminates the pair so the remaining pipe observes a closed transport and
 // exits. Both pipes run as goroutines and signal a buffered channel, so the
 // winner is never blocked by the loser.
-func (pump *codexWSPump) relay(client, daemon *codex.WebSocket) {
+func (pump *codexWSPump) relay(client, daemon *codex.WebSocket, relay *cliRelay) {
 	finished := make(chan struct{}, 2)
 	go func() {
-		pump.pipe(daemon, client)
+		pump.pipe(daemon, client, relay.response)
 		finished <- struct{}{}
 	}()
 	go func() {
-		pump.pipe(client, daemon)
+		pump.pipe(client, daemon, relay.request)
 		finished <- struct{}{}
 	}()
 	<-finished
@@ -244,12 +250,13 @@ func (pump *codexWSPump) relay(client, daemon *codex.WebSocket) {
 	daemon.Terminate()
 }
 
-func (pump *codexWSPump) pipe(from, to *codex.WebSocket) error {
+func (pump *codexWSPump) pipe(from, to *codex.WebSocket, observe func([]byte)) error {
 	for {
 		message, err := from.ReadMessage()
 		if err != nil {
 			return err
 		}
+		observe(message)
 		if err := to.WriteText(message); err != nil {
 			return err
 		}

@@ -18,15 +18,16 @@ import (
 )
 
 type cliDaemonFixture struct {
-	mu       sync.Mutex
-	loaded   []any
-	cursor   any
-	second   []any
-	threads  map[string]any
-	methods  []string
-	after    func(string)
-	connects int
-	factory  *cliSharedFactory
+	mu            sync.Mutex
+	loaded        []any
+	cursor        any
+	second        []any
+	threads       map[string]any
+	methods       []string
+	subscriptions []string
+	after         func(string)
+	connects      int
+	factory       *cliSharedFactory
 }
 
 func newCLIDaemonFixture(t *testing.T) *cliDaemonFixture {
@@ -69,6 +70,10 @@ func newCLIDaemonFixture(t *testing.T) *cliDaemonFixture {
 			case "thread/goal/get":
 				result = map[string]any{"goal": nil}
 			case "thread/resume":
+				if params["excludeTurns"] != true || len(params) != 2 {
+					t.Error("unexpected subscription parameters")
+				}
+				f.subscriptions = append(f.subscriptions, nativejson.Text(params["threadId"]))
 				result = map[string]any{"model": "gpt-6-luna", "reasoningEffort": "high"}
 			case "thread/compact/start":
 				result = map[string]any{}
@@ -166,9 +171,8 @@ func TestCLIDaemonFollowRejectsUnloadedThreadWithoutResume(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	// No preview on the first read requires one turn summary. Once unloaded,
-	// the follow path must still stop at the catalog without any thread RPC.
-	want := []string{"initialize", "initialized", "thread/loaded/list", "thread/read", "thread/turns/list",
+	// A prompt needs no turn probe. After it unloads, follow must stop at the catalog.
+	want := []string{"initialize", "initialized", "thread/loaded/list", "thread/read",
 		"initialize", "initialized", "thread/loaded/list"}
 	if !reflect.DeepEqual(f.methods, want) {
 		t.Fatalf("native operations=%v", f.methods)

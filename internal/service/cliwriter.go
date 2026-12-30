@@ -156,7 +156,23 @@ func (s *CLIControlledSessions) writerAccess(ctx context.Context, id, scope stri
 		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	home, err := s.sharedFactory.home(ctx)
-	if err != nil || s.writers.owners(ctx)[w.pid] != w.start || !holdsPresence(writerLock(home, id), w.pid) {
+	owners := s.writers.owners(ctx)
+	if err != nil || owners[w.pid] != w.start {
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
+	}
+	// Recheck both sides of the pairing. An old lock can remain open
+	// while a TUI switches threads, or a second owner can acquire it.
+	locks := observedLocks(ctx, home, scope, owners)
+	if locks[id] != w {
+		return protocol.SessionAccess{}, protocol.ErrSessionGone
+	}
+	ids := []string{}
+	for active, holder := range locks {
+		if holder == w {
+			ids = append(ids, active)
+		}
+	}
+	if rows := history.TerminalRows(ctx, home, ids); len(rows) != 1 || rows[0].ID != id || !holdsPresence(writerLock(home, id), w.pid) {
 		return protocol.SessionAccess{}, protocol.ErrSessionGone
 	}
 	if r, ok := s.writers.record(id); !ok || r != w {

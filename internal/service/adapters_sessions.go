@@ -71,7 +71,11 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 	if err != nil {
 		return protocol.SessionPage{}, err
 	}
-	page = page.VisibleCatalog()
+	// A terminal provider already proved ownership. Its idle prompt is a
+	// destination even when no first turn exists. Keep other libraries filtered.
+	if !v.Capabilities.LiveTerminalCatalog {
+		page = page.VisibleCatalog()
+	}
 	// Catalog projection uses row access or the source's catalog grant, never an
 	// execution access lookup. Without either, this row stays read-only.
 	for i := range page.Sessions {
@@ -98,6 +102,7 @@ func (v *adapterView) catalog(ctx context.Context, cursor string) (protocol.Sess
 		} else if ref := sourceProfiles[v.ID].catalogRef; ref != nil {
 			row.Access = &protocol.SessionAccess{NativeScopeID: v.scope, CanonicalSessionRef: ref(v.scope, row.ID),
 				Binding: v.seal("catalog-binding", row.ID, "read-only"), Capabilities: readOnlyCaps(v.Capabilities)}
+			row.Access.Capabilities.LiveTerminalCatalog = false
 		}
 	}
 	if err := v.check(ctx); err != nil {

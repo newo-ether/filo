@@ -98,6 +98,7 @@ type cliSharedFactory struct {
 	catalogMu sync.Mutex
 	tasks     map[string]cliSharedRecord
 	loaded    []string // immutable identities sampled with daemon ownership
+	observed  *cliObservation
 }
 
 func (f *cliSharedFactory) Owns(id string) (bool, error) {
@@ -214,10 +215,11 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 	// route an admitted shared task through another access path. Failed or
 	// absent discovery still discards all earlier admission evidence.
 	defer func() {
-		if catalogErr != nil || len(rows) == 0 {
+		if catalogErr != nil || f.daemon == nil && len(rows) == 0 {
 			f.mu.Lock()
 			f.tasks = map[string]cliSharedRecord{}
 			f.loaded = nil
+			f.observed = nil
 			f.mu.Unlock()
 		}
 	}()
@@ -271,7 +273,7 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 				if _, duplicate := tasks[id]; duplicate {
 					continue
 				}
-				row, err := cliLiveSession(value, host.Rpc)
+				row, err := cliLiveSession(value)
 				if err != nil {
 					continue
 				}
@@ -290,9 +292,7 @@ func (f *cliSharedFactory) catalog(ctx context.Context) (rows []protocol.Session
 	return result, nil
 }
 
-func cliLiveSession(value any, host interface {
-	Request(string, any) (any, error)
-}) (protocol.Session, error) {
+func cliLiveSession(value any) (protocol.Session, error) {
 	fields, _ := nativejson.Fields(value)
 	thread, _ := nativejson.Fields(fields["thread"])
 	id := nativejson.Text(thread["id"])
@@ -312,10 +312,8 @@ func cliLiveSession(value any, host interface {
 		return protocol.Session{}, errors.New("Native task is no longer loaded")
 	}
 	updated, _ := thread["updatedAt"].(float64)
-	preview, known := nativejson.AsText(thread["preview"])
 	return protocol.Session{
-		Draft: (known || thread["preview"] == nil) && codex.EmptyThread(host, id, &preview, &state),
-		ID:    id, Title: protocol.Text(title), Cwd: nativejson.Text(thread["cwd"]),
+		ID: id, Title: protocol.Text(title), Cwd: nativejson.Text(thread["cwd"]),
 		UpdatedAt: updated, Status: protocol.Known(&state),
 	}, nil
 }

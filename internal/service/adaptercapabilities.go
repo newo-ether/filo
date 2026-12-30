@@ -19,7 +19,9 @@ func (a *adapterSurface) currentCapabilities(ctx context.Context) (protocol.Adap
 	if err != nil {
 		return protocol.AdapterCapabilities{ActiveSend: "unsupported", Settings: []string{}, HistoryMode: "bounded"}, err
 	}
-	return intersectCaps(withControls(a.ID, caps), a.Capabilities), nil
+	current := intersectCaps(withControls(a.ID, caps), a.Capabilities)
+	current.LiveTerminalCatalog = a.Capabilities.LiveTerminalCatalog && (!a.forwarded || caps.LiveTerminalCatalog)
+	return current, nil
 }
 
 func (source *userSource) capabilities(ctx context.Context) (protocol.AdapterCapabilities, error) {

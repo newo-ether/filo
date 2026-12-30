@@ -86,23 +86,25 @@ type PermissionCatalog struct {
 // AdapterCapabilities describes only operations proven by a native adapter.
 // An absent boolean is false; activeSend and historyMode have explicit values.
 type AdapterCapabilities struct {
-	Controls          *SessionControls   `json:"controls,omitempty"`
-	PermissionCatalog *PermissionCatalog `json:"permissionCatalog,omitempty"`
-	CodexControls     bool               `json:"codexControls,omitempty"`
-	Create            bool               `json:"create"`
-	History           bool               `json:"history"`
-	Live              bool               `json:"live"`
-	IdleSend          bool               `json:"idleSend"`
-	ActiveSend        string             `json:"activeSend"`
-	Stop              bool               `json:"stop"`
-	Settings          []string           `json:"settings"`
-	Rename            bool               `json:"rename"`
-	Archive           bool               `json:"archive"`
-	Uploads           bool               `json:"uploads"`
-	Models            bool               `json:"models"`
-	Usage             bool               `json:"usage"`
-	LazyMessages      bool               `json:"lazyMessages"`
-	HistoryMode       string             `json:"historyMode"`
+	// Source-level discovery metadata. It never grants per-session access.
+	LiveTerminalCatalog bool               `json:"liveTerminalCatalog,omitempty"`
+	Controls            *SessionControls   `json:"controls,omitempty"`
+	PermissionCatalog   *PermissionCatalog `json:"permissionCatalog,omitempty"`
+	CodexControls       bool               `json:"codexControls,omitempty"`
+	Create              bool               `json:"create"`
+	History             bool               `json:"history"`
+	Live                bool               `json:"live"`
+	IdleSend            bool               `json:"idleSend"`
+	ActiveSend          string             `json:"activeSend"`
+	Stop                bool               `json:"stop"`
+	Settings            []string           `json:"settings"`
+	Rename              bool               `json:"rename"`
+	Archive             bool               `json:"archive"`
+	Uploads             bool               `json:"uploads"`
+	Models              bool               `json:"models"`
+	Usage               bool               `json:"usage"`
+	LazyMessages        bool               `json:"lazyMessages"`
+	HistoryMode         string             `json:"historyMode"`
 }
 
 // AdapterDescriptor is configured source discovery, not execution authority.

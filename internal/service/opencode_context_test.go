@@ -70,3 +70,33 @@ func TestOpenCodeCatalogChecksOnlyUnprovenSessions(t *testing.T) {
 		t.Fatal(page, err, c.calls)
 	}
 }
+
+type openCodeTestRoster struct {
+	hostsNow []nativeHost
+	reads    int
+}
+
+func (r *openCodeTestRoster) hosts(context.Context) ([]nativeHost, string, error) {
+	r.reads++
+	return r.hostsNow, "fixture", nil
+}
+
+func TestOpenCodeLiveRouteDoesNotProbeForMessagesBeforeListing(t *testing.T) {
+	ctx := context.Background()
+	roster := &openCodeTestRoster{hostsNow: []nativeHost{{pipe: "owner", sessionID: "current"}}}
+	p := openCodeProvider{&terminalService{roster}}
+	if _, err := p.Scope(ctx); err != nil {
+		t.Fatal(err)
+	}
+	roster.hostsNow = nil
+	if p.blankSession(ctx, openCodeSession{ID: "current"}) || roster.reads != 1 {
+		t.Fatal("terminal presence was followed by a separate content probe")
+	}
+	if _, err := p.Scope(ctx); err == nil {
+		t.Fatal("disconnected owner kept its scope")
+	}
+	roster.hostsNow = []nativeHost{{pipe: "one", sessionID: "resumed"}, {pipe: "two", sessionID: "resumed"}}
+	if _, err := p.Scope(ctx); err == nil {
+		t.Fatal("ambiguous terminal owner")
+	}
+}

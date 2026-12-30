@@ -27,7 +27,10 @@ func (f *cliSharedFactory) live(ctx context.Context, id string) bool {
 	}
 	for _, process := range processes {
 		if sameCLITerminal(record.terminal, process) {
-			return true
+			f.mu.Lock()
+			observed, current := f.observed, f.tasks[id]
+			f.mu.Unlock()
+			return current == record && observed.unchanged(ctx, process)
 		}
 	}
 	f.mu.Lock()
@@ -39,7 +42,7 @@ func (f *cliSharedFactory) live(ctx context.Context, id string) bool {
 }
 
 func sameCLITerminal(a, b cliTUIProcess) bool {
-	return a.PID > 0 && a.PID == b.PID && !a.Created.IsZero() && a.Created.Equal(b.Created) &&
+	return a.PID > 0 && a.PID == b.PID && a.selection == b.selection && !a.Created.IsZero() && a.Created.Equal(b.Created) &&
 		cliTUIDirectoryKey(a.Cwd) == cliTUIDirectoryKey(b.Cwd)
 }
 
@@ -132,4 +135,26 @@ func (s *CLIControlledSessions) selectedTerminal(ctx context.Context, id string)
 		}
 	}
 	return s.shared.sameEntry(id, entry) && s.sameTerminal(id)
+}
+
+// Recheck the exact connection at dispatch, without refreshing or reattaching
+// while a mutation holds entry.operation. A changed roster needs fresh admission.
+func (s *CLIControlledSessions) stillSelected(ctx context.Context, id string, entry *taskSessionsEntry) bool {
+	if !s.shared.sameEntry(id, entry) || !s.sameTerminal(id) {
+		return false
+	}
+	f := s.sharedFactory
+	if c, ok := entry.connection.(*daemonConnection); ok && f.tui != nil {
+		ids, err := readLoadedIDs(ctx, c.host, 8)
+		if err != nil {
+			return false
+		}
+		f.mu.Lock()
+		same := slices.Equal(ids, f.loaded)
+		f.mu.Unlock()
+		if !same {
+			return false
+		}
+	}
+	return f.live(ctx, id) && s.shared.sameEntry(id, entry) && s.sameTerminal(id)
 }

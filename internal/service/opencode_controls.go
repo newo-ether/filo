@@ -39,7 +39,7 @@ func (p *openCodeProvider) capabilities() protocol.AdapterCapabilities {
 	if !p.native() {
 		return snapshotCapabilities()
 	}
-	if _, ok := p.sessionAPI.(*terminalService); ok {
+	if p.terminal() {
 		return terminalCapabilities()
 	}
 	return openCodeCapabilities()

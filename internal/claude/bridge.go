@@ -10,12 +10,17 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/newo-ether/filo/internal/protocol"
 )
+
+// Older workers strictly decode the JSON registration. Keep the extension
+// private to the terminal register request so no fallback retry is required.
+const terminalGenerationHeader = "X-Filo-Terminal-Generation"
 
 type registerRequest struct {
 	SessionID string `json:"sessionId"`
@@ -95,6 +100,10 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(request.URL.Path, bridgePrefix)
+	if path != "register" && len(request.Header.Values(terminalGenerationHeader)) != 0 {
+		a.respond(w, http.StatusBadRequest, bridgeResponse{Error: "Unexpected terminal generation"})
+		return
+	}
 	if path == "register" {
 		var input registerRequest
 		if decodeRequest(request, &input) != nil {
@@ -145,8 +154,7 @@ func (a *Adapter) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	case "result":
 		err = a.commandResultLocked(r, input)
 	case "revoke":
-		notifyModCommand(r)
-		delete(a.registrations, input.SessionID)
+		a.removeRegistrationLocked(input.SessionID)
 	case "push":
 		if input.Result != nil {
 			err = errors.New("Event batch cannot include a command result")
@@ -200,6 +208,17 @@ func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input r
 		a.respond(w, http.StatusBadRequest, bridgeResponse{Error: "Invalid native Mod identity"})
 		return
 	}
+	var generation uint64
+	if values := request.Header.Values(terminalGenerationHeader); len(values) > 0 {
+		// Zero denotes a legacy Mod. Accept only one canonical positive JS safe integer.
+		n, err := strconv.ParseUint(values[0], 10, 53)
+		if len(values) != 1 || input.Origin != "terminal" || !nativeUUID.MatchString(input.Instance) ||
+			err != nil || n == 0 || values[0][0] == '0' {
+			a.respond(w, http.StatusBadRequest, bridgeResponse{Error: "Invalid terminal generation"})
+			return
+		}
+		generation = n
+	}
 	if input.Origin != a.origin {
 		a.respond(w, http.StatusForbidden, bridgeResponse{Error: "Claude Mod origin is not configured"})
 		return
@@ -227,10 +246,31 @@ func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input r
 	a.mu.Lock()
 	a.pruneLocked()
 	old := a.registrations[input.SessionID]
-	if old != nil && old.instance != input.Instance || old == nil && len(a.registrations) >= maxSessions {
+	// Earlier Mods have no generation and retain their per-session registration
+	// rules. A stamped owner cannot be displaced by a downgrade or delayed call.
+	previous, tracked := a.terminalObservers[input.Instance]
+	stale := tracked && generation <= previous.generation
+	full := old == nil && previous.session == "" && len(a.registrations) >= maxSessions
+	if stale || full || old != nil && old.instance != input.Instance ||
+		generation != 0 && !tracked && len(a.terminalObservers) >= maxTerminalObservers {
 		a.mu.Unlock()
 		a.respond(w, http.StatusConflict, bridgeResponse{Error: "Native session already registered or bridge is full"})
 		return
+	}
+	// Check all conflicts before retiring the previous ID, including when
+	// the requested destination is already mounted by a different terminal.
+	movedFrom := previous.session
+	if movedFrom == input.SessionID {
+		movedFrom = ""
+	}
+	if movedFrom != "" {
+		a.removeRegistrationLocked(movedFrom)
+	}
+	if generation != 0 {
+		if a.terminalObservers == nil {
+			a.terminalObservers = make(map[string]terminalObserver)
+		}
+		a.terminalObservers[input.Instance] = terminalObserver{session: input.SessionID, generation: generation}
 	}
 	notifyModCommand(old)
 	if input.Origin == "desktop" {
@@ -255,6 +295,9 @@ func (a *Adapter) register(w http.ResponseWriter, request *http.Request, input r
 		origin: input.Origin, version: input.Version, headless: input.Headless,
 		expires: a.now().Add(a.ttl), registered: a.now(), updated: a.now(), status: "unknown"}
 	a.mu.Unlock()
+	if movedFrom != "" {
+		a.changed(movedFrom)
+	}
 	a.changed(input.SessionID)
 	a.respond(w, http.StatusOK, bridgeResponse{Nonce: nonce, TTLMillis: a.ttl.Milliseconds(),
 		ReadOnly: true, HistoryBoundary: HistoryBoundary})

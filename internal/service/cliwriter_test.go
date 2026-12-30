@@ -97,8 +97,8 @@ func TestWriterRequiresLiveOwnerExactScopeAndNativeUserThread(t *testing.T) {
 	}
 	s.writers.owners = func(context.Context) map[uint32]uint64 { return map[uint32]uint64{pid: stamp} }
 	rows := func() []protocol.Session { return s.writerRows(ctx, nil) }
-	if len(rows()) != 0 {
-		t.Fatal("empty thread leaked")
+	if live := rows(); len(live) != 1 || live[0].ID != id || live[0].Access == nil || live[0].Access.Capabilities.IdleSend {
+		t.Fatal("empty terminal with proven writer must be visible read-only")
 	}
 	run("UPDATE threads SET tokens_used=3,originator='Codex Desktop' WHERE id=?", id)
 	if len(rows()) != 0 {
@@ -120,6 +120,19 @@ func TestWriterRequiresLiveOwnerExactScopeAndNativeUserThread(t *testing.T) {
 	if s.ValidateAccess(ctx, id, a.Binding) != nil {
 		t.Fatal("rejected live writer")
 	}
+	other, err = os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	s.writers.owners = func(context.Context) map[uint32]uint64 { return owners }
+	if s.ValidateAccess(ctx, id, a.Binding) == nil {
+		t.Fatal("competing owner retained grant between reads")
+	}
+	if err = other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.writers.owners = func(context.Context) map[uint32]uint64 { return map[uint32]uint64{pid: stamp} }
 	if _, err := s.writerAccess(ctx, id, "other"); err == nil {
 		t.Fatal("cross-scope writer")
 	}

@@ -20,7 +20,7 @@ import (
 type nativeHost struct {
 	pipe, storeID, sessionID, profile string
 	servicePID                        uint32
-	terminalPeer                      *elevatedTerminalPeer
+	terminalPeer                      *openCodeTerminalPeer
 	permissionCatalog                 *protocol.PermissionCatalog
 	key                               []byte
 }
@@ -65,14 +65,23 @@ func (p *bridgePool) store(name string) (string, bool) {
 func (p *bridgePool) readHost(name string, key []byte, fingerprint string) (nativeHost, bool) {
 	id := strings.TrimSuffix(name, ".host")
 	pid, ok := bridgePID(p.source, id)
-	if !ok || !nativeProcessRunning(pid) || p.source == "opencode" && !normalTerminalProcess(pid) {
+	if !ok {
+		return nativeHost{}, false
+	}
+	var terminal *openCodeTerminalPeer
+	if p.source == "opencode" {
+		terminal = normalTerminalPeer(pid)
+		if terminal == nil {
+			return nativeHost{}, false
+		}
+	} else if !nativeProcessRunning(pid) {
 		return nativeHost{}, false
 	}
 	store, ok := p.store(name)
 	if !ok {
 		return nativeHost{}, false
 	}
-	h := nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: store, key: key}
+	h := nativeHost{pipe: "filo-" + id + "-" + fingerprint, storeID: store, key: key, terminalPeer: terminal}
 	if p.source == serviceHarnessID {
 		if pid == 0 || !serviceStoreMatches(p.dir, h.storeID) {
 			return nativeHost{}, false

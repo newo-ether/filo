@@ -143,8 +143,9 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 	if err != nil {
 		return err
 	}
+	var pump *codexWSPump
 	if pumpSocket != "" {
-		pump, err := startCodexWSPump(pumpSocket)
+		pump, err = startCodexWSPump(pumpSocket)
 		if err != nil {
 			return err
 		}
@@ -170,6 +171,10 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 		return err
 	}
 	defer assembly.close()
+	if pump != nil && assembly.cliControl != nil && assembly.cliControl.sharedFactory != nil {
+		factory := assembly.cliControl.sharedFactory
+		factory.tui = pump.selections.observe(factory.tui)
+	}
 	var transport *shimTransport
 	var surface *TaskSessions
 	var usage func(context.Context) (protocol.AccountUsage, error)

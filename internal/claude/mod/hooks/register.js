@@ -49,7 +49,7 @@ async function loadConfig($) {
   return { url: endpoint.href, token, sources: value.sources }
 }
 
-async function post($, state, action, payload) {
+async function post($, state, action, payload, generation) {
   // The native HTTP API has no timeout option. Race its result against a native
   // timer; a timed-out exchange is never retried on the old registration.
   if (state.httpPending) throw new Error('Filo exchange still pending')
@@ -61,9 +61,10 @@ async function post($, state, action, payload) {
     state.httpPending = true
     let exchange
     try {
+      const headers = { Authorization: 'Bearer ' + state.config.token, 'Content-Type': 'application/json' }
+      if (generation !== undefined) headers['X-Filo-Terminal-Generation'] = String(generation)
       exchange = $.http.fetch(state.config.url + action, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + state.config.token, 'Content-Type': 'application/json' },
+        method: 'POST', headers,
         body: JSON.stringify(payload),
       })
     } catch (error) {
@@ -196,7 +197,7 @@ async function registerSession($, state, nativeID, origin, headless) {
   const response = await post($, state, 'register', {
     sessionId: nativeID, instance: state.instance, cwd, origin,
     version: version.version, headless: headless === true,
-  })
+  }, origin === 'terminal' ? stamp : undefined)
   if (stamp !== state.generation || state.terminal || await $.session.id() !== nativeID ||
       await selectedOrigin($, state) !== origin) {
     try { await post($, state, 'revoke', { sessionId: nativeID, nonce: response.nonce }) } catch {}

@@ -90,13 +90,14 @@ func (p *elevatedTerminals) hosts(ctx context.Context) ([]nativeHost, string, er
 	return liveHosts(ctx, elevatedTerminalID, hash, candidates)
 }
 
-type elevatedTerminalPeer struct {
-	pid   uint32
-	sid   string
-	birth uint64
+type openCodeTerminalPeer struct {
+	pid      uint32
+	sid      string
+	birth    uint64
+	elevated bool
 }
 
-func (p *elevatedTerminalPeer) identity() string {
+func (p *openCodeTerminalPeer) identity() string {
 	return providerIdentity(p.sid, strconv.FormatUint(uint64(p.pid), 10), strconv.FormatUint(p.birth, 10))
 }
 
@@ -120,15 +121,15 @@ func admitTerminalHints(hints []terminalHint, sid string, key []byte, hash strin
 		}
 		candidates = append(candidates, nativeHost{
 			pipe: "filo-" + hint.ID + "-" + hash, storeID: hint.Store, key: key,
-			terminalPeer: &elevatedTerminalPeer{pid, sid, birth},
+			terminalPeer: &openCodeTerminalPeer{pid: pid, sid: sid, birth: birth, elevated: true},
 		})
 	}
 	return candidates, nil
 }
 
-// Pin the peer again after opening the anonymous pipe and before writing even
+// Pin the peer again after opening the local connection and before writing even
 // the authentication handshake. A stale PID, changed owner or recycled terminal fails closed.
-func (p *elevatedTerminalPeer) matches(pid uint32, check terminalBirthCheck) bool {
+func (p *openCodeTerminalPeer) matches(pid uint32, check terminalBirthCheck) bool {
 	if pid == 0 || pid != p.pid {
 		return false
 	}

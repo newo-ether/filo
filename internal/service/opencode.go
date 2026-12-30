@@ -12,6 +12,11 @@ import (
 // includes the ordering and cannot carry a second order parameter.
 type openCodeProvider struct{ sessionAPI }
 
+func (p *openCodeProvider) terminal() bool {
+	_, ok := p.sessionAPI.(*terminalService)
+	return ok
+}
+
 func openCode(_ string) snapshotProvider {
 	return &openCodeProvider{&terminalService{localPool("opencode")}}
 }

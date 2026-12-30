@@ -54,32 +54,37 @@ func terminalOwner(pid uint32, sid string, elevated bool) (uint64, bool) {
 	if windows.GetTokenInformation(token, windows.TokenElevation, (*byte)(unsafe.Pointer(&flag)), 4, &size) != nil || size != 4 || (flag != 0) != elevated {
 		return 0, false
 	}
-	if !elevated {
-		return 0, true
-	}
-	if !processImageMatches(h, "opencode.exe") {
+	// A regular TUI may run under Node or Bun. Only the privileged
+	// integration requires a specific native executable.
+	if elevated && !processImageMatches(h, "opencode.exe") {
 		return 0, false
 	}
 	birth := liveProcessBirth(h)
 	return birth, birth != 0
 }
 
-func normalTerminalProcess(pid uint32) bool {
+func normalTerminalPeer(pid uint32) *openCodeTerminalPeer {
 	me, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return false
+		return nil
 	}
-	_, ok := terminalOwner(pid, me.User.Sid.String(), false)
-	return ok
+	sid := me.User.Sid.String()
+	birth, ok := terminalOwner(pid, sid, false)
+	if !ok {
+		return nil
+	}
+	return &openCodeTerminalPeer{pid: pid, sid: sid, birth: birth}
 }
 
 func elevatedTerminalBirth(pid uint32, sid string) (uint64, bool) {
 	return terminalOwner(pid, sid, true)
 }
 
-func (p *elevatedTerminalPeer) accept(conn net.Conn) bool {
+func (p *openCodeTerminalPeer) accept(conn net.Conn) bool {
 	pipe, ok := conn.(interface{ Fd() uintptr })
 	var peer uint32
 	return ok && windows.GetNamedPipeServerProcessId(windows.Handle(pipe.Fd()), &peer) == nil &&
-		p.matches(peer, elevatedTerminalBirth)
+		p.matches(peer, func(pid uint32, sid string) (uint64, bool) {
+			return terminalOwner(pid, sid, p.elevated)
+		})
 }

@@ -13,15 +13,29 @@ export default Plugin.define({
       return route?.type === 'session' ? route.sessionID : undefined
     }
     let active, close, generation = 0
+    let remaining = 0, delay = 4
     function sync() {
       let id
       try { id = current() } catch { /* during route teardown */ }
-      if (id === active) return
+      // Use the existing 250 ms timer. A failed bind or a rotated key
+      // must recover even if the user stays on this route without typing.
+      if (id === active) {
+        if (!id || --remaining > 0) return
+        if (close && close.live?.() !== false) {
+          remaining = 8
+          delay = 4
+          return
+        }
+      } else {
+        delay = 4
+      }
       close?.()
       close = undefined
       active = id
       const revision = ++generation
       if (!id) return
+      remaining = delay
+      delay = Math.min(delay * 2, 32)
       try {
         close = registerPipe('opencode', id, async ({ op, request }) => {
           if (generation !== revision || current() !== id) throw new Error('Terminal moved')

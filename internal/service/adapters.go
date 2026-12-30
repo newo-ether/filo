@@ -20,6 +20,8 @@ import (
 // Adapter registers one immutable, explicitly configured native access path.
 // Scope is sampled for every request and checked again around native operations.
 type Adapter struct {
+	// A gateway must not promise terminal-only discovery for an older worker.
+	forwarded                         bool
 	ID, Family, Origin, NativeScopeID string
 	Scope                             func(context.Context) (string, error)
 	Capabilities                      protocol.AdapterCapabilities
@@ -114,6 +116,7 @@ func (s *Server) configureAdapters(configured []Adapter) error {
 		if err != nil {
 			return err
 		}
+		caps.LiveTerminalCatalog = a.Origin == "cli" && a.Sessions != nil
 		caps.Settings = append([]string{}, caps.Settings...)
 		if a.Sessions == nil {
 			caps = readOnlyCaps(caps)
@@ -374,6 +377,8 @@ func intersectCaps(c, allowed protocol.AdapterCapabilities) protocol.AdapterCapa
 		c.Controls.Permission = false
 		c.PermissionCatalog = nil
 	}
+	// This describes the source, never a row or a grant.
+	c.LiveTerminalCatalog = false
 	c.CodexControls = c.CodexControls && allowed.CodexControls
 	c.Create = c.Create && allowed.Create
 	c.History = c.History && allowed.History

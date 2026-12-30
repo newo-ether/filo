@@ -18,10 +18,8 @@ import (
 const cliFiletimeToUnixOffset = 116444736000000000
 
 var (
-	cliKernel32                  = windows.NewLazySystemDLL("kernel32.dll")
 	cliNTDLL                     = windows.NewLazySystemDLL("ntdll.dll")
 	cliUserenv                   = windows.NewLazySystemDLL("userenv.dll")
-	cliGetProcessTimes           = cliKernel32.NewProc("GetProcessTimes")
 	cliNtQueryInformationProcess = cliNTDLL.NewProc("NtQueryInformationProcess")
 	cliGetUserProfileDirectory   = cliUserenv.NewProc("GetUserProfileDirectoryW")
 )
@@ -58,6 +56,11 @@ var cliTUIPathExclusions = []string{`\app-server-daemon\`, `\desktop-runtime\`,
 // command line opens an interactive session. Elevated children belong to a
 // higher integrity level and are invisible here; the wrapper records them.
 func enumerateCLITUIProcesses() []cliTUIProcess {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil
+	}
+	sid := user.User.Sid.String()
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
@@ -70,7 +73,7 @@ func enumerateCLITUIProcesses() []cliTUIProcess {
 	}
 	for {
 		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "codex.exe") && entry.ProcessID > 4 {
-			if process, ok := cliInspectTUIProcess(entry.ProcessID); ok {
+			if process, ok := cliInspectTUIProcess(entry.ProcessID, sid); ok {
 				processes = append(processes, process)
 			}
 		}
@@ -91,22 +94,13 @@ func cliTerminalPath(image string) bool {
 	return true
 }
 
-func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
-	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ, false, pid)
+func cliInspectTUIProcess(pid uint32, sid string) (cliTUIProcess, bool) {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
 		return cliTUIProcess{}, false
 	}
 	defer windows.CloseHandle(handle)
-	var path [32768]uint16
-	size := uint32(len(path))
-	if err := windows.QueryFullProcessImageName(handle, 0, &path[0], &size); err != nil {
-		return cliTUIProcess{}, false
-	}
-	image := windows.UTF16ToString(path[:size])
-	if image == "" || !strings.EqualFold(cliBaseName(image), "codex.exe") {
-		return cliTUIProcess{}, false
-	}
-	if !cliTerminalPath(image) {
+	if !processMatches(handle, sid, "codex.exe") {
 		return cliTUIProcess{}, false
 	}
 	commandLine, err := cliProcessCommandLine(handle)
@@ -117,12 +111,12 @@ func cliInspectTUIProcess(pid uint32) (cliTUIProcess, bool) {
 	if err != nil {
 		return cliTUIProcess{}, false
 	}
-	created, ok := cliProcessCreationTime(handle)
-	if !ok {
+	stamp := liveProcessBirth(handle)
+	if stamp <= cliFiletimeToUnixOffset {
 		return cliTUIProcess{}, false
 	}
 	args := cliCommandLineTokens(commandLine)[1:]
-	return cliTUIProcess{PID: int(pid), Created: created, Cwd: cliLaunchDirectory(cwd, args), Remote: cliTUIIsRemote(commandLine), ResumeID: cliResumeID(args)}, true
+	return cliTUIProcess{PID: int(pid), Created: cliKernelBirth(stamp), Cwd: cliLaunchDirectory(cwd, args), Remote: cliTUIIsRemote(commandLine), ResumeID: cliResumeID(args)}, true
 }
 
 // cliTUIProfileLocalAppData resolves the current token user's LocalAppData
@@ -148,13 +142,6 @@ func cliTUIProfileLocalAppData() (string, error) {
 		return "", errCLITUIProfile
 	}
 	return filepath.Join(profile, "AppData", "Local"), nil
-}
-
-func cliBaseName(path string) string {
-	if index := strings.LastIndexAny(path, `\/`); index >= 0 {
-		return path[index+1:]
-	}
-	return path
 }
 
 func cliReadProcessMemory(handle windows.Handle, address uintptr, size int) ([]byte, error) {
@@ -236,22 +223,6 @@ func cliReadUint64(bytes []byte) uintptr {
 	return uintptr(value)
 }
 
-func cliProcessCreationTime(handle windows.Handle) (time.Time, bool) {
-	var created, exited, kernel, user syscall.Filetime
-	// LazyProc.Call reports a non-nil error even on success when
-	// GetLastError is zero, so the BOOL return value is the only verdict.
-	success, _, _ := cliGetProcessTimes.Call(uintptr(handle), uintptr(unsafe.Pointer(&created)),
-		uintptr(unsafe.Pointer(&exited)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user)))
-	if success == 0 {
-		return time.Time{}, false
-	}
-	raw := int64(created.HighDateTime)<<32 | int64(created.LowDateTime)
-	if raw < cliFiletimeToUnixOffset {
-		return time.Time{}, false
-	}
-	return time.Unix(0, (raw-cliFiletimeToUnixOffset)*100).Local(), true
-}
-
 // The wrapper can read the child's exact kernel time before relinquishing
 // its handle. Keep the old timestamp format for older desktop workers.
 func cliRecordedStart(pid int, fallback string) string {
@@ -268,16 +239,36 @@ func cliKernelBirth(stamp uint64) time.Time {
 // A heartbeat cannot establish ownership of a process the worker cannot
 // inspect. Use the gateway's proof for any inaccessible login session.
 func verifiedTUIRecords(ctx context.Context, records []cliTUIProcess) []cliTUIProcess {
+	if len(records) == 0 || ctx.Err() != nil {
+		return nil
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil
+	}
+	sid := user.User.Sid.String()
 	proofs := sync.OnceValue(func() map[uint32]uint64 { return terminalProofs(ctx, codexCLISource) })
+	return verifiedWindowsLaunches(ctx, records, func(pid uint32) uint64 {
+		return ownedTerminalBirth(pid, sid, "codex.exe")
+	}, proofs)
+}
+
+func verifiedWindowsLaunches(ctx context.Context, records []cliTUIProcess, birth func(uint32) uint64, proofs func() map[uint32]uint64) []cliTUIProcess {
 	valid := records[:0]
 	for _, record := range records {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if record.PID <= 4 || uint64(record.PID) > 0xffffffff {
 			continue
 		}
-		if !nativeProcessRunning(uint32(record.PID)) {
-			if !terminalRecordMatches(record, proofs()) {
+		stamp := birth(uint32(record.PID))
+		if stamp == 0 {
+			if !record.Remote || !terminalRecordMatches(record, proofs()) {
 				continue
 			}
+		} else if stamp <= cliFiletimeToUnixOffset || !record.Created.Equal(cliKernelBirth(stamp)) {
+			continue
 		}
 		valid = append(valid, record)
 	}

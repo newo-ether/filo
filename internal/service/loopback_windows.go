@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/binary"
 	"net"
+	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -92,6 +94,21 @@ func nativeAppRunning(name string) bool {
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 func tcpFlowOwned(client, server int, pid uint32) bool {
+	return pid > 0 && tcpFlowOwner(client, server) == pid
+}
+
+// The incoming connection is the reverse of the outgoing ones used by
+// loopbackFlowOwned. Resolve it from the established kernel flow only.
+func cliPumpPeer(req *http.Request) int {
+	local, ok := req.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	remote, err := netip.ParseAddrPort(req.RemoteAddr)
+	if !ok || err != nil || !local.IP.Equal(net.IPv4(127, 0, 0, 1)) || remote.Addr() != netip.AddrFrom4([4]byte{127, 0, 0, 1}) {
+		return 0
+	}
+	return int(tcpFlowOwner(local.Port, int(remote.Port())))
+}
+
+func tcpFlowOwner(client, server int) uint32 {
 	// MIB_TCPTABLE_OWNER_PID for AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS.
 	const tableClass = 4
 	const rowSize = 24
@@ -103,21 +120,21 @@ func tcpFlowOwned(client, server int, pid uint32) bool {
 			continue
 		}
 		if status != 0 {
-			return false
+			return 0
 		}
 		rows := int(binary.LittleEndian.Uint32(data))
 		if rows < 0 || rows > (len(data)-4)/rowSize {
-			return false
+			return 0
 		}
 		for i := 0; i < rows; i++ {
 			r := data[4+i*rowSize:]
-			if binary.LittleEndian.Uint32(r) == 5 && binary.LittleEndian.Uint32(r[20:]) == pid &&
+			if binary.LittleEndian.Uint32(r) == 5 &&
 				binary.BigEndian.Uint32(r[4:]) == 0x7f000001 && binary.BigEndian.Uint32(r[12:]) == 0x7f000001 &&
 				int(binary.BigEndian.Uint16(r[8:])) == server && int(binary.BigEndian.Uint16(r[16:])) == client {
-				return true
+				return binary.LittleEndian.Uint32(r[20:])
 			}
 		}
-		return false
+		return 0
 	}
-	return false
+	return 0
 }
