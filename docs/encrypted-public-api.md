@@ -105,6 +105,11 @@ DeepSeek Harness uses `read-only`, `ask` (native workspace write), `full`
 by the owner). Older DeepSeek owners understand only `ask` and `full`.
 A client must label options by family and never translate Guardian into Auto.
 
+A session status may include `silentCompletion:true` for its exact
+`completedTurnId`. Suppress only the reply notification for that completion.
+Preserve the completed ID, any new active turn, unread state and pending
+interactions. Older owners omit the field and clients default it to false.
+
 The optional source capability `liveTerminalCatalog: true` means that the worker
 already admitted only live terminal sessions. Display those rows even when empty,
 ID-only, or titled `New Chat`. Refresh the roster even from an empty first page.

@@ -20,7 +20,11 @@ func (f *liveStatusFixture) Statuses(ctx context.Context, ids []string) ([]proto
 	if protocol.NativeScopeID(ctx) != "test-owner" || len(ids) != 2 || ids[1] != "child" {
 		return nil, sourceAccessChanged()
 	}
-	rows := []protocol.SessionStatus{nativeStatus("child", true)}
+	var item protocol.SessionStatus
+	if err := json.Unmarshal([]byte(`{"id":"child","status":"active","activeTurnId":"answer","completedTurnId":"summary","silentCompletion":true}`), &item); err != nil {
+		return nil, err
+	}
+	rows := []protocol.SessionStatus{item}
 	if f.duplicate.Load() {
 		rows = append(rows, nativeStatus("child", false))
 	}
@@ -51,6 +55,15 @@ func TestNativeStatusesAreScopedOrderedAndNeverReviveMissingSessions(t *testing.
 	first, next := reply.Statuses[0], reply.Statuses[1]
 	if first.ID != "gone" || first.Status != nil || next.ID != "child" || next.Status == nil || *next.Status != "active" {
 		t.Fatalf("bad status: %s", b)
+	}
+	var wire struct {
+		Statuses []struct {
+			Silent *bool `json:"silentCompletion"`
+		}
+	}
+	if err := json.Unmarshal(b, &wire); err != nil || wire.Statuses[0].Silent != nil || wire.Statuses[1].Silent == nil || !*wire.Statuses[1].Silent ||
+		next.CompletedTurnID == nil || *next.CompletedTurnID != "summary" || next.ActiveTurnID == nil || *next.ActiveTurnID != "answer" {
+		t.Fatalf("notification metadata must follow only the completed turn: %s", b)
 	}
 	f.duplicate.Store(true)
 	if code, _ = adapterRequest(t, c, "GET", url+"gone,child", nil, nil); code == 200 || f.calls.Load() != 2 {

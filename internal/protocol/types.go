@@ -159,6 +159,8 @@ type SessionStatus struct {
 	ActiveTurnID    *string `json:"activeTurnId"`
 	CompletedTurnID *string `json:"completedTurnId"`
 	HasUnreadTurn   bool    `json:"hasUnreadTurn"`
+	// Applies to CompletedTurnID only. A new turn may already be active.
+	SilentCompletion bool `json:"silentCompletion,omitempty"`
 }
 
 type SessionPage struct {
