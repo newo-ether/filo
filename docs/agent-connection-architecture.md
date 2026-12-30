@@ -77,7 +77,12 @@ authority. Select the source explicitly and bind it to the actual native owner.
 
 * A CLI lists only sessions currently attached to a live terminal or active
   native CLI task under the selected account. An idle session open at the
-  terminal prompt is online. A closed terminal's saved history is offline even
+  terminal prompt is online, including an empty `New Chat` or a selection made
+  by `/resume` before a new message. Bind the native session across Windows
+  Terminal, tmux, SSH and other terminal hosts by the selected principal and
+  process lifetime. Ctrl+C retires the route when the harness exits. A prompt
+  remaining after a turn interruption stays online. An unassigned picker has
+  no native ID to present. A closed terminal's saved history is offline even
   when its daemon, shared server, desktop client or credential file survives.
 * Never create, resume, fork or replay a CLI session on behalf of a Remote
   request. Pagination, search, attachments and subscriptions all require a
@@ -174,7 +179,12 @@ native executor. Executor retirement revokes read, subscription and control
 access. A live terminal may reopen a task through native resume. The exact ID
 is a pairing hint only, scoped to the same account, daemon and working directory.
 A change to the loaded IDs rechecks the terminal association even before the
-next list. A hidden title task or an idle daemon cannot keep a session online.
+next list. An authenticated local TUI relay pairs the request and successful
+native selection receipt with the connection's verified process. Direct terminals
+can also switch to a newly loaded native main thread in the same workspace.
+Keep the last successful roster even when the picker has no current selection.
+An inconclusive switch drops old grants. A hidden title task or an idle daemon
+cannot keep a session online.
 Stop never allocates an executor. Source-level CLI models and
 account usage use disposable native stdio connections that never start or resume a
 thread and never send a turn. Each read verifies the selected account/store and

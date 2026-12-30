@@ -105,6 +105,14 @@ DeepSeek Harness uses `read-only`, `ask` (native workspace write), `full`
 by the owner). Older DeepSeek owners understand only `ask` and `full`.
 A client must label options by family and never translate Guardian into Auto.
 
+The optional source capability `liveTerminalCatalog: true` means that the worker
+already admitted only live terminal sessions. Display those rows even when empty,
+ID-only, or titled `New Chat`. Refresh the roster even from an empty first page.
+For legacy sources that could also serve saved libraries, require this flag to
+apply terminal rules. A forwarding gateway advertises it only with matching
+worker support. It carries no session authority, write permission or permission
+to create sessions.
+
 Only offer New Chat on a creation-capable source with an unambiguous owner,
 a live nonempty model list and writable model settings. Select the native
 default or a sole model. If several remain without a default, let the user

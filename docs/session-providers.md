@@ -34,18 +34,27 @@ reading, downloading, replying or sending. Closing or changing the active
 session removes the old route. History alone cannot admit a CLI session.
 Creation belongs to desktop sources whose owner explicitly supports it.
 
+An idle prompt counts as live. Include the current native session even if its
+title is blank or `New Chat`, it has no messages, or the user just selected it
+with `/resume`. A home screen with no session ID has no route to list. Identify
+the terminal by its native owner, independent of the terminal program, login
+session or parent shell. A connected SSH terminal and a detached tmux pane
+qualify while the harness is still open. Ctrl+C removes the route if it exits
+the harness. Interrupting a turn while staying at the prompt keeps it online.
+Normal detach removes the route. A lost Claude Mod connection can take up to
+the 15-second lease to expire. Older Mods use the lease for session switches
+until the terminal loads the new hook.
+
 ## Session lists and context meters
 
-Hide a draft only when the native owner can establish it has no conversation.
+In desktop and service libraries, hide a draft only when the native owner can establish it has no conversation.
 Keep the cursor of a filtered page. Keep the native route available to a
 create operation until the first prompt arrives. A title such as `New Chat`,
 an empty title, a missing path or zero billed tokens alone cannot establish
 that a chat is empty. Check prompts, turns, attachments and live activity.
 For Codex history, corroborate empty thread metadata (including nullable
 preview fields) against the turn and item indexes. A missing index leaves a
-candidate visible. For idle loaded Codex threads with no preview, even if
-the field is absent, request one turn summary. Only an exhausted empty page
-or the native pre-first-message response proves a draft. OpenCode checks
+candidate visible. CLI discovery skips the turn-summary probe. OpenCode Desktop checks
 one message only on sessions without a usage sample or a busy/idle edge.
 DeepSeek Harness supplies a blank flag, with queue, parent and interaction
 checks. Agora Desktop filters before applying the native list limit.
@@ -144,7 +153,9 @@ Deletion of the entire conversation through a message action is refused.
 
 Setup installs a [TUI plugin](https://opencode.ai/docs/build/plugins/cli/)
 for live terminal routes. The CLI source accepts exactly one owner per
-session. The desktop source uses the running app and the local service record
+session. Match the pipe or local socket peer to the selected account and
+process lifetime. The plugin retries a failed registration for the same route,
+even while the prompt stays idle. The desktop source uses the running app and the local service record
 under OpenCode's state directory. The worker verifies the service process,
 loopback address, user and instance before using it. Both routes reuse the
 same session projection and control logic. A background service alone grants

@@ -39,7 +39,7 @@ Keep the token and installer output private. New installations listen on all IPv
 
 ## Supported clients
 
-**CLI sessions must be open.** Closing the terminal removes the session from Remote. Desktop clients can also expose saved conversations when their native interfaces allow it. The table describes the integrations on `main`.
+**CLI sessions must be open.** A live terminal can show an empty prompt or a conversation just selected with `/resume`. Exiting the CLI removes the session from Remote. Desktop clients can also expose saved conversations when their native interfaces allow it. The table describes the integrations on `main`.
 
 | Client | What you can do in Agora |
 | --- | --- |
@@ -66,7 +66,7 @@ For version requirements and native limitations, see [client details](docs/clien
 | --- | --- |
 | The phone cannot connect | Check the computer address, port, firewall and pairing token. `0.0.0.0` is a listen address. Use a reachable device IP in Agora. |
 | The computer is online but a client is offline | Open the selected client under the account you chose at setup. A client that loads plugins at launch may need to be reopened once. |
-| A conversation is missing | Send the first message in the native client. Empty drafts are hidden. For a CLI, open the session in its terminal. |
+| A conversation is missing | For a CLI, select the session in a live terminal of the configured account. No new message is required. Desktop libraries hide empty drafts. |
 | A control is missing | Check [native capabilities](docs/session-providers.md). Model menus, approvals, context usage and creation depend on the connected client. |
 | A send was interrupted | Check the original session before retrying. Filo avoids replaying a request when its outcome is unknown. |
 
