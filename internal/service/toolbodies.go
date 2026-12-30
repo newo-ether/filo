@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -15,6 +17,10 @@ func previewToolBodies(page *protocol.ConversationPage, nativeTools bool) {
 			continue
 		}
 		a := *m.Activity
+		nativeTool := ""
+		if nativeTools {
+			nativeTool = a.ToolName
+		}
 		// Native text, structured output and provider-facing result may differ. Keep the
 		// full versions under the original revision and fetch them together on demand.
 		if a.ResultText != nil && len(*a.ResultText) > 4096 {
@@ -22,7 +28,7 @@ func previewToolBodies(page *protocol.ConversationPage, nativeTools bool) {
 			a.Deferred = true
 		}
 		if a.StructuredResult != nil && len(*a.StructuredResult) > 4096 {
-			a.StructuredResult = resultSummary(*a.StructuredResult)
+			a.StructuredResult = resultSummary(*a.StructuredResult, nativeTool)
 			a.Deferred = true
 		}
 		for _, field := range []*protocol.Optional[protocol.Text]{&a.Arguments, &a.Result} {
@@ -30,7 +36,7 @@ func previewToolBodies(page *protocol.ConversationPage, nativeTools bool) {
 				continue
 			}
 			if nativeTools && field == &a.Result && a.ToolName != "execute_shell_command" {
-				if brief := resultSummary(field.Value); brief != nil {
+				if brief := resultSummary(field.Value, nativeTool); brief != nil {
 					field.Value = *brief
 					a.Deferred = true
 					continue
@@ -64,10 +70,13 @@ func previewToolBodies(page *protocol.ConversationPage, nativeTools bool) {
 	}
 }
 
-// A deferred tool must still have an accurate status. Preserve bounded scalar
-// summary fields, including those inside a job's result envelope. This is
-// display-only and does not replace arguments or results in the payload cache.
-func resultSummary(value protocol.Text) *protocol.Text {
+// Preserve bounded status fields, including those in a job's result envelope.
+// Only Agora Desktop has native tool summaries. Other sources keep their
+// existing scalar projection.
+func resultSummary(value protocol.Text, nativeTool string) *protocol.Text {
+	if nativeTool != "" {
+		value = protocol.Text(strings.TrimLeft(string(value), " \t\r\n"))
+	}
 	if len(value) == 0 || value[0] != '{' {
 		return nil
 	}
@@ -75,31 +84,92 @@ func resultSummary(value protocol.Text) *protocol.Text {
 	if err := json.Unmarshal([]byte(value), &record); err != nil {
 		return nil
 	}
-	selectFields := func(item map[string]json.RawMessage) map[string]json.RawMessage {
-		fields := make(map[string]json.RawMessage)
-		for _, key := range []string{"server", "exit_code", "exitCode", "state", "job_id", "background", "timed_out",
-			"error", "message", "failed", "provider", "ok", "type", "path", "status", "bytes", "count", "outcome", "total"} {
+	var nested map[string]json.RawMessage
+	_ = json.Unmarshal(record["result"], &nested)
+	encode := func(tool string) []byte {
+		brief := summaryFields(record, tool)
+		if child := summaryFields(nested, tool); len(child) != 0 {
+			brief["result"] = child
+		}
+		if len(brief) == 0 {
+			return nil
+		}
+		data, _ := json.Marshal(brief)
+		return data
+	}
+	data := encode(nativeTool)
+	if len(data) > 4096 && nativeTool != "" {
+		// Optional counts and labels must never evict an existing status.
+		data = encode("")
+	}
+	if len(data) == 0 || len(data) > 4096 {
+		return nil
+	}
+	text := protocol.Text(data)
+	return &text
+}
+
+func summaryFields(item map[string]json.RawMessage, tool string) map[string]any {
+	if len(item) == 0 {
+		return nil
+	}
+	fields := make(map[string]any)
+	keep := func(keys ...string) {
+		for _, key := range keys {
 			raw := item[key]
 			if len(raw) > 0 && len(raw) <= 384 && raw[0] != '{' && raw[0] != '[' {
 				fields[key] = raw
 			}
 		}
+	}
+	keep("server", "exit_code", "exitCode", "state", "job_id", "background", "timed_out",
+		"error", "message", "failed", "provider", "ok", "type", "path", "status", "bytes", "count", "outcome", "total")
+	if tool == "" {
 		return fields
 	}
-	brief := selectFields(record)
-	var nested map[string]json.RawMessage
-	if json.Unmarshal(record["result"], &nested) == nil {
-		if child := selectFields(nested); len(child) != 0 {
-			brief["result"], _ = json.Marshal(child)
+	keep("returned", "questions", "answered")
+	switch tool {
+	case "conversation_read", "read_conversation":
+		keep("title")
+	case "ask_user":
+		keep("delivery")
+	}
+	sizes := make(map[string]int)
+	for _, key := range []string{"results", "matches", "files", "messages", "conversations", "tasks", "jobs", "devices", "servers", "tools", "answers"} {
+		raw := item[key]
+		if len(raw) == 0 || raw[0] != '[' {
+			continue
+		}
+		size, answered := previewArrayCounts(raw, key == "answers")
+		sizes[key] = size
+		if key == "answers" {
+			fields["_previewAnsweredCount"] = answered
 		}
 	}
-	if len(brief) == 0 {
-		return nil
+	if len(sizes) != 0 {
+		fields["_previewArraySizes"] = sizes
 	}
-	data, err := json.Marshal(brief)
-	if err != nil || len(data) > 4096 {
-		return nil
+	return fields
+}
+
+// The enclosing object has already been validated. Stream one member at a
+// time so a large result does not require a slice of all decoded values.
+func previewArrayCounts(raw json.RawMessage, answers bool) (size, answered int) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	_, _ = d.Token()
+	var element json.RawMessage
+	var entry map[string]json.RawMessage
+	for d.More() {
+		if d.Decode(&element) != nil {
+			break
+		}
+		size++
+		if answers && element[0] == '{' {
+			clear(entry)
+			if json.Unmarshal(element, &entry) == nil && string(entry["answered"]) == "true" {
+				answered++
+			}
+		}
 	}
-	text := protocol.Text(data)
-	return &text
+	return size, answered
 }

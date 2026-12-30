@@ -545,6 +545,20 @@ Metadata GET and paged SSE support `toolDetails=lazy`. The outer projection
 shortens fields larger than 4 KiB and marks the activity `deferred`. Resolve
 the original bounded activity via the scoped payload route and its revision.
 
+For Agora Desktop, shortened JSON tool results and structured results can
+retain display hints on the object or its direct `result` envelope.
+`_previewArraySizes` maps each present result array to its length, including
+zero. Supported keys are `results`, `matches`, `files`, `messages`,
+`conversations`, `tasks`, `jobs`, `devices`, `servers`, `tools` and `answers`.
+`_previewAnsweredCount` counts entries in `answers` with boolean `answered`
+equal to true. The gateway derives both hints from the complete arrays
+before omitting their contents. An absent hint means unknown. Prefer full
+arrays when available and never interpret a text prefix as a complete list.
+Short scalar fields can include `returned`, `questions`, `answered`, the
+conversation title for conversation reads and `delivery` for `ask_user`.
+These hints are for display only. They do not affect history, native tool
+calls, pending prompts, permissions, revisions or the 4 KiB preview limit.
+
 Codex Desktop and CLI answers may include indexed `artifacts` entries with a
 name and MIME. CLI reads are limited to the original native workspace. Only
 Desktop may use the external video-cache exception below.
