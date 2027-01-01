@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,4 +285,46 @@ func TestBodySearchBeforeTruncation(t *testing.T) {
 	if err != nil || len(more.Messages) != 1 || more.Messages[0].ID != "a" || more.NextCursor != nil {
 		t.Fatal(err)
 	}
+}
+
+// Optional Android integration with synthetic data on the encrypted loopback gateway.
+func TestEncryptedBodyFixture(t *testing.T) {
+	ready := os.Getenv("FILO_BODY_FIXTURE_READY")
+	if ready == "" {
+		t.Skip("opt-in isolated Android test")
+	}
+	f := &bodyFixture{adapterFixture: newAdapterFixture()}
+	f.read = func(cursor string) protocol.ConversationPage {
+		if cursor == "" {
+			next := "older"
+			activity := bodyRow("activity", "assistant", "hidden")
+			activity.Activity = &protocol.Activity{Type: "thought"}
+			return protocol.ConversationPage{Messages: []protocol.Message{activity}, NextCursor: &next, Queued: []protocol.QueuedInput{}}
+		}
+		row := bodyRow("long", "user", strings.Repeat("z", 4000)+"needle")
+		row.BodyCreatedAt = 1700000000123
+		return protocol.ConversationPage{Messages: []protocol.Message{row}, Queued: []protocol.QueuedInput{}}
+	}
+	adapter := fixtureAdapter("codex-cli", f.adapterFixture, nil)
+	adapter.Sessions = f
+	_, base, _ := encryptedAdapterServer(t, []Adapter{adapter}, nil)
+	file, err := os.OpenFile(ready, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.WriteString(base + "/")
+	if closeErr := file.Close(); err != nil || closeErr != nil {
+		t.Fatal(err, closeErr)
+	}
+	deadline := time.Now().Add(4 * time.Minute)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(ready + ".done"); os.IsNotExist(err) {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	t.Fatal("fixture expired")
 }
