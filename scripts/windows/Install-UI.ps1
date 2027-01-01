@@ -87,7 +87,7 @@ function Write-FiloUiBanner {
     $bot = $t.HBar * ($t.Width - 1)
     Write-Host ''
     if ($t.Ansi) {
-        Write-Host ("  {0}{1}{2}{2} {3}{4} {5}{6} {0}{7}{8}" -f $t.Dim, $t.TopLeft, $t.HBar, $t.BrightCyn, $t.Brand, $t.Bold + $t.White, $Title, $tail, $t.Reset)
+        Write-Host ("  {0}{1}{2}{2} {3}{4} {5}{6} {0}{7}{8}" -f $t.Dim, $t.TopLeft, $t.HBar, $t.BrightCyn, $t.Brand, ($t.Bold + $t.White), $Title, $tail, $t.Reset)
         if ($Meta) {
             Write-Host ("  {0}{1}{2}  {3} {0}{4} {5}{2}" -f $t.Dim, $t.VBar, $t.Reset, $Subtitle, $t.MidDot, $Meta)
         } else {
@@ -199,7 +199,7 @@ function Write-FiloUiCard {
     $bot = $t.HBar * ($t.Width - 1)
     Write-Host ''
     if ($t.Ansi) {
-        Write-Host ("  {0}{1}{2}{2} {3} {4}{5}{6} {0}{7}{6}" -f $ansiTone, $t.TopLeft, $t.HBar, $mark, $t.Bold + $t.White, $Title, $t.Reset, $tail)
+        Write-Host ("  {0}{1}{2}{2} {3} {4}{5}{6} {0}{7}{6}" -f $ansiTone, $t.TopLeft, $t.HBar, $mark, ($t.Bold + $t.White), $Title, $t.Reset, $tail)
         foreach ($row in $Rows) {
             if (-not $row) { continue }
             $label = ([string]$row.Label + ':').PadRight(14)

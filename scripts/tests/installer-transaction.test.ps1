@@ -143,6 +143,19 @@ try {
         Assert ([IO.File]::ReadAllText($runtimeFile) -ceq 'fixture v1') 'Busy runtime was not upgraded'
         Assert ([IO.File]::ReadAllText((Join-Path $state 'token')) -ceq $firstToken) 'Retry changed the pairing'
     }
+    & {
+        # A presentation error after verification must not stop a healthy gateway.
+        function Write-FiloUiCard { $events.Add('broken-card'); throw 'Injected renderer failure' }
+        $events.Clear()
+        Invoke-FiloInstall @arguments | Out-Null
+        Assert ($events.IndexOf('broken-card') -gt $events.IndexOf('health-existing')) 'Exercise the final success card'
+        Assert (@($events | Where-Object { $_ -eq 'stop' }).Count -eq 1) 'Summary failure must not roll back a healthy install'
+        $events.Clear(); $script:failReadiness=$true; $original=$false
+        try { Invoke-FiloInstall @arguments | Out-Null } catch { $original=$_.Exception.Message -match 'Injected health failure' }
+        finally { $script:failReadiness=$false }
+        Assert ($original -and $events.Contains('broken-card')) 'Rendering must not replace the real failure'
+        Assert (@($events | Where-Object { $_ -eq 'stop' }).Count -eq 2) 'Real health failure still stops resources'
+    }
     $events.Clear(); $script:componentFailure=$true; $rejected=$false
     try { Invoke-FiloInstall @arguments | Out-Null } catch { $rejected=$_.Exception.Message -match 'ownership' }
     Assert ($rejected -and $events.Count -eq 0) 'Invalid component ownership fails before interruption'

@@ -4,6 +4,17 @@
 . (Join-Path $PSScriptRoot 'Provider-Components.ps1')
 . (Join-Path $PSScriptRoot 'Install-UI.ps1')
 
+# A decorative summary must neither trigger rollback nor mask the original failure.
+function Write-FiloInstallSummary {
+    param([string]$Title, [string]$Tone, [object[]]$Rows, [string[]]$Footer = @())
+    try {
+        Write-FiloUiCard -Title $Title -Tone $Tone -Rows $Rows -Footer $Footer
+    } catch {
+        Write-Warning "Could not render the Filo summary ($Title)." -WarningAction Continue
+    }
+}
+
+
 # The launcher derives its own installed directory. It never runs a candidate.
 function Remove-FiloRetiredImages {
     param([string]$Runtime)
@@ -181,7 +192,7 @@ function Invoke-FiloInstall {
             }
         }
         Remove-FiloRetiredImages $runtime
-        Write-FiloUiCard -Title 'Installation Complete' -Tone ok -Rows @(
+        Write-FiloInstallSummary -Title 'Installation Complete' -Tone ok -Rows @(
             [pscustomobject]@{ Label='Client';     Value=$Client.Name }
             [pscustomobject]@{ Label='Endpoint';   Value="http://${Bind}:$Port" }
             [pscustomobject]@{ Label='Sources';    Value=($SourceOptions.Sources -join ', ') }
@@ -213,13 +224,13 @@ function Invoke-FiloInstall {
         # stopped installation and a precise nonzero error, never mixed versions.
         try { Stop-FiloInstalledResources $Root $program $profiles -Upgrade }
         catch {
-            Write-FiloUiCard -Title 'Installation Failed' -Tone err -Rows @(
+            Write-FiloInstallSummary -Title 'Installation Failed' -Tone err -Rows @(
                 [pscustomobject]@{ Label='Error';   Value=$failure.Exception.Message }
                 [pscustomobject]@{ Label='Cleanup'; Value=$_.Exception.Message }
             )
             throw "Filo installation failed: $($failure.Exception.Message). Cleanup also failed: $($_.Exception.Message)"
         }
-        Write-FiloUiCard -Title 'Installation Failed' -Tone err -Rows @(
+        Write-FiloInstallSummary -Title 'Installation Failed' -Tone err -Rows @(
             [pscustomobject]@{ Label='Error'; Value=$failure.Exception.Message }
         ) -Footer @('Filo resources are stopped; fix the cause and rerun the installer.')
         throw "Filo installation failed: $($failure.Exception.Message). Filo resources are stopped; rerun the complete installer after correcting the reported cause."

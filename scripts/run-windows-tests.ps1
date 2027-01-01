@@ -3,9 +3,10 @@
 Run the PowerShell installer and lifecycle tests without Node.js.
 .DESCRIPTION
 Each fixture is self-contained: it stubs the Windows cmdlets it needs and dot-sources
-the real delivery script under test. Fixtures run in a fresh non-interactive Windows
-PowerShell host with the inherited module path removed, so they see the same system
-cmdlets an installed Filo sees.
+the real delivery script under test. Fixtures run in a fresh non-interactive process
+of the invoking PowerShell edition with the inherited module path removed.
+On Windows PowerShell, also exercise the portable installer fixtures on PowerShell 7
+when available. Invoke from pwsh directly to test only that edition.
 .PARAMETER Only
 Run only these fixtures, given by their base name without the .test.ps1 suffix.
 .PARAMETER TimeoutSeconds
@@ -20,11 +21,13 @@ $ErrorActionPreference='Stop'
 # interactive desktop account, and installer-lifecycle registers a temporary real service,
 # so it needs -FiloPath plus a service manager binary.
 $names = @('build-source-identity','client-selection','source-selection','desktop-identity','claude-identity','claude-components','provider-components','dsh-service','hidden-runner','host-lifecycle',
-    'installer-entry','installer-files','installer-layout','installer-locking','installer-task-stop','release-bootstrap',
+    'installer-entry','installer-files','installer-ui','installer-layout','installer-locking','installer-task-stop','release-bootstrap',
     'installer-transaction','service-state','uninstall-transaction','worker-update')
 if ($Only) { $names = @($names | Where-Object { $Only -contains $_ }) }
 if (-not $names.Count) { throw 'No matching Filo installer fixture' }
-$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$powershell = if ($PSEdition -eq 'Core') { Join-Path $PSHOME 'pwsh.exe' }
+              else { Join-Path $PSHOME 'powershell.exe' }
+Write-Host ('Test host: ' + $powershell + ' ' + $PSVersionTable.PSVersion)
 $failures = [Collections.Generic.List[string]]::new()
 foreach ($name in $names) {
     $path = Join-Path $PSScriptRoot ('tests\' + $name + '.test.ps1')
@@ -74,3 +77,23 @@ if ($failures.Count) {
     throw ('Filo installer tests failed: ' + $failures.Count + ' of ' + $names.Count)
 }
 Write-Host ('Filo installer tests passed: ' + $names.Count)
+
+if ($PSEdition -eq 'Desktop') {
+    $portable = @($names | Where-Object { $_ -in @('client-selection','installer-entry','installer-files','installer-ui','installer-transaction','release-bootstrap') })
+    if ($portable.Count) {
+        $pwsh = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pwsh) {
+            # -File cannot bind a string array from a native command line. Only pass
+            # fixture names from the closed list above, never raw command arguments.
+            Push-Location -LiteralPath $PSScriptRoot
+            try {
+                & $pwsh.Source -NoProfile -NonInteractive -Command ('.\run-windows-tests.ps1 -TimeoutSeconds ' + $TimeoutSeconds + ' -Only ' + ($portable -join ','))
+                if ($LASTEXITCODE -ne 0) { throw 'PowerShell 7 installer checks failed' }
+            } finally { Pop-Location }
+        } elseif ($env:GITHUB_ACTIONS -eq 'true') {
+            throw 'PowerShell 7 is required for Windows installer CI'
+        } else {
+            Write-Host 'Skipped PowerShell 7 installer checks: pwsh.exe not found.'
+        }
+    }
+}

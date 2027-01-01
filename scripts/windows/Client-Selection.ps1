@@ -133,7 +133,7 @@ function Select-FiloClients {
     }
     $t = Get-FiloUiTheme
     if ($t.Ansi) {
-        Write-Host ("  {0}{1}{2} {3}Select clients (one Windows account){2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, $t.Bold + $t.White)
+        Write-Host ("  {0}{1}{2} {3}Select clients (one Windows account){2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, ($t.Bold + $t.White))
         Write-Host ("  {0}{1}{2}  {0}{3}/{4} move   space toggle   a all   enter confirm   esc cancel{2}" -f $t.Dim, $t.VBar, $t.Reset, $t.ArrowUp, $t.ArrowDn)
         Write-Host ("  {0}{1}{2}" -f $t.Dim, $t.VBar, $t.Reset)
     } else {

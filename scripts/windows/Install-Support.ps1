@@ -169,11 +169,21 @@ function Grant-FiloDirectoryRead {
     param([string]$Path, [string]$UserSid)
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
     # Persist only the DACL; owner and audit sections are unrelated to traversal.
-    $acl = [IO.Directory]::GetAccessControl($Path, [Security.AccessControl.AccessControlSections]::Access)
+    $sections = [Security.AccessControl.AccessControlSections]::Access
+    $directory = [IO.DirectoryInfo]::new($Path)
+    if ($PSEdition -eq 'Core') {
+        $acl = [IO.FileSystemAclExtensions]::GetAccessControl($directory, $sections)
+    } else {
+        $acl = $directory.GetAccessControl($sections)
+    }
     # The user-scoped helper traverses every parent directory to reach its scripts. This folder-only grant must not expose private descendants.
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         [Security.Principal.SecurityIdentifier]::new($UserSid), 'ReadAndExecute', 'None', 'None', 'Allow'))
-    [IO.Directory]::SetAccessControl($Path, $acl)
+    if ($PSEdition -eq 'Core') {
+        [IO.FileSystemAclExtensions]::SetAccessControl($directory, $acl)
+    } else {
+        $directory.SetAccessControl($acl)
+    }
 }
 function Install-FiloRuntime {
     param([string]$Bundle, $Manifest, [string]$Root, [string]$Sid)
