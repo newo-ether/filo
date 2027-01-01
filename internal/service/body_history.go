@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/newo-ether/filo/internal/protocol"
 	"github.com/newo-ether/filo/internal/toolpreview"
@@ -17,6 +19,7 @@ import (
 const bodyScanPages = 16
 
 type bodyPage struct {
+	BodySearch  bool                    `json:"bodySearch,omitempty"`
 	TextCursors map[string]string       `json:"textCursors,omitempty"`
 	Messages    []protocol.Message      `json:"messages"`
 	Queued      []protocol.QueuedInput  `json:"queued"`
@@ -61,7 +64,11 @@ func (v *adapterView) bodyHistory(w *tracking, r *http.Request, id string) error
 		}
 		limit = n
 	}
-	page, err := v.readBodies(r.Context(), id, roles, limit, q.Get("cursor"))
+	query := q.Get("bodyQuery")
+	if q.Has("bodyQuery") && (len(q["bodyQuery"]) != 1 || !utf8.ValidString(query) || strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) > 100) {
+		return invalid
+	}
+	page, err := v.scanBodies(r.Context(), id, roles, limit, q.Get("cursor"), query)
 	if err != nil {
 		return err
 	}
@@ -147,9 +154,43 @@ func (v *adapterView) bodyChunk(id, kind, key string, pos bodyPosition, m protoc
 }
 
 func (v *adapterView) readBodies(ctx context.Context, id, roles string, limit int, token string) (bodyPage, error) {
+	return v.scanBodies(ctx, id, roles, limit, token, "")
+}
+
+func bodyExcerpt(m protocol.Message, pattern *regexp.Regexp) (protocol.Message, bool) {
+	text := string(m.Text)
+	found := pattern.FindStringIndex(text)
+	if found == nil {
+		return protocol.Message{}, false
+	}
+	start := found[0]
+	for n := 0; n < 70 && start > 0; n++ {
+		_, width := utf8.DecodeLastRuneInString(text[:start])
+		start -= width
+	}
+	end := start
+	for n := 0; n < 240 && end < len(text); n++ {
+		_, width := utf8.DecodeRuneInString(text[end:])
+		end += width
+	}
+	m.Text = protocol.Text(text[start:end])
+	m.TextContinues = protocol.Known(start > 0 || end < len(text) || m.TextContinues.Value)
+	return m, true
+}
+
+func (v *adapterView) scanBodies(ctx context.Context, id, roles string, limit int, token, query string) (bodyPage, error) {
 	var empty bodyPage
 	var pos bodyPosition
 	kind := "body." + roles
+	var pattern *regexp.Regexp
+	if query != "" {
+		kind += ".search." + bodyKey(query)
+		var err error
+		pattern, err = regexp.Compile("(?i)" + regexp.QuoteMeta(query))
+		if err != nil {
+			return empty, CodexRpcError("Invalid body query", -32602)
+		}
+	}
 	if token != "" {
 		raw, err := v.unseal(kind, id, token)
 		if err != nil {
@@ -159,7 +200,7 @@ func (v *adapterView) readBodies(ctx context.Context, id, roles string, limit in
 			return empty, sourceAccessChanged()
 		}
 	}
-	out := bodyPage{Messages: []protocol.Message{}, Queued: []protocol.QueuedInput{}, BodyRoles: roles}
+	out := bodyPage{Messages: []protocol.Message{}, Queued: []protocol.QueuedInput{}, BodyRoles: roles, BodySearch: query != ""}
 	size := 2
 	seen := map[string]bool{}
 	more := false
@@ -185,6 +226,12 @@ scan:
 			m, ok := bodyMessage(bodySourceRow(p.Messages, j), roles)
 			if !ok {
 				continue
+			}
+			if pattern != nil {
+				m, ok = bodyExcerpt(m, pattern)
+				if !ok {
+					continue
+				}
 			}
 			if m.ID == "" || seen[m.ID] {
 				return empty, sourceAccessChanged()

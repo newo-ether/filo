@@ -256,3 +256,27 @@ func TestBodyUserReceiptEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBodySearchBeforeTruncation(t *testing.T) {
+	ctx := context.Background()
+	f := &bodyFixture{newAdapterFixture(), func(string) protocol.ConversationPage {
+		return protocol.ConversationPage{Messages: []protocol.Message{bodyRow("a", "user", "test.*"), bodyRow("b", "assistant", "test.*"),
+			bodyRow("c", "user", strings.Repeat("😀", 6000)+"tEst.*"+strings.Repeat("Z", 400))}}
+	}}
+	v := f.view(t)
+	got, err := v.scanBodies(ctx, "thread", "user", 1, "", "TEST.*")
+	if err != nil || len(got.Messages) != 1 || !got.BodySearch || got.NextCursor == nil || len(got.TextCursors) != 0 {
+		t.Fatal(err)
+	}
+	row := got.Messages[0]
+	if row.ID != "c" || len([]rune(row.Text)) != 240 || !strings.Contains(string(row.Text), "tEst.*") {
+		t.Fatal("invalid excerpt")
+	}
+	if _, err = v.scanBodies(ctx, "thread", "user", 1, *got.NextCursor, "changed"); err == nil {
+		t.Fatal("cross-query cursor")
+	}
+	more, err := v.scanBodies(ctx, "thread", "user", 1, *got.NextCursor, "TEST.*")
+	if err != nil || len(more.Messages) != 1 || more.Messages[0].ID != "a" || more.NextCursor != nil {
+		t.Fatal(err)
+	}
+}

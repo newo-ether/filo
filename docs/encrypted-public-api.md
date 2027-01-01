@@ -609,3 +609,9 @@ start times are not message creation times and are omitted by the tool.
 For user bodies only, preserve native client and turn identity for local
 receipt correlation. These fields do not assert human authorship or a device
 or agent name. No receipt journal or tool details accompany the page.
+
+Optional bodyQuery on body history is a case-insensitive literal
+substring of 1–100 code points. Search each eligible row before truncation.
+Include bodySearch=true in the response, bind cursors to the query digest
+and return the first matching excerpt (up to 240 code points) per message,
+without continuation tokens. Apply the same access and scan limits.
