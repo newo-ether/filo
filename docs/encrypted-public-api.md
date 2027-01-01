@@ -597,3 +597,11 @@ Only null ends the available history. A scan limit returns a continuation
 even when no body matched. Preserve source historyMode separately. Unadvertised
 servers use ordinary history with client-side filtering. Never retry a
 failed negotiated request as a full timeline read.
+
+For complete source rows longer than 4000 code points, optional
+`textCursors[messageId]` resumes the same message via the same scoped
+GET cursor and roles. It verifies the authorized current-branch row, turn,
+full revision and byte boundary on each request. A changed or missing row
+fails closed. Never issue a continuation for an incomplete fragment.
+Positive native message timestamps use Unix milliseconds. Codex turn
+start times are not message creation times and are omitted by the tool.

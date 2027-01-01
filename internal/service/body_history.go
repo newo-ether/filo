@@ -11,11 +11,13 @@ import (
 	"strings"
 
 	"github.com/newo-ether/filo/internal/protocol"
+	"github.com/newo-ether/filo/internal/toolpreview"
 )
 
 const bodyScanPages = 16
 
 type bodyPage struct {
+	TextCursors map[string]string       `json:"textCursors,omitempty"`
 	Messages    []protocol.Message      `json:"messages"`
 	Queued      []protocol.QueuedInput  `json:"queued"`
 	Access      *protocol.SessionAccess `json:"access"`
@@ -27,10 +29,12 @@ type bodyPage struct {
 // Native is the start of the page containing the first unread body.
 // The anchor is inclusive. Appends may move it to an older native page.
 type bodyPosition struct {
-	Native string
-	Anchor string
-	Grant  string
-	Recent []string
+	Native   string
+	Anchor   string
+	Grant    string
+	Recent   []string
+	Offset   int    `json:",omitempty"`
+	Revision string `json:",omitempty"`
 }
 
 func bodyKey(value string) string {
@@ -72,20 +76,70 @@ func bodyMessage(m protocol.Message, roles string) (protocol.Message, bool) {
 		m.Error.Value || m.ErrorCode != "" || m.TextOffset.Value > 0 || strings.TrimSpace(string(m.Text)) == "" || !hasContent(m) {
 		return protocol.Message{}, false
 	}
-	body := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: m.ID, Role: m.Role, TextContinues: m.TextContinues}, Text: m.Text}
-	if m.NativeID != "" && m.TextContinues.Value {
-		body.ID = m.NativeID
+	return m, true
+}
+
+// Transport fragments are adjacent and share a native identity. Only a
+// complete contiguous sequence can establish a revision for continuation.
+func bodySourceRow(rows []protocol.Message, j int) protocol.Message {
+	m := rows[j]
+	if m.TextOffset.Value != 0 || !m.TextContinues.Value || m.NativeID == "" {
+		return m
 	}
+	var full strings.Builder
+	full.WriteString(string(m.Text))
+	units := toolpreview.UTF16Len(string(m.Text))
+	for _, part := range rows[j+1:] {
+		if part.NativeID != m.NativeID || part.TurnID != m.TurnID || part.Role != m.Role || part.TextOffset.Value != units ||
+			part.Activity != nil || part.Error.Value || part.Phase != m.Phase || part.Compaction != "" {
+			break
+		}
+		full.WriteString(string(part.Text))
+		units += toolpreview.UTF16Len(string(part.Text))
+		if !part.TextContinues.Value {
+			m.Text = protocol.Text(full.String())
+			m.TextContinues = protocol.Known(false)
+			return m
+		}
+	}
+	return m
+}
+
+func (v *adapterView) bodyChunk(id, kind, key string, pos bodyPosition, m protocol.Message) (protocol.Message, string, error) {
+	body := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: m.ID, Role: m.Role, Timestamp: m.Timestamp, TextContinues: m.TextContinues}}
+	if v.Family == "codex" {
+		body.Timestamp = 0
+	}
+	text := string(m.Text)
+	if pos.Offset < 0 || pos.Offset >= len(text) {
+		return body, "", sourceAccessChanged()
+	}
+	revision := func() string { return bodyKey(key + "\x00" + m.TurnID + "\x00" + string(m.Text)) }
+	if pos.Offset > 0 && (m.TextContinues.Value || pos.Revision != revision()) {
+		return body, "", sourceAccessChanged()
+	}
+	text = text[pos.Offset:]
+	body.Text = protocol.Text(text)
 	n := 0
-	for i := range string(m.Text) {
+	for i := range text {
 		if n == 4000 {
-			body.Text = m.Text[:i]
+			body.Text = protocol.Text(text[:i])
 			body.TextContinues = protocol.Known(true)
+			if !m.TextContinues.Value {
+				raw, err := json.Marshal(bodyPosition{Native: pos.Native, Anchor: key, Grant: pos.Grant, Revision: revision(), Offset: pos.Offset + i})
+				if err != nil {
+					return body, "", err
+				}
+				token := v.seal(kind, id, string(raw))
+				if len(token) <= 24576 {
+					return body, token, nil
+				}
+			}
 			break
 		}
 		n++
 	}
-	return body, true
+	return body, "", nil
 }
 
 func (v *adapterView) readBodies(ctx context.Context, id, roles string, limit int, token string) (bodyPage, error) {
@@ -124,7 +178,7 @@ scan:
 		pos.Grant = grant
 		out.Access = p.Access
 		for j := len(p.Messages) - 1; j >= 0; j-- {
-			m, ok := bodyMessage(p.Messages[j], roles)
+			m, ok := bodyMessage(bodySourceRow(p.Messages, j), roles)
 			if !ok {
 				continue
 			}
@@ -137,6 +191,10 @@ scan:
 				continue
 			}
 			pos.Anchor = ""
+			m, continuation, err := v.bodyChunk(id, kind, key, pos, m)
+			if err != nil {
+				return empty, err
+			}
 			cost := Size(m)
 			if len(out.Messages) > 0 {
 				cost++
@@ -150,7 +208,17 @@ scan:
 				break scan
 			}
 			size += cost
+			if continuation != "" {
+				if out.TextCursors == nil {
+					out.TextCursors = map[string]string{}
+				}
+				out.TextCursors[m.ID] = continuation
+			}
 			out.Messages = append(out.Messages, m)
+			if pos.Offset > 0 {
+				more = false
+				break scan
+			}
 		}
 		if p.NextCursor == nil {
 			if pos.Anchor != "" {
@@ -176,6 +244,9 @@ scan:
 	}
 	if err := v.check(ctx); err != nil {
 		return empty, err
+	}
+	if pos.Offset > 0 && len(out.Messages) != 1 {
+		return empty, sourceAccessChanged()
 	}
 	if more {
 		raw, err := json.Marshal(pos)

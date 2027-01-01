@@ -197,3 +197,44 @@ func TestBodyBudgetAndRevocation(t *testing.T) {
 		t.Fatal("released partial results")
 	}
 }
+
+func TestBodyTextRevisionAndFragmentReplay(t *testing.T) {
+	ctx := context.Background()
+	full := strings.Repeat("a😀 ", 9000)
+	row := bodyRow("long", "user", full)
+	row.Timestamp = 1700000000000
+	f := &bodyFixture{newAdapterFixture(), func(string) protocol.ConversationPage {
+		return protocol.ConversationPage{Messages: splitTextParts([]protocol.Message{row})}
+	}}
+	v := f.view(t)
+	v.Family = "claude"
+	cursor := ""
+	result := ""
+	first := ""
+	for i := 0; i < 8; i++ {
+		page, err := v.readBodies(ctx, "thread", "user", 1, cursor)
+		if err != nil || len(page.Messages) != 1 || page.Messages[0].ID != "long" || page.Messages[0].Timestamp != row.Timestamp || page.NextCursor != nil {
+			t.Fatal(i, err)
+		}
+		result += string(page.Messages[0].Text)
+		cursor = page.TextCursors["long"]
+		if i == 0 {
+			first = cursor
+		}
+		if cursor == "" {
+			break
+		}
+	}
+	if result != full || first == "" {
+		t.Fatal("missing text")
+	}
+	row.Text += "edit"
+	if _, err := v.readBodies(ctx, "thread", "user", 1, first); err == nil {
+		t.Fatal("replayed changed revision")
+	}
+	row.Text = protocol.Text(full)
+	row.TurnID = "branch"
+	if _, err := v.readBodies(ctx, "thread", "user", 1, first); err == nil {
+		t.Fatal("replayed wrong turn")
+	}
+}
