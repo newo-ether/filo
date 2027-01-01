@@ -126,6 +126,9 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 	if (action == "payloads" || action == "topology" || action == "image") && !v.Capabilities.LazyMessages {
 		return v.unsupported(w)
 	}
+	if action == "" && (r.URL.Query().Has("bodyRoles") || r.URL.Query().Has("bodyLimit")) {
+		return v.bodyHistory(w, r, id)
+	}
 	cursor := r.URL.Query().Get("cursor")
 	if cursor != "" {
 		var err error

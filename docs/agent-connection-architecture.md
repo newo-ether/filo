@@ -572,3 +572,8 @@ The integration contracts are [Codex connection](codex-connection-contract.md),
 [encrypted public API](encrypted-public-api.md). Historical feasibility probes and
 machine-specific execution evidence are retained privately and are not product
 capability or compatibility guarantees.
+
+The adapter gateway owns optional [body paging](encrypted-public-api.md#scoped-conversation-bodies).
+It consumes the existing bounded native reader and its cursors, including
+indexed, RPC and rollout paging. No new store, timeline cache or write path
+is involved. Worker-side native limits and UI paging stay independent.

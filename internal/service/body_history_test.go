@@ -1,0 +1,199 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/newo-ether/filo/internal/codex"
+	"github.com/newo-ether/filo/internal/protocol"
+)
+
+// Use the same 16 raw items per read as indexed/RPC Codex history, before projection.
+type denseBodySource struct {
+	*adapterFixture
+	pages int
+}
+
+func (f *denseBodySource) Read(ctx context.Context, id, cursor string, activity bool, excluded []string) (protocol.ConversationPage, error) {
+	n, _ := strconv.Atoi(cursor)
+	var page protocol.ConversationPage
+	var items []map[string]any
+	if n < f.pages {
+		for i := 0; i < 16; i++ {
+			key := fmt.Sprintf("tool-%d-%d", n, i)
+			items = append(items, map[string]any{"id": key, "type": "commandExecution", "command": "echo secret-tool", "aggregatedOutput": strings.Repeat("log", 128), "status": "completed"})
+		}
+		next := strconv.Itoa(n + 1)
+		page.NextCursor = &next
+	} else {
+		items = []map[string]any{{"id": "reply", "type": "agentMessage", "text": "result", "phase": "final_answer"}}
+	}
+	page.Messages = codex.ProjectMessages([]codex.NativeTurn{{ID: "turn", Items: items}}, activity)
+	page.Queued = []protocol.QueuedInput{}
+	return page, nil
+}
+
+func TestBodyHistoryDenseEncrypted(t *testing.T) {
+	f := &denseBodySource{newAdapterFixture(), 7}
+	a := fixtureAdapter("codex-cli", f.adapterFixture, nil)
+	a.Sessions = f
+	_, base, c := encryptedAdapterServer(t, []Adapter{a}, nil)
+	path := base + "/v1/adapters/codex-cli/sessions/" + payloadSession + "?"
+	for _, mode := range []string{"includeActivity=true&includeMetadata=true&toolDetails=lazy", "bodyRoles=user,assistant&bodyLimit=8"} {
+		var elapsed []time.Duration
+		for sample := 0; sample < 8; sample++ {
+			begin := time.Now()
+			calls, size, bodies := 0, 0, 0
+			cursor := ""
+			for {
+				status, data := adapterRequest(t, c, "GET", path+mode+cursor, nil, nil)
+				calls++
+				size += len(data)
+				var page protocol.ConversationPage
+				if status != 200 || json.Unmarshal(data, &page) != nil || calls > 8 {
+					t.Fatalf("HTTP %d, call %d", status, calls)
+				}
+				for _, m := range page.Messages {
+					if m.Activity == nil && m.Text == "result" {
+						bodies++
+					}
+				}
+				if strings.HasPrefix(mode, "body") {
+					if strings.Contains(string(data), "secret-tool") || len(page.Nodes) > 0 || len(page.Messages) != 1 || page.Access == nil {
+						t.Fatal("expected only the final body on first request")
+					}
+				} else if calls <= 7 && (bodies != 0 || len(page.Messages) != 16 || page.Messages[0].Activity == nil) {
+					t.Fatal("fixture must preserve seven dense activity pages")
+				}
+				if page.NextCursor == nil {
+					break
+				}
+				cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
+			}
+			if bodies != 1 {
+				t.Fatal("lost reply")
+			}
+			if sample > 0 {
+				elapsed = append(elapsed, time.Since(begin))
+			}
+			if sample == 7 {
+				slices.Sort(elapsed)
+				t.Logf("%s: calls=%d JSON bytes=%d median of 7=%s", mode, calls, size, elapsed[3])
+			}
+		}
+	}
+}
+
+type bodyFixture struct {
+	*adapterFixture
+	read func(string) protocol.ConversationPage
+}
+
+func (f *bodyFixture) Read(ctx context.Context, id, cursor string, activity bool, excluded []string) (protocol.ConversationPage, error) {
+	return f.read(cursor), nil
+}
+func (f *bodyFixture) view(t *testing.T) *adapterView {
+	t.Helper()
+	a := fixtureAdapter("codex-cli", f.adapterFixture, nil)
+	a.Sessions = f
+	server, _, _ := encryptedAdapterServer(t, []Adapter{a}, nil)
+	v, err := server.adapters[a.ID].view(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+func bodyRow(id, role, text string) protocol.Message {
+	return protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: id, Role: role, TurnID: "one"}, Text: protocol.Text(text)}
+}
+func TestBodyFilterResumeAfterAppend(t *testing.T) {
+	ctx := context.Background()
+	row := bodyRow("a", "assistant", "answer")
+	comment := bodyRow("c", "assistant", "progress")
+	comment.Phase = "commentary"
+	activity := bodyRow("t", "assistant", "private")
+	activity.Activity = &protocol.Activity{Type: "thought"}
+	failed := bodyRow("e", "assistant", "error")
+	failed.Error = protocol.Known(true)
+	user := bodyRow("u", "user", "prompt")
+	rows := []protocol.Message{user, comment, activity, failed, row}
+	f := &bodyFixture{newAdapterFixture(), func(string) protocol.ConversationPage { return protocol.ConversationPage{Messages: rows} }}
+	v := f.view(t)
+	p, err := v.readBodies(ctx, "thread", "user,assistant", 1, "")
+	if err != nil || len(p.Messages) != 1 || p.Messages[0].ID != "a" || p.NextCursor == nil {
+		t.Fatal(p, err)
+	}
+	tok := *p.NextCursor
+	rows = append(rows, bodyRow("b", "assistant", "appended"))
+	next, err := v.readBodies(ctx, "thread", "user,assistant", 8, tok)
+	if err != nil || len(next.Messages) != 1 || next.Messages[0].ID != "u" || next.NextCursor != nil {
+		t.Fatal(next, err)
+	}
+	if _, err = v.readBodies(ctx, "thread", "user", 8, tok); err == nil {
+		t.Fatal("cross-role cursor")
+	}
+	if _, err = v.readBodies(ctx, "other", "user,assistant", 8, tok); err == nil {
+		t.Fatal("cross-session cursor")
+	}
+	one, err := v.readBodies(ctx, "thread", "assistant", 8, "")
+	if err != nil || len(one.Messages) != 2 || one.Messages[0].ID != "a" || one.Messages[1].ID != "b" {
+		t.Fatal(one, err)
+	}
+	f.rotate("scope_a", "replacement")
+	if _, err = v.readBodies(ctx, "thread", "user,assistant", 8, tok); err == nil {
+		t.Fatal("stale grant")
+	}
+}
+func TestBodyBudgetAndRevocation(t *testing.T) {
+	ctx := context.Background()
+	f := &bodyFixture{adapterFixture: newAdapterFixture()}
+	v := f.view(t)
+	f.read = func(cursor string) protocol.ConversationPage {
+		n, _ := strconv.Atoi(cursor)
+		if n < 16 {
+			next := strconv.Itoa(n + 1)
+			return protocol.ConversationPage{NextCursor: &next}
+		}
+		rows := []protocol.Message{}
+		for i := 0; i < 4; i++ {
+			rows = append(rows, bodyRow(strconv.Itoa(i), "user", strings.Repeat("😀", 4001)))
+		}
+		return protocol.ConversationPage{Messages: rows}
+	}
+	a, err := v.readBodies(ctx, "thread", "user", 8, "")
+	if err != nil || !a.ScanLimited || a.NextCursor == nil || len(a.Messages) != 0 {
+		t.Fatal(err)
+	}
+	b, err := v.readBodies(ctx, "thread", "user", 8, *a.NextCursor)
+	if err != nil || b.NextCursor == nil || len(b.Messages) != 2 || Size(b.Messages) > 32768 || len([]rune(b.Messages[0].Text)) != 4000 || !b.Messages[0].TextContinues.Value {
+		t.Fatal(err)
+	}
+	c, err := v.readBodies(ctx, "thread", "user", 8, *b.NextCursor)
+	if err != nil || c.NextCursor != nil || len(c.Messages) != 2 || c.Messages[1].ID != "1" {
+		t.Fatal(err)
+	}
+	f.read = func(cursor string) protocol.ConversationPage {
+		next := "same"
+		return protocol.ConversationPage{NextCursor: &next}
+	}
+	if _, err = v.readBodies(ctx, "thread", "user", 8, ""); err == nil {
+		t.Fatal("stuck native cursor")
+	}
+	f.read = func(cursor string) protocol.ConversationPage {
+		if cursor != "" {
+			f.rotate("scope_b", "new")
+		}
+		next := "next"
+		return protocol.ConversationPage{Messages: []protocol.Message{bodyRow("x", "user", "private")}, NextCursor: &next}
+	}
+	if page, err := v.readBodies(ctx, "thread", "user", 8, ""); err == nil || len(page.Messages) > 0 {
+		t.Fatal("released partial results")
+	}
+}

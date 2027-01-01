@@ -218,7 +218,7 @@ func (a *adapterSurface) projectDescriptor(ctx context.Context, projection sourc
 		caps.History, caps.Live, caps.Models, caps.Usage, caps.LazyMessages = false, false, false, false, false
 	}
 	return protocol.AdapterDescriptor{ID: a.ID, Family: a.Family, Origin: a.Origin,
-		State: status.State, Error: status.Error, NativeScopeID: scope, Capabilities: caps}
+		State: status.State, Error: status.Error, NativeScopeID: scope, Capabilities: caps, BodyHistory: caps.History}
 }
 
 func (a *adapterSurface) view(ctx context.Context) (*adapterView, error) {

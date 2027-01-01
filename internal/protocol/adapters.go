@@ -110,6 +110,7 @@ type AdapterCapabilities struct {
 // AdapterDescriptor is configured source discovery, not execution authority.
 // NativeScopeID and access identities are opaque: no paths or account names.
 type AdapterDescriptor struct {
+	BodyHistory   bool                `json:"bodyHistory,omitempty"`
 	ID            string              `json:"id"`
 	Family        string              `json:"family"`
 	Origin        string              `json:"origin"`

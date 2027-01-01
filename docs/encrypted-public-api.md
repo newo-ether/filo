@@ -575,3 +575,25 @@ Windows exception for a directly referenced file in the user worker's
 message slot, opened path, regular single-link file and SHA-256 before serving
 from the same write-locked handle. The user worker enforces containment at open,
 a fixed extension list, a 128 MiB file limit and a 2 MiB HTML limit.
+
+### Scoped conversation bodies
+
+An authenticated descriptor with `bodyHistory: true` supports GET on its
+existing scoped session URL with `bodyRoles=user,assistant` (or one role)
+and optional `bodyLimit` (1–20, default 8). This projection grants no access.
+It reads only current-branch history through the scoped reader with activity
+off. Check session access on every native page. Reject a change of owner,
+binding or history permission, and reject conflicting display options.
+Only visible nonblank user and final assistant text counts. Omit tools,
+reasoning, commentary, errors, compaction, queued input, metadata and receipts.
+
+Scan newest first for at most 16 native pages. Return chronological
+`messages`, empty `queued`, `access`, canonical `bodyRoles`, `scanLimited`
+and nullable `nextCursor`. Stop at 4000 code points per message and 32 KiB
+for the serialized message array. Report truncation via `textContinues`.
+A signed continuation binds adapter, scope, session, grant, role set and
+native position plus the first unconsumed identity when inside a page.
+Only null ends the available history. A scan limit returns a continuation
+even when no body matched. Preserve source historyMode separately. Unadvertised
+servers use ordinary history with client-side filtering. Never retry a
+failed negotiated request as a full timeline read.
