@@ -107,6 +107,10 @@ func bodySourceRow(rows []protocol.Message, j int) protocol.Message {
 
 func (v *adapterView) bodyChunk(id, kind, key string, pos bodyPosition, m protocol.Message) (protocol.Message, string, error) {
 	body := protocol.Message{MessageIdentity: protocol.MessageIdentity{ID: m.ID, Role: m.Role, Timestamp: m.Timestamp, TextContinues: m.TextContinues}}
+	if m.Role == "user" && m.ClientID != nil && len(*m.ClientID) <= 256 && len(m.TurnID) <= 1024 {
+		body.ClientID = m.ClientID
+		body.TurnID = m.TurnID
+	}
 	if v.Family == "codex" {
 		body.Timestamp = 0
 	}

@@ -238,3 +238,21 @@ func TestBodyTextRevisionAndFragmentReplay(t *testing.T) {
 		t.Fatal("replayed wrong turn")
 	}
 }
+
+func TestBodyUserReceiptEvidence(t *testing.T) {
+	f := &bodyFixture{adapterFixture: newAdapterFixture()}
+	v := f.view(t)
+	x := bodyRow("u", "user", "plain")
+	client := "exact-client"
+	x.ClientID = &client
+	a := x
+	a.ID = "a"
+	a.Role = "assistant"
+	f.read = func(string) protocol.ConversationPage {
+		return protocol.ConversationPage{Messages: []protocol.Message{x, a}}
+	}
+	p, err := v.readBodies(context.Background(), "thread", "user,assistant", 8, "")
+	if err != nil || len(p.Messages) != 2 || p.Messages[0].ClientID != x.ClientID || p.Messages[0].TurnID != "one" || p.Messages[1].ClientID != nil {
+		t.Fatal(err)
+	}
+}

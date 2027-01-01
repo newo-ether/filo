@@ -605,3 +605,7 @@ full revision and byte boundary on each request. A changed or missing row
 fails closed. Never issue a continuation for an incomplete fragment.
 Positive native message timestamps use Unix milliseconds. Codex turn
 start times are not message creation times and are omitted by the tool.
+
+For user bodies only, preserve native client and turn identity for local
+receipt correlation. These fields do not assert human authorship or a device
+or agent name. No receipt journal or tool details accompany the page.
