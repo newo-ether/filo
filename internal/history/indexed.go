@@ -73,7 +73,13 @@ func readIndexed(ctx context.Context, tx *sql.Tx, id string, after *itemCursor, 
 			return nil, errors.New("Native indexed item identity mismatch")
 		}
 		started := row.created / 1000
-		page.Messages = append(page.Messages, codex.ProjectMessages([]codex.NativeTurn{{ID: row.turn, Items: []map[string]any{item}, StartedAt: &started}}, activity)...)
+		messages := codex.ProjectMessages([]codex.NativeTurn{{ID: row.turn, Items: []map[string]any{item}, StartedAt: &started}}, activity)
+		if protocol.IsBodyRead(ctx) && row.created > 0 {
+			for j := range messages {
+				messages[j].BodyCreatedAt = int64(row.created)
+			}
+		}
+		page.Messages = append(page.Messages, messages...)
 	}
 	if len(found) > 16 {
 		last := shown[len(shown)-1]

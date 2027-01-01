@@ -528,6 +528,9 @@ func (s *Server) session(w *tracking, request *http.Request, id, action, cursor 
 			}
 			return s.respond(w, http.StatusOK, page)
 		}
+		if s.layer == "worker" && query.Get("bodyProjection") == "1" && query.Get("includeActivity") != "true" {
+			ctx = protocol.WithBodyRead(ctx)
+		}
 		page, err := ReadConversationPage(ctx, s.sessions, id, cursor, PageOptions{
 			Activity:      query.Get("includeActivity") == "true",
 			Layer:         s.layer,

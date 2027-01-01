@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/newo-ether/filo/internal/protocol"
 )
 
 func historyResponse(rows []any, next any) map[string]any {
@@ -163,5 +165,26 @@ func TestNativeHistoryRuntimeRequiresTerminalEvidence(t *testing.T) {
 		if (runtime.Status == "idle") != terminal || runtime.ActiveTurnID != nil || (runtime.CompletedTurnID.Known && runtime.CompletedTurnID.Value != nil) != terminal {
 			t.Fatalf("%s: %+v", status, runtime)
 		}
+	}
+}
+
+func TestBodyReadSkipsReceiptLookahead(t *testing.T) {
+	count := 0
+	request := historyRequestFixture(t, func(params map[string]any) (any, error) {
+		count++
+		if params["cursor"] != nil {
+			return historyResponse([]any{historyItem("old", "turn")}, nil), nil
+		}
+		row := historyItem("new", "turn").(map[string]any)
+		row["startedAtMs"] = float64(1700000000123)
+		return historyResponse([]any{row}, "older"), nil
+	})
+	page, err := ReadHistory(protocol.WithBodyRead(context.Background()), request, "home", "thread", "", false, nil)
+	if err != nil || count != 1 || len(page.Messages) != 1 || page.Messages[0].BodyCreatedAt != 1700000000123 || page.NextCursor == nil {
+		t.Fatal(count, err)
+	}
+	normal, err := ReadHistory(context.Background(), request, "home", "thread", "", true, nil)
+	if err != nil || count != 3 || normal.Messages[0].BodyCreatedAt != 0 {
+		t.Fatal(count, err)
 	}
 }

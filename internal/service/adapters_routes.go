@@ -141,6 +141,9 @@ func (v *adapterView) route(w *tracking, r *http.Request, path string) error {
 	key := v.key(id)
 	switch action {
 	case "":
+		if v.root.layer == "worker" && r.URL.Query().Get("bodyProjection") == "1" && r.URL.Query().Get("includeActivity") != "true" && r.URL.Query().Get("includeMetadata") != "true" {
+			ctx = protocol.WithBodyRead(ctx)
+		}
 		var page protocol.ConversationPage
 		var err error
 		if r.URL.Query().Get("includeMetadata") == "true" {

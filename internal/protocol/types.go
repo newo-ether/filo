@@ -119,8 +119,9 @@ type Artifact struct {
 }
 
 type Message struct {
-	Artifacts []Artifact `json:"artifacts,omitempty"`
-	ImageRoot string     `json:"-"`
+	BodyCreatedAt int64      `json:"bodyCreatedAt,omitempty"`
+	Artifacts     []Artifact `json:"artifacts,omitempty"`
+	ImageRoot     string     `json:"-"`
 	MessageIdentity
 	Text Text `json:"text"`
 	// Agora Desktop carries visible compaction details outside ordinary text.

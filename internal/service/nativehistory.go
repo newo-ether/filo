@@ -60,6 +60,9 @@ func workerHistoryReader(worker **UserWorker) history.NativeReader {
 	return func(ctx context.Context, home, id, cursor string, activity bool, excluded []string) (protocol.ConversationPage, error) {
 		page := protocol.ConversationPage{}
 		query := url.Values{"includeActivity": {"false"}, "cursor": {codex.HistoryStartCursor(home, id)}}
+		if !activity && protocol.IsBodyRead(ctx) {
+			query.Set("bodyProjection", "1")
+		}
 		if activity {
 			query.Set("includeActivity", "true")
 		}

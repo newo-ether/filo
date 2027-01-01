@@ -213,3 +213,18 @@ func TestRolloutInvalidTimeRetainsSerializableNativeMessage(t *testing.T) {
 		t.Fatal(string(encoded))
 	}
 }
+
+func TestBodyRolloutKeepsPositionAcrossNonItemScanLimit(t *testing.T) {
+	path, event := rolloutFixture(t, 1)
+	appendRollout(t, path, strings.Repeat("{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\"}}\n", 530))
+	ctx := protocol.WithBodyRead(context.Background())
+	page, err := ReadRolloutPage(ctx, path, "task", "", "", false, nil, "")
+	if err != nil || page == nil || len(page.Messages) != 0 || page.NextCursor == nil {
+		t.Fatal("scan was mistaken for EOF", err)
+	}
+	appendRollout(t, path, event(1, nil))
+	older, err := ReadRolloutPage(ctx, path, "task", *page.NextCursor, "", false, nil, "")
+	if err != nil || older == nil || len(older.Messages) != 1 || older.Messages[0].ID != "item-0" || older.Messages[0].BodyCreatedAt != 1000 || older.NextCursor != nil {
+		t.Fatal(older, err)
+	}
+}

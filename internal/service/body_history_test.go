@@ -50,42 +50,47 @@ func TestBodyHistoryDenseEncrypted(t *testing.T) {
 		var elapsed []time.Duration
 		for sample := 0; sample < 8; sample++ {
 			begin := time.Now()
-			calls, size, bodies := 0, 0, 0
-			cursor := ""
-			for {
-				status, data := adapterRequest(t, c, "GET", path+mode+cursor, nil, nil)
-				calls++
-				size += len(data)
-				var page protocol.ConversationPage
-				if status != 200 || json.Unmarshal(data, &page) != nil || calls > 8 {
-					t.Fatalf("HTTP %d, call %d", status, calls)
-				}
-				for _, m := range page.Messages {
-					if m.Activity == nil && m.Text == "result" {
-						bodies++
+			const repeats = 10
+			var calls, size int
+			for range repeats {
+				calls, size = 0, 0
+				bodies := 0
+				cursor := ""
+				for {
+					status, data := adapterRequest(t, c, "GET", path+mode+cursor, nil, nil)
+					calls++
+					size += len(data)
+					var page protocol.ConversationPage
+					if status != 200 || json.Unmarshal(data, &page) != nil || calls > 8 {
+						t.Fatalf("HTTP %d, call %d", status, calls)
 					}
-				}
-				if strings.HasPrefix(mode, "body") {
-					if strings.Contains(string(data), "secret-tool") || len(page.Nodes) > 0 || len(page.Messages) != 1 || page.Access == nil {
-						t.Fatal("expected only the final body on first request")
+					for _, m := range page.Messages {
+						if m.Activity == nil && m.Text == "result" {
+							bodies++
+						}
 					}
-				} else if calls <= 7 && (bodies != 0 || len(page.Messages) != 16 || page.Messages[0].Activity == nil) {
-					t.Fatal("fixture must preserve seven dense activity pages")
+					if strings.HasPrefix(mode, "body") {
+						if strings.Contains(string(data), "secret-tool") || len(page.Nodes) > 0 || len(page.Messages) != 1 || page.Access == nil {
+							t.Fatal("expected only the final body on first request")
+						}
+					} else if calls <= 7 && (bodies != 0 || len(page.Messages) != 16 || page.Messages[0].Activity == nil) {
+						t.Fatal("fixture must preserve seven dense activity pages")
+					}
+					if page.NextCursor == nil {
+						break
+					}
+					cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
 				}
-				if page.NextCursor == nil {
-					break
+				if bodies != 1 {
+					t.Fatal("lost reply")
 				}
-				cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
-			}
-			if bodies != 1 {
-				t.Fatal("lost reply")
 			}
 			if sample > 0 {
-				elapsed = append(elapsed, time.Since(begin))
+				elapsed = append(elapsed, time.Since(begin)/repeats)
 			}
 			if sample == 7 {
 				slices.Sort(elapsed)
-				t.Logf("%s: calls=%d JSON bytes=%d median of 7=%s", mode, calls, size, elapsed[3])
+				t.Logf("%s: calls=%d JSON bytes=%d median of 7 batches of 10 per read=%s", mode, calls, size, elapsed[3])
 			}
 		}
 	}

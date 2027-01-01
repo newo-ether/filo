@@ -187,6 +187,9 @@ func (source *userSource) Read(ctx context.Context, id, cursor string, activity 
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
+	if !activity && protocol.IsBodyRead(ctx) {
+		query.Set("bodyProjection", "1")
+	}
 	if activity {
 		query.Set("includeActivity", "true")
 		if source.id == codexDesktopSource {

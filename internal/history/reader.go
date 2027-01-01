@@ -125,17 +125,23 @@ func (history *NativeHistory) Read(ctx context.Context, id, cursor string, activ
 			result.Messages = append(result.Messages, terminal...)
 		}
 	}
-	result.Runtime, err = ReadRuntime(ctx, path, id, model, effort, &result.InputReceipts)
+	if protocol.IsBodyRead(ctx) {
+		result.Runtime, err = ReadRuntime(ctx, path, id, model, effort)
+	} else {
+		result.Runtime, err = ReadRuntime(ctx, path, id, model, effort, &result.InputReceipts)
+	}
 	if err != nil {
 		return result, err
 	}
 	nativeTitle := protocol.Text(title)
 	result.Runtime.Title = &nativeTitle
-	indexedReceipts, err := indexedInputReceipts(ctx, tx, id)
-	if err != nil {
-		return result, err
+	if !protocol.IsBodyRead(ctx) {
+		indexedReceipts, err := indexedInputReceipts(ctx, tx, id)
+		if err != nil {
+			return result, err
+		}
+		result.InputReceipts = protocol.MergeInputReceipts(indexedReceipts, result.InputReceipts)
 	}
-	result.InputReceipts = protocol.MergeInputReceipts(indexedReceipts, result.InputReceipts)
 	if !result.Runtime.CompletedTurnID.Known {
 		if err := indexedCompletion(ctx, tx, id, result.Runtime); err != nil {
 			return result, err

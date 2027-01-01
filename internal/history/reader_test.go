@@ -262,3 +262,33 @@ func TestCatalogPagesUseStableNativeOrderAndArchivedFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyProjectionPreservesIndexedTimeAcrossSevenRawToolPages(t *testing.T) {
+	f := nativeHistoryFixture(t, 113, 0)
+	f.write(t, History, func(db *sql.DB) {
+		if _, err := db.Exec("UPDATE thread_items SET item_json=json_object('type','commandExecution','id',item_id,'command','echo fixture','status','completed') WHERE rollout_ordinal>0"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	before := fileHash(t, f.path)
+	ctx := protocol.WithBodyRead(context.Background())
+	cursor := ""
+	for i := 0; i < 8; i++ {
+		p, err := f.history.Read(ctx, "task", cursor, false, nil)
+		if err != nil || len(p.InputReceipts) > 0 {
+			t.Fatal(i, err)
+		}
+		if i < 7 {
+			if len(p.Messages) != 0 || p.NextCursor == nil || cursor == *p.NextCursor {
+				t.Fatal(i, p.NextCursor)
+			}
+			cursor = *p.NextCursor
+		} else if len(p.Messages) != 1 || p.Messages[0].ID != "item-0" || p.Messages[0].BodyCreatedAt != 1000 || p.NextCursor != nil {
+			t.Fatal(p)
+		}
+	}
+	human := f.read(t, "")
+	if len(human.Messages) != 16 || human.Messages[0].Activity == nil || human.Messages[0].BodyCreatedAt != 0 || fileHash(t, f.path) != before {
+		t.Fatal("interactive history changed")
+	}
+}

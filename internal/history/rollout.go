@@ -163,12 +163,18 @@ func ReadRolloutPage(ctx context.Context, path, id, cursor, anchor string, activ
 			if item != nil && !seen[itemID] && !slices.Contains(excludedTurns, turnID) {
 				seen[itemID] = true
 				started := eventStarted(payload, event)
-				page.Messages = append(page.Messages, codex.ProjectMessages([]codex.NativeTurn{{ID: turnID, Items: []map[string]any{item}, StartedAt: &started}}, activity)...)
+				messages := codex.ProjectMessages([]codex.NativeTurn{{ID: turnID, Items: []map[string]any{item}, StartedAt: &started}}, activity)
+				if ms, ok := payload["started_at_ms"].(float64); ok && ms > 0 && protocol.IsBodyRead(ctx) {
+					for i := range messages {
+						messages[i].BodyCreatedAt = int64(ms)
+					}
+				}
+				page.Messages = append(page.Messages, messages...)
 			}
 		}
 		scanned++
 		if len(page.Messages) >= 16 || scanned >= 512 {
-			if !found && continued == nil {
+			if !found && continued == nil && !protocol.IsBodyRead(ctx) {
 				return nil, nil
 			}
 			body, _ := json.Marshal(rolloutCursor{id, key, before, anchor, &indexedCursor})

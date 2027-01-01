@@ -155,3 +155,12 @@ Desktop 在线时，创建必须携带首条消息；已有会话通过当前 IP
 - 全量回归、改动前后等价性、代码卫生、文件行数和目标电脑及必要 APK 实际部署分别留证。
 
 缺少任何相关证据时，只能记录尚未验证。禁止使用桌面自动化来补齐本清单。
+
+### Visible text reads
+
+For negotiated body pages the gateway keeps the existing scoped native
+reader, raw page limits and current branch. A private read hint skips
+independent receipt lookahead. It never grants access or changes the
+interactive history response. Preserve explicit indexed created_at_ms
+or item startedAtMs, never substitute a turn start or rollout completion
+for the message time. Older workers may omit this evidence.

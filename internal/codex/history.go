@@ -89,9 +89,11 @@ func ReadHistory(ctx context.Context, request HistoryRequest, home, id, cursor s
 	if next != "" && (next == after || len(rows) == 0) {
 		return page, errors.New("Native history pagination did not advance")
 	}
-	page.InputReceipts, err = historyInputReceipts(ctx, request, id, after, rows, next)
-	if err != nil {
-		return page, err
+	if !protocol.IsBodyRead(ctx) {
+		page.InputReceipts, err = historyInputReceipts(ctx, request, id, after, rows, next)
+		if err != nil {
+			return page, err
+		}
 	}
 	seen := map[string]bool{}
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -111,7 +113,13 @@ func ReadHistory(ctx context.Context, request HistoryRequest, home, id, cursor s
 			seconds := ms / 1000
 			started = &seconds
 		}
-		page.Messages = append(page.Messages, ProjectMessages([]NativeTurn{{ID: turnID, Items: []map[string]any{item}, StartedAt: started}}, activity)...)
+		messages := ProjectMessages([]NativeTurn{{ID: turnID, Items: []map[string]any{item}, StartedAt: started}}, activity)
+		if ms, ok := row["startedAtMs"].(float64); ok && ms > 0 && protocol.IsBodyRead(ctx) {
+			for j := range messages {
+				messages[j].BodyCreatedAt = int64(ms)
+			}
+		}
+		page.Messages = append(page.Messages, messages...)
 	}
 	if after == "" && latest != nil && !slices.Contains(excluded, nativejson.Text(latest["id"])) {
 		page.Messages = append(page.Messages, ProjectMessages([]NativeTurn{{ID: nativejson.Text(latest["id"]), Status: latest["status"], Error: latest["error"]}}, activity)...)

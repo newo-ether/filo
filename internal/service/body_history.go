@@ -119,7 +119,7 @@ func (v *adapterView) bodyChunk(id, kind, key string, pos bodyPosition, m protoc
 		body.TurnID = m.TurnID
 	}
 	if v.Family == "codex" {
-		body.Timestamp = 0
+		body.Timestamp = protocol.Number(m.BodyCreatedAt)
 	}
 	text := string(m.Text)
 	if pos.Offset < 0 || pos.Offset >= len(text) {
@@ -209,7 +209,7 @@ scan:
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		p, err := v.server.sessions.Read(ctx, v.key(id), pos.Native, false, nil)
+		p, err := v.server.sessions.Read(protocol.WithBodyRead(ctx), v.key(id), pos.Native, false, nil)
 		if err != nil {
 			return empty, err
 		}
