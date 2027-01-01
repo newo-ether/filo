@@ -128,7 +128,7 @@ func dispatch(opts options, m manager, u ui, out io.Writer) error {
 		if len(chosen) == 0 {
 			return errors.New("Filo is not installed")
 		}
-		u.step(1, "Checking the selected account and clients")
+		u.step(1, tr("account"))
 		next, err := p.next(r, chosen, opts)
 		if err != nil {
 			return err
@@ -149,10 +149,10 @@ func dispatch(opts options, m manager, u ui, out io.Writer) error {
 			return err
 		}
 		if next.Installed {
-			u.ok(fmt.Sprintf("Filo ready on port %d", next.Port))
-			u.ok("Run '" + strings.ReplaceAll(p.binary, "'", "'\\''") + "' pair to show the pairing token.")
+			u.ok(fmt.Sprintf("%s %d", tr("ready"), next.Port))
+			u.ok(tr("pair") + ": '" + strings.ReplaceAll(p.binary, "'", "'\\''") + "' pair")
 		} else {
-			u.ok("Filo removed")
+			u.ok(tr("removedTitle"))
 		}
 		r = next
 	} else {
@@ -226,7 +226,11 @@ func Handle(args []string) (int, bool) {
 		if errors.Is(err, cancelled) {
 			return 130, true
 		}
-		fmt.Fprintln(os.Stderr, "Filo:", err)
+		if !opts.JSON && installerLanguage() != 0 && (opts.Action == "install" || opts.Action == "upgrade" || opts.Action == "uninstall") {
+			fmt.Fprintln(os.Stderr, "Filo:", tr("error"), err)
+		} else {
+			fmt.Fprintln(os.Stderr, "Filo:", err)
+		}
 		return 1, true
 	}
 	return 0, true

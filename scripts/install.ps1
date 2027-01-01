@@ -46,9 +46,9 @@ if (-not $BundleDirectory) { $BundleDirectory=Split-Path -Parent $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'windows\Uninstall-Transaction.ps1')
 if ($ListClients) { @(Get-FiloClients) | Select-Object Id,Name,Supported,Version,Detail; return }
 if (-not $ValidateOnly -and $env:FILO_BANNER_SHOWN -ne '1') {
-    try { $Host.UI.RawUI.WindowTitle = 'Filo Installer' } catch { }
-    $meta = if ($Uninstall) { 'Windows Uninstaller (x64)' } else { 'Windows Installer (x64)' }
-    Write-FiloUiBanner -Title 'Filo' -Subtitle 'Agent Bridge' -Meta $meta
+    try { $Host.UI.RawUI.WindowTitle = "Filo $(Get-FiloText install)" } catch { }
+    $meta = 'Windows ' + $(if ($Uninstall) { Get-FiloText uninstall } else { Get-FiloText install }) + ' (x64)'
+    Write-FiloUiBanner -Title 'Filo' -Subtitle (Get-FiloText bridge) -Meta $meta
 }
 if (-not (Test-Path -LiteralPath (Join-Path $BundleDirectory 'manifest.json'))) {
     throw 'Use a complete Filo Windows bundle. No services, tasks or native files were changed.'
@@ -105,9 +105,12 @@ $selected=@(if ($Clients) { Resolve-FiloSelection $choices $Clients }
         }
     }
     else { Select-FiloClients $detected })
-if (-not $selected.Count) { Write-Output 'Installation cancelled; no resources changed'; return }
+if (-not $selected.Count) { Write-Output (Get-FiloText cancelled); return }
 foreach ($item in @($selected | Where-Object { $_.PSObject.Properties['Compatibility'] -and $_.Compatibility -ne 'compatible' })) {
-    Write-Warning "$($item.Name): $($item.Detail)"
+    if ($FiloLanguage -and $item.Compatibility -in @('version-unknown','needs-upgrade')) {
+        $reason = if ($item.Compatibility -eq 'version-unknown') { Get-FiloText unknownVersion } else { Get-FiloText upgradeNeeded }
+        Write-Warning "$($item.Id): $reason. $(Get-FiloText mods). $($item.Detail)"
+    } else { Write-Warning "$($item.Name): $($item.Detail)" }
 }
 $client=$selected[0]
 $sources=@($selected | ForEach-Object {

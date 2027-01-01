@@ -21,7 +21,7 @@ function Invoke-FiloUninstall {
         $record=[Text.Encoding]::UTF8.GetString($receipt) | ConvertFrom-Json
         $componentPlan=New-FiloClaudeComponentPlan $Bundle $Worker ([string]$record.profile) $Sid @()
     }
-    Write-FiloUiStep 1 2 'Stopping Filo services, tasks and removing integrations'
+    Write-FiloUiStep 1 2 (Get-FiloText remove)
     Stop-FiloInstalledResources $Root $program $profiles
     Install-FiloProviderComponents $servicePlan
     if ($terminalPlan) { Install-FiloProviderComponents $terminalPlan }
@@ -38,13 +38,13 @@ function Invoke-FiloUninstall {
     Remove-FiloFirewallRules
     Update-FiloMachinePath $program -Remove
     Restore-FiloUserCodexCliPath $Sid $State
-    Write-FiloUiOk 'Services, firewall rules, Mod components and PATH cleaned up'
+    Write-FiloUiOk (Get-FiloText clean)
     Write-FiloUiRail
     $targets=@($program)
     if ($KeepSettings) {
-        Write-FiloUiStep 2 2 'Removing program files and keeping private settings'
+        Write-FiloUiStep 2 2 (Get-FiloText removeKeep)
     } else {
-        Write-FiloUiStep 2 2 'Removing program and private data directories'
+        Write-FiloUiStep 2 2 (Get-FiloText removeAll)
         $targets+=$Root
     }
     Remove-FiloLegacyDirectories $Root $profiles
@@ -55,13 +55,13 @@ function Invoke-FiloUninstall {
         }
     }
     if ($KeepSettings) {
-        Write-FiloUiOk 'Program removed. Private settings and pairing retained.'
+        Write-FiloUiOk (Get-FiloText kept)
         Write-Output 'Filo uninstalled: service, tasks, firewall, PATH and program removed. Private data retained.'
         return
     }
-    Write-FiloUiOk 'Program and private data removed'
-    Write-FiloUiCard -Title 'Uninstall Complete' -Tone ok -Rows @(
-        [pscustomobject]@{ Label='Removed'; Value='service, tasks, firewall, PATH, program and private data' }
+    Write-FiloUiOk (Get-FiloText removedTitle)
+    Write-FiloUiCard -Title (Get-FiloText removedTitle) -Tone ok -Rows @(
+        [pscustomobject]@{ Label=(Get-FiloText removed); Value=(Get-FiloText removeItems) }
     )
     Write-Output 'Filo uninstalled: service, tasks, firewall, PATH, program and private data removed.'
 }

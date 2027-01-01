@@ -127,18 +127,22 @@ function Test-FiloExplicitSelection {
 }
 function Select-FiloClients {
     param([object[]]$Clients, [string[]]$InitialIds = @())
+    if (-not $Clients.Count -and $FiloLanguage) { throw (Get-FiloText noClient) }
     if (-not $Clients.Count) { throw 'No supported native sources found. Install or open the intended native client, then discover again.' }
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        if ($FiloLanguage) { throw "$(Get-FiloText terminal). -ListClients, -Clients <id>" }
         throw 'Interactive selection needs a terminal. Use -ListClients, then -Clients <id> for unattended installation.'
     }
     $t = Get-FiloUiTheme
+    $heading = (Get-FiloText select) + ' (Windows)'
+    $keys = Get-FiloText keys
     if ($t.Ansi) {
-        Write-Host ("  {0}{1}{2} {3}Select clients (one Windows account){2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, ($t.Bold + $t.White))
-        Write-Host ("  {0}{1}{2}  {0}{3}/{4} move   space toggle   a all   enter confirm   esc cancel{2}" -f $t.Dim, $t.VBar, $t.Reset, $t.ArrowUp, $t.ArrowDn)
+        Write-Host ("  {0}{1}{2} {3}$heading{2}" -f $t.BrightCyn, $t.StepDot, $t.Reset, ($t.Bold + $t.White))
+        Write-Host ("  {0}{1}{2}  {0}{3}/{4} $keys{2}" -f $t.Dim, $t.VBar, $t.Reset, $t.ArrowUp, $t.ArrowDn)
         Write-Host ("  {0}{1}{2}" -f $t.Dim, $t.VBar, $t.Reset)
     } else {
-        Write-Host '  * Select clients (one Windows account)' -ForegroundColor Cyan
-        Write-Host '  |  Up/Down move   Space toggle   A all   Enter confirm   Esc cancel' -ForegroundColor DarkGray
+        Write-Host "  * $heading" -ForegroundColor Cyan
+        Write-Host "  |  Up/Down $keys" -ForegroundColor DarkGray
         Write-Host '  |' -ForegroundColor DarkGray
     }
     $cursor = 0
@@ -165,12 +169,31 @@ function Select-FiloClients {
                 $indent = "  $($t.VBar)      "
                 $nameText = [string]$item.Name
                 $detailText = [string]$item.Detail
-                $maxName = [Math]::Max(8, $width - $prefix.Length)
-                $maxDetail = [Math]::Max(8, $width - $indent.Length)
-                if ($nameText.Length -gt $maxName) { $nameText = $nameText.Substring(0, $maxName - 3) + '...' }
-                if ($detailText.Length -gt $maxDetail) { $detailText = $detailText.Substring(0, $maxDetail - 3) + '...' }
-                $padName = ' ' * [Math]::Max(0, $width - $prefix.Length - $nameText.Length)
-                $padDetail = ' ' * [Math]::Max(0, $width - $indent.Length - $detailText.Length)
+                if ($FiloLanguage) {
+                    $nameText = $nameText.Replace('[needs upgrade]', ('[' + (Get-FiloText upgradeNeeded) + ']')).Replace('[version unknown]', ('[' + (Get-FiloText unknownVersion) + ']')).Replace('[version unverified]', ('[' + (Get-FiloText unknownVersion) + ']'))
+                    $savedOnly = $detailText -eq 'Previously installed integration; native availability is checked at runtime'
+                    $detailText = switch (Get-FiloClientSource $item) {
+                        'claude-desktop' { "Code: $(Get-FiloText mods), 2.1.286+" }
+                        'claude-code' { "$(Get-FiloText mods), 2.1.287+; $(Get-FiloText cli)" }
+                        'deepseek-service' { Get-FiloText systemRights }
+                        'deepseek-desktop' { Get-FiloText plugin }
+                        'agora-desktop' { Get-FiloText connect }
+                        'antigravity-desktop' { Get-FiloText connect }
+                        'opencode-desktop' { Get-FiloText connect }
+                        'codex-desktop' { Get-FiloText connect }
+                        'codex-cli' { Get-FiloText cli }
+                        'antigravity-cli' { Get-FiloText cli }
+                        'opencode' { 'TUI: ' + (Get-FiloText cli) }
+                        default { $detailText }
+                    }
+                    if ($savedOnly) { $detailText = "$(Get-FiloText missing). $detailText" }
+                }
+                $maxName = [Math]::Max(8, $width - (Get-FiloWidth $prefix))
+                $maxDetail = [Math]::Max(8, $width - (Get-FiloWidth $indent))
+                $nameText = Limit-FiloText $nameText $maxName
+                $detailText = Limit-FiloText $detailText $maxDetail
+                $padName = ' ' * [Math]::Max(0, $maxName - (Get-FiloWidth $nameText))
+                $padDetail = ' ' * [Math]::Max(0, $maxDetail - (Get-FiloWidth $detailText))
                 if ($t.Ansi) {
                     $leadCol = if ($isCur) { $t.BrightCyn } else { $t.Dim }
                     $boxCol = if (-not $item.Supported) { $t.Dim } elseif ($isSel) { $t.Green } elseif ($isCur) { $t.BrightCyn } else { $t.Dim }
@@ -180,24 +203,23 @@ function Select-FiloClients {
                     Write-Host ("  {0}{1}{2}      {3}{4}{2}{5}" -f $t.Dim, $t.VBar, $t.Reset, $detailCol, $detailText, $padDetail)
                 } else {
                     $color = if (-not $item.Supported) { 'DarkGray' } elseif ($isCur) { 'Cyan' } elseif ($warn) { 'Yellow' } elseif ($isSel) { 'Green' } else { 'White' }
-                    Write-Host (($prefix + $nameText).PadRight($width)) -ForegroundColor $color
-                    Write-Host (($indent + $detailText).PadRight($width)) -ForegroundColor DarkGray
+                    Write-Host ($prefix + $nameText + $padName) -ForegroundColor $color
+                    Write-Host ($indent + $detailText + $padDetail) -ForegroundColor DarkGray
                 }
             }
             $count = $checked.Count
-            $summaryText = "$count selected $($t.MidDot) press Enter to install"
-            if ($count -eq 0) { $summaryText = "0 selected $($t.MidDot) press Space to select or Esc to cancel" }
+            $hint = if ($count) { Get-FiloText enter } else { Get-FiloText space }
+            $summaryText = Limit-FiloText "$(Get-FiloText selected): $count $($t.MidDot) $hint" ($width - 5)
             $summaryLine = "  $($t.VBar)  $summaryText"
-            if ($summaryLine.Length -gt $width) { $summaryLine = $summaryLine.Substring(0, $width - 3) + '...' }
+            $padSum = ' ' * [Math]::Max(0, $width - (Get-FiloWidth $summaryLine))
             if ($t.Ansi) {
                 $padEmpty = ' ' * [Math]::Max(0, $width - 3)
-                $padSum = ' ' * [Math]::Max(0, $width - $summaryLine.Length)
                 $sumCol = if ($count -gt 0) { $t.Green } else { $t.Dim }
                 Write-Host ("  {0}{1}{2}{3}" -f $t.Dim, $t.VBar, $t.Reset, $padEmpty)
                 Write-Host ("  {0}{1}{2}  {3}{4}{2}{5}" -f $t.Dim, $t.VBar, $t.Reset, $sumCol, $summaryText, $padSum)
             } else {
                 Write-Host ("  $($t.VBar)".PadRight($width)) -ForegroundColor DarkGray
-                Write-Host ($summaryLine.PadRight($width)) -ForegroundColor $(if ($count -gt 0) { 'Green' } else { 'DarkGray' })
+                Write-Host ($summaryLine + $padSum) -ForegroundColor $(if ($count -gt 0) { 'Green' } else { 'DarkGray' })
             }
             $key = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
             switch ($key.VirtualKeyCode) {

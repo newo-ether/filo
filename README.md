@@ -4,6 +4,8 @@ Use [Agora](https://github.com/newo-ether/Agora) on your phone to follow a codin
 
 ## Install on Windows
 
+Installer prompts and progress use the Windows UI culture or the Linux message locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Unsupported languages fall back to English. The embedded catalogs need no runtime download. For translation changes, edit `scripts/installer-locales.tsv`, run `python scripts/installer-locales.py` and verify using `--check`. Stable IDs, CLI options and machine-readable output do not depend on the locale.
+
 Open **PowerShell as administrator**. To install or upgrade to the [latest published release](https://github.com/newo-ether/filo/releases/latest), run the following command.
 
 ```powershell

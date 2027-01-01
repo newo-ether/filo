@@ -27,9 +27,9 @@ func (u ui) paint(code, body string) string {
 }
 func (u ui) banner() {
 	if u.ansi {
-		fmt.Fprintf(u.out, "\n  %s\n  %s  Agent Bridge %s\n  %s\n\n", u.paint("96;1", "╭── ◆ Filo "+strings.Repeat("─", 37)), u.paint("90", "│"), u.paint("90", "· Linux"), u.paint("90", "╰"+strings.Repeat("─", 47)))
+		fmt.Fprintf(u.out, "\n  %s\n  %s  %s %s\n  %s\n\n", u.paint("96;1", "╭── ◆ Filo "+strings.Repeat("─", 37)), u.paint("90", "│"), tr("bridge"), u.paint("90", "· Linux"), u.paint("90", "╰"+strings.Repeat("─", 47)))
 	} else {
-		fmt.Fprint(u.out, "\n  +-- * Filo ------------------------------------\n  |  Agent Bridge - Linux\n  +-----------------------------------------------\n\n")
+		fmt.Fprint(u.out, "\n  +-- * Filo ------------------------------------\n  |  "+tr("bridge")+" - Linux\n  +-----------------------------------------------\n\n")
 	}
 }
 
@@ -76,16 +76,22 @@ func (p layout) selectClients(old []string, u ui) ([]string, error) {
 		if slices.Contains(detected, c.id) {
 			return c.label
 		}
-		return c.label + u.paint("90", "  (not detected)")
+		return c.label + u.paint("90", "  ("+tr("missing")+")")
 	}
 	size, _ := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
 	mode, err := unix.IoctlGetTermios(fd, unix.TCGETS)
-	if !u.ansi || err != nil || size == nil || size.Col < 49 || size.Row < 16 {
-		fmt.Fprintln(tty, "  Select clients for this Linux account")
+	heading := tr("select") + " (Linux)"
+	keys := "↑/↓ " + tr("keys")
+	width := max(49, displayCells(heading)+5, displayCells(keys)+3)
+	for _, client := range clients {
+		width = max(width, displayCells(client.label)+displayCells(tr("missing"))+11)
+	}
+	if !u.ansi || err != nil || size == nil || int(size.Col) < width || int(size.Row) < max(16, len(clients)+3) {
+		fmt.Fprintln(tty, "  "+heading)
 		for i, c := range clients {
 			fmt.Fprintf(tty, "  %2d  %s\n", i+1, label(c))
 		}
-		fmt.Fprint(tty, "  Numbers separated by spaces, a for all, blank to cancel > ")
+		fmt.Fprint(tty, "  "+tr("numbers")+" > ")
 		line, err := reader.ReadString('\n')
 		if err != nil || strings.TrimSpace(line) == "" {
 			return nil, cancelled
@@ -113,7 +119,7 @@ func (p layout) selectClients(old []string, u ui) ([]string, error) {
 	defer fmt.Fprint(tty, "\x1b[?25h")
 	pos := 0
 	for {
-		fmt.Fprintf(tty, "  %s %s\x1b[K\n  %s\x1b[K\n", u.paint("96", "●"), u.paint("97;1", "Select clients (one Linux account)"), u.paint("90", "↑/↓ move  space toggle  a all  enter  esc"))
+		fmt.Fprintf(tty, "  %s %s\x1b[K\n  %s\x1b[K\n", u.paint("96", "●"), u.paint("97;1", heading), u.paint("90", keys))
 		for n, c := range clients {
 			cur, dot := " ", "○"
 			if n == pos {

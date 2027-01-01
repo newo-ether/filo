@@ -137,13 +137,13 @@ func (p layout) commit(m manager, old, after receipt, plan changes, render *ui) 
 			}
 		}
 	}
-	render.step(2, "Updating selected integrations")
+	render.step(2, tr("integrations"))
 	for _, ch := range plan.files {
 		if err = plan.apply(ch); err != nil {
 			return err
 		}
 	}
-	render.step(3, "Applying user services")
+	render.step(3, tr("services"))
 	if _, err = m.run("daemon-reload"); err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (p layout) commit(m manager, old, after receipt, plan changes, render *ui) 
 			return err
 		}
 	}
-	render.step(4, "Checking installed components")
+	render.step(4, tr("components"))
 	for _, ch := range plan.files {
 		now, e := ch.current()
 		if e != nil || !equal(ch.after, now) {

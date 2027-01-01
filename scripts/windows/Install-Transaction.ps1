@@ -71,10 +71,10 @@ function Invoke-FiloInstall {
     $terminalPlan=New-FiloElevatedTerminalPlan $safeState $providerPlan $SourceOptions.Sources
     $profiles=@(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.LocalPath } | ForEach-Object LocalPath)
     $profiles=@($profiles + @($Client.Profile) | Select-Object -Unique)
-    Write-FiloUiStep 1 4 'Stopping Filo services, tasks and supervisors'
+    Write-FiloUiStep 1 4 (Get-FiloText stop)
     Stop-FiloInstalledResources $Root $program $profiles -Upgrade
     Remove-FiloFirewallRules
-    Write-FiloUiOk 'Previous services and tasks stopped'
+    Write-FiloUiOk (Get-FiloText stopped)
     Write-FiloUiRail
     if ($fresh) {
         # Remove managed native helper bytes before discarding their old receipts.
@@ -105,7 +105,7 @@ function Invoke-FiloInstall {
     }
     Remove-FiloLegacyDirectories $Root $profiles
     try {
-        Write-FiloUiStep 2 4 'Installing runtime, components and PATH'
+        Write-FiloUiStep 2 4 (Get-FiloText runtime)
         $runtime=Install-FiloRuntime $Bundle $Manifest $Root $Client.Sid
         $filo=Join-Path $runtime 'bin\filo.exe'
         $wrapper=Join-Path $runtime 'bin\nssm.exe'
@@ -149,14 +149,14 @@ function Invoke-FiloInstall {
         Update-FiloMachinePath $program
         if ($hasDesktop) {
             Set-FiloUserCodexCliPath $Client.Sid (Join-Path $runtime 'bin\filo-codex-shim.exe') $State
-            Write-FiloUiOk 'Codex Desktop now starts its CLI through the Filo shim'
+            Write-FiloUiOk (Get-FiloText shim)
         } else {
             Restore-FiloUserCodexCliPath $Client.Sid $State
         }
-        Write-FiloUiOk "Runtime installed: $runtime"
-        Write-FiloUiOk "Added to system PATH: $(Join-Path $program 'bin')"
+        Write-FiloUiOk "$(Get-FiloText location): $runtime"
+        Write-FiloUiOk "$(Get-FiloText pathAdd): $(Join-Path $program 'bin')"
         Write-FiloUiRail
-        Write-FiloUiStep 3 4 'Starting user tasks and SYSTEM gateway'
+        Write-FiloUiStep 3 4 (Get-FiloText start)
         $taskOptions=New-FiloTaskOptions $Client.Sid
         if ($hasDesktop) {
             $hostAction=New-FiloTaskAction $runtime $Worker Host $Client.Profile
@@ -167,43 +167,48 @@ function Invoke-FiloInstall {
         if ($hasDesktop) { Start-ScheduledTask -TaskName 'Filo-Standalone-Host' }
         Start-ScheduledTask -TaskName 'Filo-User-Agent'
         Wait-FiloEndpoint $endpoints.WorkerUrl (Join-Path $Worker 'token') $mode -Seconds 45
-        Write-FiloUiOk 'User worker ready'
-        & (Join-Path $runtime 'scripts\system-service.ps1') -Action Install -RuntimeDirectory $runtime -StateDirectory $State -FiloPath $filo -WrapperPath $wrapper
-        Write-FiloUiOk 'SYSTEM gateway service running'
+        Write-FiloUiOk (Get-FiloText worker)
+        & (Join-Path $runtime 'scripts\system-service.ps1') -Action Install -RuntimeDirectory $runtime -StateDirectory $State -FiloPath $filo -WrapperPath $wrapper | Out-Null
+        Write-FiloUiOk (Get-FiloText gateway)
         if ($Bind -ne '127.0.0.1') {
             $firewallAddress=if ($Bind -eq '0.0.0.0') { 'Any' } else { $Bind }
             New-NetFirewallRule -Name 'Filo-Remote' -DisplayName 'Filo Remote' -Group 'Filo' -Direction Inbound `
                 -Action Allow -Protocol TCP -LocalAddress $firewallAddress -LocalPort $Port -RemoteAddress '100.64.0.0/10' `
                 -Program $filo -Profile Any | Out-Null
-            Write-FiloUiOk "Tailnet firewall rule configured (port $Port)"
+            Write-FiloUiOk "$(Get-FiloText firewall) $Port"
         }
         Write-FiloUiRail
-        Write-FiloUiStep 4 4 'Verifying encrypted readiness and CLI entrypoint'
+        Write-FiloUiStep 4 4 (Get-FiloText verify)
         $probeBind=if ($Bind -eq '0.0.0.0') { '127.0.0.1' } else { $Bind }
         Wait-FiloEndpoint ("http://${probeBind}:$Port") (Join-Path $State 'token') $publicMode -FiloPath $filo
         if (-not (Test-Path -LiteralPath $filo -PathType Leaf)) { throw 'Fixed Filo entrypoint is missing' }
-        Write-FiloUiOk 'Authenticated endpoint verified'
+        Write-FiloUiOk (Get-FiloText endpointOk)
         if ($SourceOptions.Sources -contains 'deepseek-service') {
             $connection=Test-FiloDshAttachment $filo ("http://${probeBind}:$Port") (Join-Path $State 'token')
             switch ($connection) {
-                'connected' { Write-FiloUiOk 'DeepSeek Harness service attached' }
-                'offline'   { Write-FiloUiOk 'DeepSeek Harness service configured for its next native start' }
+                'connected' { Write-FiloUiOk (Get-FiloText attached) }
+                'offline'   { Write-FiloUiOk (Get-FiloText nextStart) }
                 default     { Write-Warning 'DeepSeek Harness service is installed but has not registered with Filo. Check the native plugin status.' }
             }
         }
         Remove-FiloRetiredImages $runtime
-        Write-FiloInstallSummary -Title 'Installation Complete' -Tone ok -Rows @(
-            [pscustomobject]@{ Label='Client';     Value=$Client.Name }
-            [pscustomobject]@{ Label='Endpoint';   Value="http://${Bind}:$Port" }
-            [pscustomobject]@{ Label='Sources';    Value=($SourceOptions.Sources -join ', ') }
-            [pscustomobject]@{ Label='Command';    Value="filo  ($filo)" }
-            [pscustomobject]@{ Label='Token file'; Value="$State\token" }
+        Write-FiloInstallSummary -Title (Get-FiloText complete) -Tone ok -Rows @(
+            [pscustomobject]@{ Label=(Get-FiloText client);     Value=$Client.Name }
+            [pscustomobject]@{ Label=(Get-FiloText endpoint);   Value="http://${Bind}:$Port" }
+            [pscustomobject]@{ Label=(Get-FiloText sources);    Value=($SourceOptions.Sources -join ', ') }
+            [pscustomobject]@{ Label=(Get-FiloText command);    Value="filo  ($filo)" }
+            [pscustomobject]@{ Label=(Get-FiloText tokenFile); Value="$State\token" }
         ) -Footer @(
-            'PATH updated. Run `filo` in any new terminal.',
-            'Uninstall: & "C:\Program Files\Filo\Install-Filo.ps1" -Uninstall'
+            "$(Get-FiloText path): filo",
+            ((Get-FiloText uninstall) + ': & "C:\Program Files\Filo\Install-Filo.ps1" -Uninstall')
         )
-        Write-Output "Filo installed for $($Client.Name): http://${Bind}:$Port"
-        Write-Output "Command: $filo. Access token file: $State\token. Sources: $($SourceOptions.Sources -join ', ')."
+        if ($FiloLanguage -and -not [Console]::IsOutputRedirected) {
+            Write-Output "$(Get-FiloText complete): $($Client.Name)  http://${Bind}:$Port"
+            Write-Output "$(Get-FiloText command): $filo. $(Get-FiloText tokenFile): $State\token. $(Get-FiloText sources): $($SourceOptions.Sources -join ', ')."
+        } else {
+            Write-Output "Filo installed for $($Client.Name): http://${Bind}:$Port"
+            Write-Output "Command: $filo. Access token file: $State\token. Sources: $($SourceOptions.Sources -join ', ')."
+        }
         Show-FiloAccessToken (Join-Path $State 'token')
     } catch {
         $failure=$_
@@ -224,15 +229,15 @@ function Invoke-FiloInstall {
         # stopped installation and a precise nonzero error, never mixed versions.
         try { Stop-FiloInstalledResources $Root $program $profiles -Upgrade }
         catch {
-            Write-FiloInstallSummary -Title 'Installation Failed' -Tone err -Rows @(
-                [pscustomobject]@{ Label='Error';   Value=$failure.Exception.Message }
-                [pscustomobject]@{ Label='Cleanup'; Value=$_.Exception.Message }
+            Write-FiloInstallSummary -Title (Get-FiloText failed) -Tone err -Rows @(
+                [pscustomobject]@{ Label=(Get-FiloText error);   Value=$failure.Exception.Message }
+                [pscustomobject]@{ Label=(Get-FiloText cleanup); Value=$_.Exception.Message }
             )
             throw "Filo installation failed: $($failure.Exception.Message). Cleanup also failed: $($_.Exception.Message)"
         }
-        Write-FiloInstallSummary -Title 'Installation Failed' -Tone err -Rows @(
-            [pscustomobject]@{ Label='Error'; Value=$failure.Exception.Message }
-        ) -Footer @('Filo resources are stopped; fix the cause and rerun the installer.')
+        Write-FiloInstallSummary -Title (Get-FiloText failed) -Tone err -Rows @(
+            [pscustomobject]@{ Label=(Get-FiloText error); Value=$failure.Exception.Message }
+        ) -Footer @((Get-FiloText retryInstall))
         throw "Filo installation failed: $($failure.Exception.Message). Filo resources are stopped; rerun the complete installer after correcting the reported cause."
     }
 }
