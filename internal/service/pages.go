@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/newo-ether/filo/internal/protocol"
@@ -336,18 +335,15 @@ func splitTextParts(messages []protocol.Message) []protocol.Message {
 	parts := make([]protocol.Message, 0, len(messages))
 	for _, message := range messages {
 		text := string(message.Text)
-		length := toolpreview.UTF16Len(text)
-		if length <= partCharacters {
+		if len(text) <= partCharacters {
 			parts = append(parts, message)
 			continue
 		}
-		for start := 0; start < length; {
-			end := start + partCharacters
-			if end > length {
-				end = length
-			}
-			if end < length && splitsSurrogatePair(text, end) {
-				end--
+		for start := 0; len(text) > 0; {
+			cut, units := textPartBoundary(text)
+			if start == 0 && cut == len(text) {
+				parts = append(parts, message)
+				break
 			}
 			part := message
 			if start > 0 {
@@ -363,7 +359,7 @@ func splitTextParts(messages []protocol.Message) []protocol.Message {
 				offset = protocol.Known(0)
 			}
 			part.TextOffset = protocol.Known(offset.Value + start)
-			continues := end < length
+			continues := cut < len(text)
 			if !continues && message.TextContinues.Known {
 				continues = message.TextContinues.Value
 			}
@@ -372,64 +368,32 @@ func splitTextParts(messages []protocol.Message) []protocol.Message {
 				part.GenerationStatus = ""
 				part.Retry = nil
 			}
-			part.Text = protocol.Text(textRangeUnits(text, start, end))
+			part.Text = protocol.Text(text[:cut])
 			parts = append(parts, part)
-			start = end
+			text = text[cut:]
+			start += units
 		}
 	}
 	return parts
 }
 
-// textRangeUnits returns the UTF-16 unit range [start,end). Every boundary this
-// pager produces already sits on a code point boundary, so both slices are
-// literal byte prefixes and the second one can be trimmed by its byte length.
-func textRangeUnits(value string, start, end int) string {
-	head := toolpreview.SliceUTF16(value, end)
-	return head[len(toolpreview.SliceUTF16(value, start)):]
-}
-
-// splitsSurrogatePair detects cuts between a high and low surrogate so the cut
-// can move back one unit and preserve the pair.
-func splitsSurrogatePair(value string, index int) bool {
-	last, hasLast := unitAt(value, index-1)
-	next, hasNext := unitAt(value, index)
-	return hasLast && hasNext && last >= 0xD800 && last <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF
-}
-
-// unitAt mirrors String.prototype.charCodeAt over the WTF-8 string form,
-// including preserved lone surrogates.
-func unitAt(value string, index int) (uint16, bool) {
-	units := 0
-	for offset := 0; offset < len(value); {
-		width, size := nextUnit(value, offset)
-		if units == index {
-			return codeUnit(value, offset, width)
+// textPartBoundary scans only the remaining suffix. Slice by bytes, but keep
+// IDs and offsets in UTF-16 units even when a pair moves to the next part.
+func textPartBoundary(text string) (cut, units int) {
+	for cut < len(text) && units < partCharacters {
+		width, size := nextUnit(text, cut)
+		if units+width > partCharacters {
+			break
 		}
-		if width == 2 && units+1 == index {
-			return lowCodeUnit(value, offset)
+		// A preserved WTF-8 pair can also arrive as two separate units.
+		if units == partCharacters-1 && isWTF8Unit(text, cut) && text[cut+1] < 0xB0 &&
+			isWTF8Unit(text, cut+3) && text[cut+4] >= 0xB0 {
+			break
 		}
+		cut += size
 		units += width
-		offset += size
 	}
-	return 0, false
-}
-
-func codeUnit(value string, offset, width int) (uint16, bool) {
-	if width == 1 && isWTF8Unit(value, offset) {
-		return uint16(value[offset]&0x0F)<<12 | uint16(value[offset+1]&0x3F)<<6 | uint16(value[offset+2]&0x3F), true
-	}
-	r, _ := utf8.DecodeRuneInString(value[offset:])
-	if r > 0xFFFF {
-		high, _ := utf16.EncodeRune(r)
-		return uint16(high), true
-	}
-	return uint16(r), true
-}
-
-func lowCodeUnit(value string, offset int) (uint16, bool) {
-	r, _ := utf8.DecodeRuneInString(value[offset:])
-	_, low := utf16.EncodeRune(r)
-	return uint16(low), true
+	return cut, units
 }
 
 // nextUnit counts UTF-16 code units of the WTF-8 string form, where a preserved

@@ -446,6 +446,43 @@ func endsWithHighSurrogate(value string) bool {
 	return size >= 3 && value[size-3] == 0xED && value[size-2] >= 0xA0 && value[size-2] <= 0xAF && value[size-1]&0xC0 == 0x80
 }
 
+func TestTextPartBoundariesPreserveSurrogatesAndOffsets(t *testing.T) {
+	const high, low = "\xed\xa0\xbd", "\xed\xb8\x80"
+	prefix := strings.Repeat("x", partCharacters-1)
+	for _, tc := range []struct{ name, left, right string }{
+		{"supplementary", prefix, "\U0001F600z"},
+		{"preserved-pair", prefix, high + low + "z"},
+		{"lone-high", prefix + high, "z"},
+		{"lone-low", prefix + low, "z"},
+		{"pair-fits", prefix[:len(prefix)-1] + "\U0001F600", "z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := protocol.Message{Text: protocol.Text(tc.left + tc.right)}
+			row.ID, row.NativeID = "part", "source"
+			row.TextOffset = protocol.Known(17)
+			parts := splitTextParts([]protocol.Message{row})
+			units := toolpreview.UTF16Len(tc.left)
+			if len(parts) != 2 || string(parts[0].Text) != tc.left || string(parts[1].Text) != tc.right ||
+				parts[0].ID != "part" || parts[1].ID != "filo-part:part:"+strconv.Itoa(units) ||
+				parts[1].NativeID != "source" || parts[1].TextOffset != protocol.Known(17+units) ||
+				parts[0].TextContinues != protocol.Known(true) || parts[1].TextContinues != protocol.Known(false) {
+				t.Fatal("unexpected text boundary or replay identity")
+			}
+		})
+	}
+	row := protocol.Message{Text: protocol.Text(strings.Repeat("\u4e00", partCharacters))}
+	parts := splitTextParts([]protocol.Message{row})
+	if len(parts) != 1 || parts[0].Text != row.Text || parts[0].TextOffset.Known || parts[0].TextContinues.Known {
+		t.Fatal("an unsplit multibyte message acquired part metadata")
+	}
+}
+
+// Reference slicing is deliberately independent of the forward-only pager.
+func textRangeUnits(value string, start, end int) string {
+	head := toolpreview.SliceUTF16(value, end)
+	return head[len(toolpreview.SliceUTF16(value, start)):]
+}
+
 func TestPartTextRangeMatchesUTF16Slicing(t *testing.T) {
 	text := strings.Repeat("\u4e00\U0001F600", 9000)
 	parts := splitTextParts([]protocol.Message{{MessageIdentity: protocol.MessageIdentity{
