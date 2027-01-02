@@ -43,7 +43,7 @@ func TestEncryptedAttachmentFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	native := newFakeSessions(0)
+	native := newFakeSessions(1)
 	native.sessions = []protocol.Session{}
 	handler, err := NewPublicServer(ServerOptions{Sessions: native, Token: testToken, Uploads: store})
 	if err != nil {
