@@ -1,32 +1,28 @@
 # Filo
 
-Use [Agora](https://github.com/newo-ether/Agora) on your phone to follow a coding session on your computer, send a message, or answer an approval request.
+Install Filo on your computer to follow coding sessions, send messages and answer approval requests from [Agora](https://github.com/newo-ether/Agora) on your phone.
 
 ## Install on Windows
 
-Installer prompts and progress use the Windows UI culture or the Linux message locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Unsupported languages fall back to English. The embedded catalogs need no runtime download. For translation changes, edit `scripts/installer-locales.tsv`, run `python scripts/installer-locales.py` and verify using `--check`. Stable IDs, CLI options and machine-readable output do not depend on the locale.
-
-Open **PowerShell as administrator**. To install or upgrade to the [latest published release](https://github.com/newo-ether/filo/releases/latest), run the following command.
+Open **PowerShell as administrator** and run the command below.
 
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force; irm https://raw.githubusercontent.com/newo-ether/filo/main/install.ps1 | iex
 ```
 
-**Already have the offline ZIP?** Extract the entire archive. In the extracted Filo directory, run `.\Install-Filo.ps1` to install that exact build.
-
-Choose the clients you use under one Windows account and confirm. Setup verifies the bundle and installs the selected integrations. A Desktop client can run without a separate CLI.
+Choose the clients you use under one Windows account and confirm. Desktop clients don't need a separate CLI.
 
 ## Install on Linux
 
-On x86-64 or ARM64, run this as your **regular user** in a systemd session. No sudo is needed.
+Run as your **regular user** in a systemd session on x86-64 or ARM64. Do not use `sudo`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/newo-ether/filo/main/install.sh | sh
 ```
 
-Select clients with **Space** and confirm with **Enter**. You can also use **Settings → Remote** in a Linux build of Agora Desktop that bundles Filo.
+Select clients with **Space** and confirm with **Enter**.
 
-**Already have the offline bundle?** Extract [filo-linux.tar.gz](https://github.com/newo-ether/filo/releases/latest/download/filo-linux.tar.gz), open the extracted directory and run `sh ./install.sh --offline .`. See [Linux setup](docs/linux-installer.md) for prerequisites and service controls.
+Both commands install or upgrade to the [latest published release](https://github.com/newo-ether/filo/releases/latest). You can also install Filo from **Settings → Remote** in Agora Desktop or [install offline](#install-offline).
 
 ## Connect your phone
 
@@ -38,6 +34,12 @@ Select clients with **Space** and confirm with **Enter**. You can also use **Set
 Keep the token and installer output private. New installations listen on all IPv4 interfaces by default. Restrict access to trusted peers. The Windows installer manages a tailnet-only firewall rule. Linux keeps your existing firewall rules.
 
 [Supported clients](#supported-clients) · [Troubleshooting](#troubleshooting) · [Windows setup](docs/windows-installer.md) · [Linux setup](docs/linux-installer.md) · [Development](#development)
+
+## Install offline
+
+**Windows** · Extract the entire ZIP. Open PowerShell as administrator in the extracted Filo directory and run `.\Install-Filo.ps1`. Setup verifies the bundle and installs that exact build. See [Windows setup](docs/windows-installer.md).
+
+**Linux** · Extract [filo-linux.tar.gz](https://github.com/newo-ether/filo/releases/latest/download/filo-linux.tar.gz). Open the extracted directory and run `sh ./install.sh --offline .` as your regular user. See [Linux setup](docs/linux-installer.md) for prerequisites and service controls.
 
 ## Supported clients
 
@@ -85,6 +87,10 @@ Start with the [architecture](docs/agent-connection-architecture.md), [Codex con
 - Use the Go version in [go.mod](https://github.com/newo-ether/filo/blob/main/go.mod). Run `go mod verify`, `go vet ./...` and `go test -count=1 -timeout=180s ./...`. Each maintained source file must stay below the 800-line gate.
 - On Windows run `.\scripts\run-windows-tests.ps1`. On Linux run [the bootstrap checks](docs/linux-installer.md#verification).
 - Check real installation, rollback, native session survival and mobile behavior separately. Keep credentials, raw transcripts, logs and machine-specific data out of commits.
+
+### Installer languages
+
+Installer prompts and progress use the Windows UI culture or the Linux message locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Unsupported languages fall back to English. The embedded catalogs need no runtime download. For translation changes, edit `scripts/installer-locales.tsv`, run `python scripts/installer-locales.py` and verify using `--check`. Stable IDs, CLI options and machine-readable output do not depend on the locale.
 
 ## Build an offline Windows bundle
 
