@@ -126,3 +126,24 @@ revision recorded in the ZIP's `manifest.json`. Build instructions and scripts a
 included in that source; Go modules, including Conch, are fetched at the versions
 pinned in `go.mod`. Independently installed Codex Desktop remains a separate
 product and is not relicensed by Filo.
+
+## Optional Tailcat gateway
+
+For a build with this feature, choose IP (default), Tailcat or both.
+The Windows installer accepts `-Transport ip|tailcat|both`. The Linux
+install command accepts `--transport ip|tailcat|both`. Omit it on upgrade
+to preserve the choice. When switching from loopback to LAN, explicitly
+set the desired bind address. The private user worker stays local.
+Only the authenticated public gateway is exported on virtual TCP 7435.
+Tailcat-only mode retains the loopback endpoint for local service checks.
+A manually configured standalone entry can opt in with the same
+`transport` property and its required loopback bind.
+
+Keep the service-owned `tailcat.json` private alongside the gateway token.
+The desktop pairing UI reads only the route over the protected management
+channel. Select Tailcat and scan or enter the masked address and token.
+Treat both QR codes and manual values as credentials. Hiding a QR code
+does not revoke a saved token. Preserve the identity on updates. On
+compromise retire both credentials with the service stopped and re-pair.
+The tunnel may relay over public DERP and upgrade to direct. Failures do
+not change the route selected by the client.

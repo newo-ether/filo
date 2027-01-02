@@ -37,7 +37,7 @@ function Remove-FiloRetiredImages {
 }
 
 function Invoke-FiloInstall {
-    param([string]$Bundle,$Manifest,[string]$Root,[string]$State,[string]$Worker,$Client,[string]$Bind,[int]$Port,$SourceOptions)
+    param([string]$Bundle,$Manifest,[string]$Root,[string]$State,[string]$Worker,$Client,[string]$Bind,[int]$Port,$SourceOptions,[string]$Transport="ip")
     if (-not $SourceOptions) {
         $sourceIds=if ($Client.PSObject.Properties['Sources']) { @($Client.Sources) } else { @('codex-desktop') }
         $SourceOptions=Get-FiloSourceOptions $Worker $sourceIds '' $false 7438 $false $Port
@@ -119,7 +119,7 @@ function Invoke-FiloInstall {
         $launch=@{layoutVersion=1;runtimeDirectory=$runtime;revision=$Manifest.revision;
             desktopSid=$Client.Sid;workspaceDirectory=$Client.Profile;sources=@($SourceOptions.Sources)}
         $workerConfig=@{bind='127.0.0.1';port=$endpoints.WorkerPort;desktopSid=$Client.Sid;sources=@($SourceOptions.Sources)}
-        $gatewayConfig=@{layoutVersion=1;bind=$Bind;port=$Port;desktopSid=$Client.Sid;sources=@($SourceOptions.Sources);
+        $gatewayConfig=@{layoutVersion=1;transport=$Transport;bind=$Bind;port=$Port;desktopSid=$Client.Sid;sources=@($SourceOptions.Sources);
             workerUrl=$endpoints.WorkerUrl;workerTokenPath=(Join-Path $Worker 'token')}
         if ($hasDesktop) { $launch.appServerUrl=$nativeUrl; $workerConfig.appServerUrl=$nativeUrl }
         foreach ($record in @($launch,$workerConfig,$gatewayConfig)) {

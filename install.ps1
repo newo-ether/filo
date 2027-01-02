@@ -16,6 +16,7 @@ param(
     [switch]$Uninstall,
     [switch]$KeepSettings,
     [switch]$ReuseClients,
+    [string]$Transport,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,
@@ -58,10 +59,13 @@ function Get-FiloBootstrapText([string]$Id) {
     return $FiloBootstrapMessages.PSObject.Properties[$Id].Value[$FiloBootstrapLanguage]
 }
 $installerOptions = @{}
-foreach ($name in @('Clients','ListClients','ValidateOnly','Uninstall','KeepSettings','ReuseClients','Bind','Port','CodexDaemonSocket','ClaudeBridgePort','CopyClaudeMod','ClaudeModDirectory')) {
+foreach ($name in @('Clients','ListClients','ValidateOnly','Uninstall','KeepSettings','ReuseClients','Transport','Bind','Port','CodexDaemonSocket','ClaudeBridgePort','CopyClaudeMod','ClaudeModDirectory')) {
     if ($PSBoundParameters.ContainsKey($name)) { $installerOptions[$name] = $PSBoundParameters[$name] }
 }
 if ($KeepSettings -and -not $Uninstall) { throw 'KeepSettings requires Uninstall.' }
+if ($PSBoundParameters.ContainsKey('Transport') -and $Transport -cnotin @('ip','tailcat','both')) {
+    throw 'Invalid Filo transport'
+}
 if ($ReuseClients -and ($Uninstall -or $ListClients -or $installerOptions.ContainsKey('Clients'))) {
     throw 'ReuseClients is only valid for an upgrade without an explicit client list.'
 }

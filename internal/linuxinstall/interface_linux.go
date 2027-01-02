@@ -187,3 +187,26 @@ func (p layout) selectClients(old []string, u ui) ([]string, error) {
 		fmt.Fprintf(tty, "\x1b[%dA", len(clients)+2)
 	}
 }
+
+func selectTransport(u ui) (string, error) {
+	tty, e := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if e != nil {
+		return "", e
+	}
+	defer tty.Close()
+	fmt.Fprintf(u.out, "  %s\n  1. %s\n  2. %s\n  3. %s\n  > ", tr("transport"), tr("ipOnly"), tr("tcOnly"), tr("tcBoth"))
+	line, e := bufio.NewReader(tty).ReadString('\n')
+	if e != nil {
+		return "", e
+	}
+	switch strings.TrimSpace(line) {
+	case "", "1":
+		return "ip", nil
+	case "2":
+		return "tailcat", nil
+	case "3":
+		return "both", nil
+	default:
+		return "", cancelled
+	}
+}

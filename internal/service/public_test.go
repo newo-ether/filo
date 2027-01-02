@@ -2,7 +2,9 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"github.com/newo-ether/filo/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,9 +49,22 @@ func TestEncryptedAttachmentFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(handler)
-	defer server.Close()
-	if err := os.WriteFile(ready, []byte(server.URL), 0600); err != nil {
+	var endpoint string
+	if os.Getenv("AGORA_TEST_TAILCAT") == "1" {
+		l, _, addr, e := tunnel.Listen(context.Background(), nil, 7435)
+		if e != nil {
+			t.Fatal("Tailcat bootstrap failed")
+		}
+		server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		defer server.Close()
+		go server.Serve(l)
+		endpoint = addr
+	} else {
+		server := httptest.NewServer(handler)
+		defer server.Close()
+		endpoint = server.URL
+	}
+	if err := os.WriteFile(ready, []byte(endpoint), 0600); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.NewTimer(4 * time.Minute)
@@ -94,5 +109,23 @@ func TestEncryptedAttachmentFixture(t *testing.T) {
 			}
 			return
 		}
+	}
+}
+
+func TestGatewayTransportSelection(t *testing.T) {
+	for _, tt := range []struct {
+		mode   any
+		bind   string
+		enable bool
+	}{
+		{nil, "0.0.0.0", false}, {"ip", "0.0.0.0", false}, {"both", "0.0.0.0", true}, {"tailcat", "127.0.0.1", true},
+	} {
+		bind, active, e := gatewayTransport(map[string]any{"transport": tt.mode}, "0.0.0.0")
+		if e != nil || bind != tt.bind || active != tt.enable {
+			t.Fatal("gateway selection")
+		}
+	}
+	if _, _, e := gatewayTransport(map[string]any{"transport": "typo"}, "0.0.0.0"); e == nil {
+		t.Fatal("invalid transport")
 	}
 }

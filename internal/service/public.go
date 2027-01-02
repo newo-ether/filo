@@ -23,7 +23,11 @@ func NewPublicServer(options ServerOptions) (*PublicServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	channel, err := encryptedhttp.New([]byte(options.Token), application)
+	return encryptedGateway(application, options.Token)
+}
+
+func encryptedGateway(application *Server, token string) (*PublicServer, error) {
+	channel, err := encryptedhttp.New([]byte(token), application)
 	if err != nil {
 		return nil, err
 	}

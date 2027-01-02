@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/newo-ether/filo/internal/service"
+	"github.com/newo-ether/filo/internal/tunnel"
 	"golang.org/x/sys/unix"
 )
 
@@ -23,6 +24,7 @@ import (
 var releaseAncestors string
 
 type options struct {
+	Transport                                        string
 	Action, Clients, Bind, Expected, ExpectedClients string
 	Port                                             int
 	Keep, JSON                                       bool
@@ -120,6 +122,9 @@ func dispatch(opts options, m manager, u ui, out io.Writer) error {
 				return errors.New("missing client selection")
 			} else {
 				chosen, err = p.selectClients(r.Clients, u)
+				if err == nil && opts.Transport == "" && !r.Installed && r.Transport == "" {
+					opts.Transport, err = selectTransport(u)
+				}
 			}
 			if err != nil {
 				return err
@@ -194,7 +199,11 @@ func (p layout) pair(r receipt, w io.Writer) error {
 	if err != nil || digest(data.data) != r.Files["token"] {
 		return errors.New("pairing credential unavailable")
 	}
-	return json.NewEncoder(w).Encode(map[string]any{"bind": r.Bind, "port": r.Port, "token": strings.TrimSpace(string(data.data))})
+	address := ""
+	if r.Transport == "both" || r.Transport == "tailcat" {
+		address, _ = tunnel.Address(p.gateway)
+	}
+	return json.NewEncoder(w).Encode(map[string]any{"transport": r.Transport, "tailcat": address, "bind": r.Bind, "port": r.Port, "token": strings.TrimSpace(string(data.data))})
 }
 
 func Handle(args []string) (int, bool) {
@@ -208,6 +217,7 @@ func Handle(args []string) (int, bool) {
 	f.StringVar(&opts.ExpectedClients, "expected-clients", "", "expected saved client IDs or none")
 	if opts.Action == "install" {
 		f.StringVar(&opts.Clients, "clients", "", "comma-separated client IDs")
+		f.StringVar(&opts.Transport, "transport", "", "ip, tailcat or both")
 		f.StringVar(&opts.Bind, "bind", "", "gateway address")
 		f.IntVar(&opts.Port, "port", 0, "gateway port")
 	}

@@ -224,6 +224,11 @@ func serveSystemService(options systemServiceOptions) error {
 	changes.set(server.Server)
 	defer changes.set(nil)
 	httpServer = &http.Server{Handler: server, ReadHeaderTimeout: entryHeaderTimeout, MaxHeaderBytes: 16 << 10}
+	bind, enabled, err := gatewayTransport(config, bind)
+	if err != nil {
+		shutdown()
+		return err
+	}
 	listen := options.listen
 	if listen == nil {
 		listen = net.Listen
@@ -232,6 +237,9 @@ func serveSystemService(options systemServiceOptions) error {
 	if err != nil {
 		shutdown()
 		return err
+	}
+	if enabled {
+		defer serveTailcat(options.Directory, httpServer)()
 	}
 	go func() { _ = httpServer.Serve(listener) }()
 	device, _ := os.Hostname()

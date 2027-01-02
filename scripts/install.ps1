@@ -15,6 +15,7 @@ param(
     [switch]$Uninstall,
     [switch]$KeepSettings,
     [switch]$ReuseClients,
+    [ValidateSet('ip','tailcat','both')][string]$Transport,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,
@@ -134,6 +135,22 @@ if ($ValidateOnly -and -not $admin) {
 }
 if ($existing -and $existing.desktopSid -ne $client.Sid) { throw 'Installed Filo belongs to another account. Uninstall it before switching accounts.' }
 $address=Get-FiloInstallBind $Bind $(if ($existing) { $existing.bind })
+if (!$Transport -and $existing -and $existing.PSObject.Properties['transport']) { $Transport=$existing.transport }
+if (!$Transport -and !$existing -and !$Clients -and !$ValidateOnly) {
+    Write-Host (Get-FiloText transport)
+    Write-Host "  1. $(Get-FiloText ipOnly)"
+    Write-Host "  2. $(Get-FiloText tcOnly)"
+    Write-Host "  3. $(Get-FiloText tcBoth)"
+    $Transport = switch (Read-Host '[1]') {
+        '' { 'ip' }
+        '1' { 'ip' }
+        '2' { 'tailcat' }
+        '3' { 'both' }
+        default { throw (Get-FiloText transport) }
+    }
+}
+if (!$Transport) { $Transport='ip' }
+if ($Transport -eq 'tailcat') { $address='127.0.0.1' }
 if ($existing -and -not $PSBoundParameters.ContainsKey('Port')) { $Port=$existing.port }
 $worker=Get-FiloWorkerState $root $client.Profile $client.Sid $(if ($existing) { $existing.workerTokenPath })
 $sourceOptions=Get-FiloSourceOptions $worker $sources $CodexDaemonSocket $PSBoundParameters.ContainsKey('CodexDaemonSocket') `
@@ -146,7 +163,7 @@ if ($ValidateOnly) {
     return
 }
 if (-not $admin) { throw 'Run the Filo installer as administrator; discovery and validation do not need elevation' }
-Invoke-FiloInstall -Bundle $BundleDirectory -Manifest $manifest -Root $root -State $state -Worker $worker -Client $client -Bind $address -Port $Port -SourceOptions $sourceOptions
+Invoke-FiloInstall -Bundle $BundleDirectory -Manifest $manifest -Root $root -State $state -Worker $worker -Client $client -Transport $Transport -Bind $address -Port $Port -SourceOptions $sourceOptions
 } finally {
     if ($mutex) { if ($ownsMutex) { $mutex.ReleaseMutex() }; $mutex.Dispose() }
 }

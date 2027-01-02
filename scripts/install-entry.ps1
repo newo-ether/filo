@@ -11,6 +11,7 @@ param(
     [switch]$Uninstall,
     [switch]$KeepSettings,
     [switch]$ReuseClients,
+    [ValidateSet('ip','tailcat','both')][string]$Transport,
     [string]$Bind,
     [string]$CodexDaemonSocket,
     [ValidateRange(1024,65535)][int]$ClaudeBridgePort = 7438,

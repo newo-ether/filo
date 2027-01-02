@@ -272,6 +272,19 @@ func serveStandalone(options standaloneOptions, latch *exitLatch, gateway *stand
 	}
 	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: entryHeaderTimeout, MaxHeaderBytes: 16 << 10}
 	gateway.setServer(httpServer)
+	_, enabled, err := gatewayTransport(config, bind)
+	if err != nil {
+		return err
+	}
+	if enabled {
+		public, e := encryptedGateway(server, token)
+		if e != nil {
+			return e
+		}
+		external := &http.Server{Handler: public, ReadHeaderTimeout: entryHeaderTimeout, MaxHeaderBytes: 16 << 10}
+		defer external.Close()
+		defer serveTailcat(directory, external)()
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
 		return err

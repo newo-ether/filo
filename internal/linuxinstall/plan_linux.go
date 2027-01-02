@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/newo-ether/filo/internal/localuser"
 	"github.com/newo-ether/filo/internal/service"
+	"github.com/newo-ether/filo/internal/tunnel"
 	"golang.org/x/sys/unix"
 	"maps"
 	"net"
@@ -20,6 +21,7 @@ import (
 )
 
 type receipt struct {
+	Transport                           string `json:",omitempty"`
 	Schema                              int
 	UID, Data, Config                   string
 	Installed                           bool
@@ -94,11 +96,24 @@ func (p layout) next(old receipt, selected []string, opts options) (receipt, err
 	rev, modified := service.BuildIdentity()
 	r := receipt{Schema: 1, UID: localuser.UID(), Data: p.data, Config: p.config, Revision: rev, Modified: modified,
 		Installed: opts.Action != "uninstall", Clients: selected, Bind: old.Bind, Port: old.Port, Worker: old.Worker, Bridge: old.Bridge, Files: map[string]string{}}
+	r.Transport = old.Transport
+	if opts.Transport != "" {
+		r.Transport = opts.Transport
+	}
+	if r.Transport == "" {
+		r.Transport = "ip"
+	}
+	if r.Transport != "ip" && r.Transport != "tailcat" && r.Transport != "both" {
+		return r, errors.New("invalid transport")
+	}
 	if r.Bind == "" {
 		r.Bind = "0.0.0.0"
 	}
 	if opts.Bind != "" {
 		r.Bind = opts.Bind
+	}
+	if r.Transport == "tailcat" {
+		r.Bind = "127.0.0.1"
 	}
 	if opts.Port != 0 {
 		r.Port = opts.Port
@@ -156,6 +171,26 @@ func (c *changes) credential(slot, path string, enabled bool) (string, error) {
 
 func (c *changes) settings(r receipt, keep bool) error {
 	p := c.paths
+	// The running gateway creates this credential after the installer commits.
+	// Retire it in the same rollback journal as the token on an explicit purge.
+	if !keep && c.owned["token"] != "" {
+		path := filepath.Join(p.gateway, "tailcat.json")
+		if err := p.check(path, false); err != nil {
+			return err
+		}
+		before, err := readFile(path, 1024)
+		if err != nil {
+			return err
+		}
+		if before.data != nil {
+			if _, err := tunnel.Address(p.gateway); err != nil {
+				return err
+			}
+			if err := c.append(change{path: path, before: before}); err != nil {
+				return err
+			}
+		}
+	}
 	workerPath := filepath.Join(p.root, "token")
 	public, err := c.credential("token", filepath.Join(p.gateway, "token"), keep)
 	if err != nil {
@@ -175,7 +210,7 @@ func (c *changes) settings(r receipt, keep bool) error {
 	var publicData, privateData []byte
 	if keep {
 		sources := nativeSources(r.Clients)
-		publicData = encoded(map[string]any{"desktopSid": r.UID, "bind": r.Bind, "port": r.Port, "sources": sources, "workerUrl": "http://127.0.0.1:" + strconv.Itoa(r.Worker), "workerTokenPath": workerPath, "claudeBridgePort": r.Bridge})
+		publicData = encoded(map[string]any{"desktopSid": r.UID, "transport": r.Transport, "bind": r.Bind, "port": r.Port, "sources": sources, "workerUrl": "http://127.0.0.1:" + strconv.Itoa(r.Worker), "workerTokenPath": workerPath, "claudeBridgePort": r.Bridge})
 		privateData = encoded(map[string]any{"desktopSid": r.UID, "bind": "127.0.0.1", "port": r.Worker, "sources": sources, "appServerUrl": "", "allowOfflineDesktop": true, "claudeBridgePort": r.Bridge})
 	}
 	if err = c.manage("public-config", filepath.Join(p.gateway, "config.json"), publicData, 0600); err != nil {
