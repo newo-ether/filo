@@ -43,6 +43,15 @@ jobs:
       - name: Test Go source and maintained-source budget
         run: go test -count=1 -timeout=180s ./...
 
+      # The hidden-runner test builds a GUI executable with -trimpath, so the
+      # normal go test cache alone cannot keep cold builds out of its 60s limit.
+      - name: Warm the hidden-runner Go build cache
+        timeout-minutes: 4
+        run: |
+          .\scripts\windows\Build-BackgroundLauncher.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'FiloBackground.exe')
+          go build -o (Join-Path $env:RUNNER_TEMP 'filo-console-probe.exe') ./scripts/tests/fixtures/console-probe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Test Windows delivery scripts
         run: .\scripts\run-windows-tests.ps1
 
